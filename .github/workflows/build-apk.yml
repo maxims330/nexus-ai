@@ -1,0 +1,74 @@
+
+name: Build NEXUS AI APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Find and extract NEXUS AI ZIP
+        run: |
+          ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Nie znaleziono pliku ZIP!"
+            exit 1
+          fi
+
+          mkdir _nexus_source
+          unzip -q "$ZIP_FILE" -d _nexus_source
+
+          MAIN_FILE=$(find _nexus_source -type f -name "main.py" | head -n 1)
+
+          if [ -z "$MAIN_FILE" ]; then
+            echo "Nie znaleziono main.py w ZIP!"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$MAIN_FILE")
+          cp -a "$PROJECT_DIR"/. .
+
+      - name: Install Android build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git zip unzip openjdk-17-jdk \
+            python3-pip python3-venv \
+            build-essential autoconf automake \
+            libtool pkg-config zlib1g-dev \
+            libffi-dev libssl-dev \
+            libncurses5-dev libncursesw5-dev \
+            libtinfo5
+
+      - name: Install Buildozer
+        run: |
+          python3 -m venv .venv
+          . .venv/bin/activate
+          pip install --upgrade pip
+          pip install buildozer Cython==0.29.36
+
+      - name: Build Android APK
+        run: |
+          . .venv/bin/activate
+          buildozer android debug
+        env:
+          BUILDOZER_WARN_ON_ROOT: "0"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-ai-debug-apk
+          path: bin/*.apk
+          if-no-files-found: error
+          retention-days: 7
+          
