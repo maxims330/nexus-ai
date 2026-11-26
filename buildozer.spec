@@ -16,7 +16,6 @@ android.archs = arm64-v8a
 android.accept_sdk_license = True
 
 p4a.branch = develop
-p4a.commit = 58d21141f17c889bf8585f5665921d72028f8831
 
 [buildozer]
 log_level = 2
