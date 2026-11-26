@@ -36,7 +36,7 @@ jobs:
           fi
 
           PROJECT_DIR=$(dirname "$MAIN_FILE")
-          cp -a "$PROJECT_DIR"/. .
+          cp -an "$PROJECT_DIR"/. .
 
       - name: Install Android build dependencies
         run: |
