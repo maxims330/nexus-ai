@@ -1,0 +1,99 @@
+name: NEXUS Android emulator startup diagnosis
+
+on:
+  push:
+    branches:
+      - diagnostics/android-emulator-startup
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-launch:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    steps:
+      - name: Checkout diagnostic branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.2"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Extract project and select emulator architecture
+        shell: bash
+        run: |
+          set -e
+          ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
+          test -n "$ZIP_FILE"
+          mkdir _nexus_source
+          unzip -q "$ZIP_FILE" -d _nexus_source
+          MAIN_FILE=$(find _nexus_source -type f -name "main.py" | head -n 1)
+          test -n "$MAIN_FILE"
+          PROJECT_DIR=$(dirname "$MAIN_FILE")
+          cp -an "$PROJECT_DIR"/. .
+          sed -i 's/^android\.archs *=.*/android.archs = x86_64/' buildozer.spec
+          grep -E '^(package\.name|package\.domain|android\.archs|android\.minapi|android\.api|requirements)' buildozer.spec
+
+      - name: Install Android build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip python3-venv build-essential autoconf automake libtool pkg-config zlib1g-dev libffi-dev libssl-dev libncurses5-dev libncursesw5-dev libtinfo5
+
+      - name: Build x86_64 diagnostic APK
+        shell: bash
+        run: |
+          set -e
+          python -m venv .venv
+          . .venv/bin/activate
+          python -m pip install --upgrade pip
+          python -m pip install buildozer==1.6.0 legacy-cgi setuptools Cython==0.29.34
+          buildozer android debug
+        env:
+          BUILDOZER_WARN_ON_ROOT: "0"
+
+      - name: Launch APK in Android 15 emulator and capture diagnostics
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            mkdir -p emulator-diagnostics
+            APK=$(find bin -maxdepth 1 -name '*.apk' | head -n 1)
+            echo "APK=$APK" | tee emulator-diagnostics/summary.txt
+            adb install -r "$APK" 2>&1 | tee -a emulator-diagnostics/summary.txt
+            adb logcat -c
+            adb shell am force-stop org.example.nexusai || true
+            adb shell monkey -p org.example.nexusai 1 2>&1 | tee -a emulator-diagnostics/summary.txt || true
+            sleep 35
+            adb shell dumpsys activity activities > emulator-diagnostics/activities.txt
+            adb shell dumpsys package org.example.nexusai > emulator-diagnostics/package.txt
+            adb logcat -d -v threadtime > emulator-diagnostics/logcat-full.txt
+            grep -Ei 'FATAL EXCEPTION|AndroidRuntime|Traceback|Python|Kivy|SDL|Fatal signal|UnsatisfiedLinkError|Unable to start|nexusai' emulator-diagnostics/logcat-full.txt > emulator-diagnostics/logcat-relevant.txt || true
+            adb exec-out screencap -p > emulator-diagnostics/screen.png || true
+            if adb shell pidof org.example.nexusai > emulator-diagnostics/app-pid.txt; then
+              echo "APP_PROCESS_RUNNING" >> emulator-diagnostics/summary.txt
+            else
+              echo "APP_PROCESS_NOT_RUNNING" >> emulator-diagnostics/summary.txt
+            fi
+
+      - name: Upload emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-android-emulator-diagnostics
+          path: emulator-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
