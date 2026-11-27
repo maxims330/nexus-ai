@@ -1,0 +1,49 @@
+name: NEXUS build 10 source audit
+on:
+  push:
+    branches:
+      - diagnostics/build-10-source
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract-source:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout exact APK build commit
+        uses: actions/checkout@v4
+      - name: Extract project archive without running app code
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import hashlib
+
+          archives = list(Path(".").glob("*.zip"))
+          if not archives:
+              raise SystemExit("ERROR: no project ZIP found")
+          archive = archives[0]
+          print(f"Archive: {archive.name}, SHA256: {hashlib.sha256(archive.read_bytes()).hexdigest()}")
+          out = Path("source")
+          out.mkdir(exist_ok=True)
+          with ZipFile(archive) as z:
+              for item in z.infolist():
+                  target = (out / item.filename).resolve()
+                  if out.resolve() not in target.parents and target != out.resolve():
+                      raise SystemExit(f"Unsafe archive path: {item.filename}")
+              z.extractall(out)
+          print("Extracted files:")
+          for path in sorted(out.rglob("*")):
+              if path.is_file():
+                  print(f"{path} ({path.stat().st_size} bytes)")
+          PY
+      - name: Upload extracted source for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-build-10-source
+          path: source/
+          if-no-files-found: error
+          retention-days: 7
