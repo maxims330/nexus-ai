@@ -1,66 +1,67 @@
-# NEXUS CORE (free online multi-model engine)
+# NEXUS CORE: darmowy silnik wielomodelowy online
 
-The NEXUS multi-model layer runs on the backend, not inside the Android APK. It preserves conversation context and the configured assistant personality while collecting and synthesizing multiple model responses.
+NEXUS CORE działa po stronie backendu, nie w APK. Każde pytanie wysyła równolegle do skonfigurowanych modeli, zbiera odpowiedzi i tworzy jedną końcową odpowiedź. Przekazuje też historię rozmowy oraz osobowość asystenta.
 
-## What it does
+## Dostawcy i zabezpieczenia kosztów
 
-1. Sends one question to every configured model concurrently.
-2. Collects successful answers and records provider errors.
-3. Sends the collected answers to one responding free model for synthesis.
-4. Returns one final answer plus model-by-model answers and errors.
-5. Rejects unknown hosts, insecure HTTP endpoints, non-free OpenRouter model IDs, and configurations not explicitly marked `free_tier_only`.
+- **Groq Free**: dozwolone są wyłącznie modele `openai/gpt-oss-120b`, `openai/gpt-oss-20b` i `qwen/qwen3.8-27b`. Konto musi pozostać na planie Free bez podpiętej metody płatności. Przejście na Developer wymaga dodania metody płatności.
+- **Cloudflare Workers AI Free**: dozwolone są wyłącznie `@cf/zai-org/glm-4.7-flash`, `@cf/google/gemma-4-26b-a4b-it` i `@cf/nvidia/nemotron-3-120b-a12b`. Plan Workers Free obejmuje 10 000 Neurons dziennie. Po przekroczeniu limitu żądania mają być odrzucane, a nie przełączane na płatne rozliczenie.
+- **OpenRouter** jest opcjonalny: kod przyjmuje wyłącznie `:free` lub `openrouter/free`. Darmowe warianty mają wspólny limit dzienny i limit na minutę. Polityka prywatności zależy od modelu i jego dostawcy, dlatego nie dodajemy go do domyślnej konfiguracji rozmów osobistych bez sprawdzenia warunków konkretnego modelu.
 
-## Supported providers
+SambaNova zostało usunięte z listy produkcyjnej, ponieważ ich dokumentacja określa udostępniane modele jako Preview do testów i eksperymentów. Mistral nie jest dozwolony, bo darmowy dostęp do API nie został wystarczająco potwierdzony. Gemini wymaga osobnego adaptera i nie jest obecnie obsługiwane.
 
-- **Groq**: free plan with published per-model limits. The exact limits are account/model-specific and should be checked in the Groq console.
-- **OpenRouter**: only model IDs ending in `:free` or the `openrouter/free` router are accepted. Free variants currently have a shared daily cap and per-minute cap.
-- **SambaNova Cloud**: its Free Tier applies while no payment method is linked. Its current docs state that the hosted models are Preview models for evaluation and developer experimentation, not production. Treat it as optional testing capacity, not a production dependency.
+## Prywatność
 
-Mistral has been removed from the allowlist because free API access was not sufficiently verified for this integration. Gemini needs its own native adapter and is not enabled in the current OpenAI-compatible transport.
+- Groq podaje, że domyślnie nie przechowuje danych wejściowych i wyjściowych dla zwykłych zapytań inferencyjnych; dostępna jest też opcja Zero Data Retention.
+- Cloudflare deklaruje brak trenowania na treści klientów oraz brak przechowywania promptów i odpowiedzi po zakończeniu obsługi standardowego żądania.
+- Klucze API są odczytywane wyłącznie ze zmiennych środowiskowych backendu. Nie trafiają do APK ani repozytorium.
 
-## Important: "free" has limits
+## Konfiguracja backendu
 
-There is no unlimited free multi-model API. Providers can change free quotas, model availability and terms. Keep billing disabled and do not link a payment method. The module has no paid fallback models. The code can enforce OpenRouter's `:free` model IDs and the provider allowlist, but it cannot independently inspect an account's billing status at Groq or SambaNova.
-
-Official provider references:
-- OpenRouter free models and limits: https://openrouter.ai/collections/free-models/
-- Groq rate limits: https://console.groq.com/docs/rate-limits
-- SambaNova free-tier conditions and model restrictions: https://docs.sambanova.ai/docs/en/models/rate-limits
-
-## Configuration
-
-Set these variables on the backend (never inside the APK):
+Przykładowa konfiguracja trzech modeli. Identyfikatory są ograniczone walidacją kodu do sprawdzonych darmowych modeli.
 
 ```bash
 NEXUS_FREE_MODELS='[
   {
-    "name": "groq",
+    "name": "groq-oss-120b",
     "base_url": "https://api.groq.com/openai/v1",
     "api_key_env": "GROQ_API_KEY",
-    "model": "CURRENT_FREE_GROQ_MODEL_ID",
+    "model": "openai/gpt-oss-120b",
     "free_tier_only": true
   },
   {
-    "name": "openrouter-free",
-    "base_url": "https://openrouter.ai/api/v1",
-    "api_key_env": "OPENROUTER_API_KEY",
-    "model": "CURRENT_MODEL_ID:free",
+    "name": "groq-qwen",
+    "base_url": "https://api.groq.com/openai/v1",
+    "api_key_env": "GROQ_API_KEY",
+    "model": "qwen/qwen3.8-27b",
+    "free_tier_only": true
+  },
+  {
+    "name": "cloudflare-glm",
+    "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+    "api_key_env": "CLOUDFLARE_API_TOKEN",
+    "model": "@cf/zai-org/glm-4.7-flash",
     "free_tier_only": true
   }
 ]'
-NEXUS_JUDGE_PROVIDER=groq
+NEXUS_JUDGE_PROVIDER=groq-oss-120b
 GROQ_API_KEY=...
-OPENROUTER_API_KEY=...
+CLOUDFLARE_API_TOKEN=...
 ```
 
-Replace model IDs with currently available free models from the providers' dashboards. Do not paste API keys into source code, GitHub commits, or the Android app.
+Nie wklejaj kluczy do kodu, commitów ani APK. Wstawia się je później jako sekrety/zmienne środowiskowe na serwerze.
 
-## Backend integration
+## Jak działa pojedyncza odpowiedź
 
-The FastAPI `/chat` endpoint now uses `NexusCore.from_env()`. It sends the previous conversation turns and the configured assistant personality to every model, and returns the synthesized answer in the existing `reply` field expected by the Android client.
+Przy trzech modelach NEXUS wykonuje trzy zapytania równoległe, a następnie czwarte do modelu-sędziego. To zużywa limity darmowych usług. Nie ma płatnego fallbacku. Gdy wszystkie modele zawiodą, backend zwraca błąd zamiast po cichu uruchamiać płatny model.
 
-## Local tests
+## Integracja
+
+Endpoint FastAPI `/chat` korzysta z `NexusCore.from_env()`. Zachowuje poprzednie wiadomości i osobowość asystenta, a końcową odpowiedź zwraca w dotychczasowym polu `reply`, którego oczekuje aplikacja Android.
+
+## Testy
 
 ```bash
 python -m unittest discover -s tests -v
 ```
+
