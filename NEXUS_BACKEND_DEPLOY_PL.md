@@ -1,0 +1,69 @@
+# NEXUS AI: darmowy backend online
+
+## Założona architektura
+
+- APK Android komunikuje się z backendem przez HTTPS.
+- Backend FastAPI działa na darmowej usłudze Render.
+- NEXUS CORE odpytuje równolegle dwa modele Groq i jeden Cloudflare Workers AI.
+- Jeden z odpowiadających modeli tworzy końcową syntezę.
+- Klucze API znajdują się wyłącznie w zmiennych środowiskowych backendu. Nie są umieszczane w APK ani repozytorium.
+
+## Ważne ograniczenie darmowego hostingu
+
+Render Free usypia usługę po 15 minutach bez ruchu. Pierwsze zapytanie po uśpieniu może czekać około minuty na uruchomienie. Darmowy plan ma też limit 750 godzin pracy usługi na miesiąc. Nie podpinamy płatności i nie przełączamy na płatny plan.
+
+## Przygotowane wdrożenie
+
+Plik `render.yaml` definiuje:
+- darmową usługę `nexus-ai-backend`,
+- instalację zależności z `backend/requirements.txt`,
+- start FastAPI przez Uvicorn,
+- test zdrowia pod adresem `/health`,
+- sekrety/zmienne do uzupełnienia w panelu Render.
+
+## Zmienne środowiskowe
+
+W panelu Render należy ustawić:
+
+`NEXUS_FREE_MODELS`:
+
+```json
+[
+  {
+    "name": "groq-oss-120b",
+    "base_url": "https://api.groq.com/openai/v1",
+    "api_key_env": "GROQ_API_KEY",
+    "model": "openai/gpt-oss-120b",
+    "free_tier_only": true
+  },
+  {
+    "name": "groq-qwen",
+    "base_url": "https://api.groq.com/openai/v1",
+    "api_key_env": "GROQ_API_KEY",
+    "model": "qwen/qwen3.8-27b",
+    "free_tier_only": true
+  },
+  {
+    "name": "cloudflare-glm",
+    "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+    "api_key_env": "CLOUDFLARE_API_TOKEN",
+    "model": "@cf/zai-org/glm-4.7-flash",
+    "free_tier_only": true
+  }
+]
+```
+
+Dodatkowo:
+- `GROQ_API_KEY`: klucz z konta Groq pozostającego na Free Tier, bez metody płatności.
+- `CLOUDFLARE_API_TOKEN`: token Cloudflare z uprawnieniem Workers AI. Konto ma pozostać na Workers Free.
+- `NEXUS_JUDGE_PROVIDER`: `groq-oss-120b`.
+
+Wartości `YOUR_ACCOUNT_ID` nie wolno zostawić bez zastąpienia prawdziwym identyfikatorem konta Cloudflare. Kluczy API nie wysyła się w rozmowie ani nie zapisuje w plikach repozytorium.
+
+## Po wdrożeniu
+
+Render poda adres HTTPS usługi. Ten adres trzeba wpisać w aplikacji NEXUS w Ustawieniach jako adres API. Aplikacja ma już pole do zmiany adresu serwera, więc nie trzeba przebudowywać APK tylko po to, aby wskazać inny backend.
+
+## Limity i koszty
+
+Każde pytanie wysyła po jednym żądaniu do każdego z trzech modeli, a potem jedno żądanie syntezy. To zużywa darmowe limity. Po wyczerpaniu limitu NEXUS ma zwrócić błąd lub odpowiedź częściową, nigdy płatny fallback. Darmowe limity i dostępność modeli mogą się zmieniać.
