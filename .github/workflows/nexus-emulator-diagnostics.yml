@@ -60,6 +60,18 @@ jobs:
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
 
+      - name: Free disk space for Android emulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          echo "Disk before cleanup:"
+          df -h
+          rm -rf .buildozer _nexus_source .venv ~/.cache/pip
+          sudo apt-get clean
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          echo "Disk after cleanup:"
+          df -h
+
       - name: Launch APK in Android 15 emulator and capture diagnostics
         uses: reactivecircus/android-emulator-runner@v2
         with:
