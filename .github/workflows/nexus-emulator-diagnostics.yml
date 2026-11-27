@@ -43,6 +43,14 @@ jobs:
           sed -i 's/^android\.archs *=.*/android.archs = x86_64/' buildozer.spec
           grep -E '^(package\.name|package\.domain|android\.archs|android\.minapi|android\.api|requirements)' buildozer.spec
 
+      - name: Preserve extracted app source for code audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-extracted-app-source
+          path: _nexus_source/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Install Android build dependencies
         run: |
           sudo apt-get update
