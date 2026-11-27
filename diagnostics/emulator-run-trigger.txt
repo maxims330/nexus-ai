@@ -1,0 +1,1 @@
+Trigger a fresh Android emulator startup diagnostic using API 30 and reduced emulator memory.
