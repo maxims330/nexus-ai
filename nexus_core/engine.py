@@ -19,7 +19,17 @@ from urllib.parse import urlparse
 _ALLOWED_HOSTS = {
     "openrouter.ai",
     "api.groq.com",
-    "api.sambanova.ai",
+    "api.cloudflare.com",
+}
+_GROQ_FREE_MODELS = {
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+}
+_CLOUDFLARE_FREE_MODELS = {
+    "@cf/zai-org/glm-4.7-flash",
+    "@cf/google/gemma-4-26b-a4b-it",
+    "@cf/nvidia/nemotron-3-120b-a12b",
 }
 
 
@@ -51,6 +61,13 @@ class ProviderConfig:
             self.model.endswith(":free") or self.model == "openrouter/free"
         ):
             raise ValueError("OpenRouter model must be a :free model or openrouter/free")
+        if host == "api.groq.com" and self.model not in _GROQ_FREE_MODELS:
+            raise ValueError("Groq model is not on the NEXUS verified free-model allowlist")
+        if host == "api.cloudflare.com":
+            if self.model not in _CLOUDFLARE_FREE_MODELS:
+                raise ValueError("Cloudflare model is not on the NEXUS verified free-model allowlist")
+            if "/client/v4/accounts/" not in parsed.path or not parsed.path.endswith("/ai/v1"):
+                raise ValueError("Cloudflare base_url must include the account ID and end in /ai/v1")
 
 
 class NexusCoreError(RuntimeError):
