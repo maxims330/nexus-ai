@@ -57,6 +57,16 @@ class NexusCoreTests(unittest.TestCase):
         )
         self.assertEqual(NexusCore([cloudflare]).providers[0].name, "cloudflare")
 
+    def test_rejects_placeholder_cloudflare_account_id(self):
+        bad = ProviderConfig(
+            "cloudflare",
+            "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+            "token",
+            "@cf/zai-org/glm-4.7-flash",
+        )
+        with self.assertRaises(ValueError):
+            NexusCore([bad])
+
     def test_rejects_cloudflare_model_outside_free_allowlist(self):
         paid = ProviderConfig(
             "cloudflare-paid",
