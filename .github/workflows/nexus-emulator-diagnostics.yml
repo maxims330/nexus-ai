@@ -96,10 +96,10 @@ jobs:
           api-level: 30
           target: google_apis
           arch: x86_64
-          profile: pixel_2
+          profile: nexus_5
           emulator-boot-timeout: 900
-          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -camera-back none -gpu swiftshader_indirect -memory 2048 -cores 2
-          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect -memory 3072 -cores 2
+          disable-animations: false
           script: |
             mkdir -p emulator-diagnostics
             set -euo pipefail
@@ -111,7 +111,7 @@ jobs:
             adb logcat -c
             adb shell am force-stop org.example.nexusai || true
             adb shell monkey -p org.example.nexusai 1 2>&1 | tee -a emulator-diagnostics/summary.txt
-            sleep 35
+            sleep 15
             adb shell dumpsys activity activities > emulator-diagnostics/activities.txt
             adb shell dumpsys package org.example.nexusai > emulator-diagnostics/package.txt
             adb logcat -d -v threadtime > emulator-diagnostics/logcat-full.txt
