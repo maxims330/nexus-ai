@@ -19,7 +19,7 @@ No paid fallback is implemented. Free quotas and provider model availability can
 
 ## Next steps
 
-1. Verify the Android app starts in an emulator and on the target phone.
+1. Verify the Android app starts in an emulator and on the target phone. APK builds are serialized so only the newest build remains active.
 2. Deploy the FastAPI backend using `render.yaml` or another free host.
 3. Add Groq and Cloudflare credentials as backend environment variables, never in the APK or repository.
 4. Set the deployed HTTPS backend URL in the Android app settings.
