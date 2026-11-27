@@ -17,8 +17,17 @@ class ChatRequest(BaseModel):
     custom_instructions: str = Field(default="", max_length=2000)
 
 
+class ModelAnswer(BaseModel):
+    model: str
+    answer: str
+
+
 class ChatResponse(BaseModel):
     reply: str
+    models_used: list[str] = Field(default_factory=list)
+    model_answers: list[ModelAnswer] = Field(default_factory=list)
+    synthesis_model: str | None = None
+    errors: list[dict] = Field(default_factory=list)
 
 
 @lru_cache(maxsize=1)
@@ -71,4 +80,10 @@ async def chat(body: ChatRequest):
     reply = (result.get("answer") or "").strip()
     if not reply:
         raise HTTPException(status_code=502, detail="NEXUS CORE zwrócił pustą odpowiedź.")
-    return ChatResponse(reply=reply)
+    return ChatResponse(
+        reply=reply,
+        models_used=result.get("models_used", []),
+        model_answers=result.get("model_answers", []),
+        synthesis_model=result.get("synthesis_model"),
+        errors=result.get("errors", []),
+    )
