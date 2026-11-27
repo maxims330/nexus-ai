@@ -3,6 +3,7 @@ name: NEXUS CORE tests
 on:
   push:
     branches:
+      - main
       - feature/nexus-core-free-online
     paths:
       - "nexus_core/**"
