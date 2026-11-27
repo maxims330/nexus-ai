@@ -6,12 +6,14 @@ on:
       - feature/nexus-core-free-online
     paths:
       - "nexus_core/**"
-      - "tests/test_nexus_core.py"
+      - "backend/**"
+      - "tests/**"
       - ".github/workflows/nexus-core-tests.yml"
   pull_request:
     paths:
       - "nexus_core/**"
-      - "tests/test_nexus_core.py"
+      - "backend/**"
+      - "tests/**"
 
 jobs:
   unit-tests:
@@ -23,5 +25,5 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Run NEXUS CORE tests
-        run: python -m unittest discover -s tests -p "test_nexus_core.py" -v
+      - name: Run NEXUS CORE and backend tests
+        run: python -m unittest discover -s tests -v
