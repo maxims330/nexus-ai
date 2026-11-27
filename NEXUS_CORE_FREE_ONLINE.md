@@ -1,22 +1,25 @@
 # NEXUS CORE (free online multi-model engine)
 
-This is the first isolated implementation of the NEXUS multi-model layer. It is intentionally separate from the current Android app until the startup diagnostics are complete.
+This is the isolated first implementation of the NEXUS multi-model layer. It remains separate from the Android app until Android startup diagnostics and backend integration checks are complete.
 
 ## What it does
 
 1. Sends one question to every configured model concurrently.
 2. Collects successful answers and records provider errors.
-3. Sends the collected answers to one of the responding free models for synthesis.
-4. Returns one final answer plus model-by-model answers and any errors.
-5. Rejects unknown provider hosts, non-free OpenRouter model IDs, and configurations not explicitly marked `free_tier_only`.
+3. Sends the collected answers to one responding free model for synthesis.
+4. Returns one final answer plus model-by-model answers and errors.
+5. Rejects unknown hosts, insecure HTTP endpoints, non-free OpenRouter model IDs, and configurations not explicitly marked `free_tier_only`.
+
+## Supported API compatibility
+
+The current transport uses the OpenAI-compatible `/chat/completions` API. It currently allows OpenRouter, Groq, SambaNova and Mistral API hosts. Gemini is deliberately not enabled yet because it needs a dedicated adapter and must not be sent to an endpoint that does not match this transport.
 
 ## Important: "free" has limits
 
-There is no unlimited free multi-model API. Providers can change free quotas, model availability and terms. Configure only accounts on free plans, do not attach a payment method, and do not enable paid billing. For OpenRouter, use only model IDs ending in `:free` (or its `openrouter/free` router). The code refuses other OpenRouter model IDs. For other providers, the API itself does not expose a universal way to prove an account is on a free plan, so the operator must keep billing disabled. The module never contains paid fallback models.
+There is no unlimited free multi-model API. Providers can change free quotas, model availability and terms. Configure only accounts on free plans, do not attach a payment method, and do not enable paid billing. For OpenRouter, use only model IDs ending in `:free` (or its `openrouter/free` router). The code refuses other OpenRouter model IDs. For other providers, the API does not expose a universal way for this module to prove that an account is on a free plan, so billing must remain disabled in each provider account. There are no paid fallback models.
 
 Free-tier terms and quotas:
 - OpenRouter free models: https://openrouter.ai/collections/free-models/
-- Gemini API pricing and free tier: https://ai.google.dev/gemini-api/docs/pricing
 - Groq rate limits: https://console.groq.com/docs/rate-limits
 
 ## Configuration
@@ -55,7 +58,7 @@ The backend can initialize `NexusCore.from_env()` once at startup and call:
 result = await nexus_core.answer(user_message)
 ```
 
-The existing chat endpoint should return `result["answer"]` as the assistant message. The other fields can be used later for an optional "show model comparisons" panel.
+The existing chat endpoint should return `result["answer"]` as the assistant message. Other fields can support an optional model-comparison panel.
 
 ## Local tests
 
