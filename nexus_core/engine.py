@@ -14,8 +14,6 @@ from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 
-# These providers expose the OpenAI-compatible Chat Completions endpoint used below.
-# Gemini is intentionally excluded until a dedicated Gemini API adapter is implemented.
 _ALLOWED_HOSTS = {
     "openrouter.ai",
     "api.groq.com",
@@ -152,7 +150,13 @@ class NexusCore:
             raise NexusCoreError("{} returned an empty answer".format(provider.name))
         return content.strip()
 
-    async def answer(self, question: str) -> Dict[str, Any]:
+    async def answer(
+        self,
+        question: str,
+        *,
+        context: str = "",
+        instructions: str = "",
+    ) -> Dict[str, Any]:
         question = (question or "").strip()
         if not question:
             raise ValueError("Question cannot be empty")
@@ -161,9 +165,16 @@ class NexusCore:
             "Jesteś niezależnym modelem analizującym pytanie użytkownika. "
             "Odpowiedz rzeczowo po polsku, zaznacz niepewność i nie zmyślaj."
         )
+        if instructions.strip():
+            system_prompt += "\nInstrukcje dotyczące stylu i roli asystenta:\n" + instructions.strip()
+
+        user_content = ""
+        if context.strip():
+            user_content += "KONTEKST WCZEŚNIEJSZEJ ROZMOWY:\n" + context.strip() + "\n\n"
+        user_content += "AKTUALNE PYTANIE UŻYTKOWNIKA:\n" + question
         messages = [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": question},
+            {"role": "user", "content": user_content},
         ]
         tasks = [
             asyncio.to_thread(self._chat_completion, provider, messages, self.max_tokens)
@@ -192,21 +203,24 @@ class NexusCore:
         if judge is None:
             judge = next(p for p in self.providers if any(a["model"] == p.name for a in answers))
 
+        synthesis_system = (
+            "Jesteś NEXUS CORE, modułem syntezy. Połącz odpowiedzi kilku modeli "
+            "w jedną najlepszą odpowiedź po polsku. Oceń zgodność i sprzeczności. "
+            "Nie dopisuj faktów, których nie ma w odpowiedziach ani których nie "
+            "jesteś pewien. Jeśli modele się nie zgadzają, zaznacz to. Nie wybieraj "
+            "odpowiedzi tylko dlatego, że jest dłuższa. Zwróć samą końcową odpowiedź."
+        )
+        if instructions.strip():
+            synthesis_system += "\nZachowaj też te instrukcje asystenta:\n" + instructions.strip()
         synthesis_messages = [
-            {
-                "role": "system",
-                "content": (
-                    "Jesteś NEXUS CORE, modułem syntezy. Połącz odpowiedzi kilku modeli "
-                    "w jedną najlepszą odpowiedź po polsku. Oceń zgodność i sprzeczności. "
-                    "Nie dopisuj faktów, których nie ma w odpowiedziach ani których nie "
-                    "jesteś pewien. Jeśli modele się nie zgadzają, zaznacz to. Nie wybieraj "
-                    "odpowiedzi tylko dlatego, że jest dłuższa. Zwróć samą końcową odpowiedź."
-                ),
-            },
+            {"role": "system", "content": synthesis_system},
             {
                 "role": "user",
-                "content": "PYTANIE:\n{}\n\nODPOWIEDZI MODELI:\n{}".format(
+                "content": (
+                    "PYTANIE:\n{}\n\nKONTEKST:\n{}\n\nODPOWIEDZI MODELI:\n{}"
+                ).format(
                     question,
+                    context,
                     json.dumps(answers, ensure_ascii=False),
                 ),
             },
