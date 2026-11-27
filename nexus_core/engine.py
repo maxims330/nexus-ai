@@ -257,10 +257,8 @@ class NexusCore:
             )
             synthesis_model = judge.name
         except Exception as exc:
-            final_answer = (
-                "Nie udało się połączyć odpowiedzi w jedną. Poniżej dostępne odpowiedzi "
-                "poszczególnych modeli."
-            )
+            # Keep the best available model answer visible if the judge is rate-limited.
+            final_answer = answers[0]["answer"]
             synthesis_model = None
             errors.append({"model": "nexus-synthesis", "error": str(exc)})
 
