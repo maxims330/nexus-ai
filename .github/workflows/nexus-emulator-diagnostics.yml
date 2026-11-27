@@ -60,6 +60,22 @@ jobs:
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
 
+      - name: Locate and preserve diagnostic APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find . -type f -name '*.apk' -not -path './.git/*' | head -n 1)"
+          if [ -z "$APK" ]; then
+            echo "Buildozer completed but no APK was found."
+            find . -maxdepth 5 -type f | sort | tail -100
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/nexus-apk"
+          cp "$APK" "$RUNNER_TEMP/nexus-apk/nexus-diagnostic.apk"
+          test -s "$RUNNER_TEMP/nexus-apk/nexus-diagnostic.apk"
+          echo "Preserved APK: $APK"
+          ls -lh "$RUNNER_TEMP/nexus-apk/nexus-diagnostic.apk"
+
       - name: Free disk space for Android emulator
         shell: bash
         run: |
@@ -86,12 +102,15 @@ jobs:
           disable-animations: true
           script: |
             mkdir -p emulator-diagnostics
-            APK=$(find bin -maxdepth 1 -name '*.apk' | head -n 1)
+            set -euo pipefail
+            mkdir -p emulator-diagnostics
+            APK="$RUNNER_TEMP/nexus-apk/nexus-diagnostic.apk"
+            test -s "$APK"
             echo "APK=$APK" | tee emulator-diagnostics/summary.txt
             adb install -r "$APK" 2>&1 | tee -a emulator-diagnostics/summary.txt
             adb logcat -c
             adb shell am force-stop org.example.nexusai || true
-            adb shell monkey -p org.example.nexusai 1 2>&1 | tee -a emulator-diagnostics/summary.txt || true
+            adb shell monkey -p org.example.nexusai 1 2>&1 | tee -a emulator-diagnostics/summary.txt
             sleep 35
             adb shell dumpsys activity activities > emulator-diagnostics/activities.txt
             adb shell dumpsys package org.example.nexusai > emulator-diagnostics/package.txt
