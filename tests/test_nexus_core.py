@@ -19,6 +19,21 @@ class NexusCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             NexusCore([bad])
 
+    def test_rejects_gemini_until_native_adapter_exists(self):
+        bad = ProviderConfig(
+            "gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
+            "key", "gemini-model",
+        )
+        with self.assertRaises(ValueError):
+            NexusCore([bad])
+
+    def test_rejects_insecure_http_endpoint(self):
+        bad = ProviderConfig(
+            "insecure", "http://api.groq.com/openai/v1", "key", "model"
+        )
+        with self.assertRaises(ValueError):
+            NexusCore([bad])
+
     def test_rejects_non_free_openrouter_model(self):
         bad = ProviderConfig(
             "router", "https://openrouter.ai/api/v1", "key", "some/model"
@@ -40,7 +55,7 @@ class NexusCoreTests(unittest.TestCase):
 
         def fake_chat(provider, messages, max_tokens):
             calls.append(provider.name)
-            if messages[0]["role"] == "system" and "syntezy" not in messages[0]["content"].lower():
+            if "modułem syntezy" not in messages[0]["content"].lower():
                 return "Odpowiedź " + provider.name
             return "Wspólna odpowiedź"
 
