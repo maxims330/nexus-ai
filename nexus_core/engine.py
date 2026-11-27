@@ -66,8 +66,16 @@ class ProviderConfig:
         if host == "api.cloudflare.com":
             if self.model not in _CLOUDFLARE_FREE_MODELS:
                 raise ValueError("Cloudflare model is not on the NEXUS verified free-model allowlist")
-            if "/client/v4/accounts/" not in parsed.path or not parsed.path.endswith("/ai/v1"):
-                raise ValueError("Cloudflare base_url must include the account ID and end in /ai/v1")
+            path_parts = parsed.path.strip("/").split("/")
+            account_id = path_parts[3] if len(path_parts) == 6 else ""
+            if (
+                len(path_parts) != 6
+                or path_parts[:3] != ["client", "v4", "accounts"]
+                or path_parts[4:] != ["ai", "v1"]
+                or not account_id
+                or account_id.upper() in {"YOUR_ACCOUNT_ID", "ACCOUNT_ID"}
+            ):
+                raise ValueError("Cloudflare base_url must contain a real account ID and end in /ai/v1")
 
 
 class NexusCoreError(RuntimeError):
