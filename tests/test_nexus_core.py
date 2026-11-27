@@ -1,0 +1,61 @@
+import asyncio
+import unittest
+
+from nexus_core.engine import NexusCore, ProviderConfig
+
+
+class NexusCoreTests(unittest.TestCase):
+    def provider(self, name="test"):
+        return ProviderConfig(
+            name=name,
+            base_url="https://api.groq.com/openai/v1",
+            api_key="test-key",
+            model="test-model",
+            free_tier_only=True,
+        )
+
+    def test_rejects_unapproved_host(self):
+        bad = ProviderConfig("bad", "https://example.com/v1", "key", "model")
+        with self.assertRaises(ValueError):
+            NexusCore([bad])
+
+    def test_rejects_non_free_openrouter_model(self):
+        bad = ProviderConfig(
+            "router", "https://openrouter.ai/api/v1", "key", "some/model"
+        )
+        with self.assertRaises(ValueError):
+            NexusCore([bad])
+
+    def test_rejects_provider_not_marked_free(self):
+        bad = ProviderConfig(
+            "groq", "https://api.groq.com/openai/v1", "key", "model",
+            free_tier_only=False,
+        )
+        with self.assertRaises(ValueError):
+            NexusCore([bad])
+
+    def test_parallel_answers_and_synthesis(self):
+        core = NexusCore([self.provider("one"), self.provider("two")])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            if messages[0]["role"] == "system" and "syntezy" not in messages[0]["content"].lower():
+                return "Odpowiedź " + provider.name
+            return "Wspólna odpowiedź"
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Pytanie testowe"))
+        self.assertEqual(result["answer"], "Wspólna odpowiedź")
+        self.assertEqual(set(result["models_used"]), {"one", "two"})
+        self.assertEqual(result["synthesis_model"], "one")
+        self.assertEqual(len(calls), 3)
+
+    def test_empty_question_rejected(self):
+        core = NexusCore([self.provider()])
+        with self.assertRaises(ValueError):
+            asyncio.run(core.answer("  "))
+
+
+if __name__ == "__main__":
+    unittest.main()
