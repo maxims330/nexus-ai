@@ -17,7 +17,16 @@ class FakeNexusCore:
             "context": context,
             "instructions": instructions,
         }
-        return {"answer": "Jedna końcowa odpowiedź"}
+        return {
+            "answer": "Jedna końcowa odpowiedź",
+            "models_used": ["groq", "cloudflare"],
+            "model_answers": [
+                {"model": "groq", "answer": "Odpowiedź Groq"},
+                {"model": "cloudflare", "answer": "Odpowiedź Cloudflare"},
+            ],
+            "synthesis_model": "groq",
+            "errors": [],
+        }
 
 
 class BackendAppTests(unittest.TestCase):
@@ -39,6 +48,9 @@ class BackendAppTests(unittest.TestCase):
             response = asyncio.run(chat(body))
 
         self.assertEqual(response.reply, "Jedna końcowa odpowiedź")
+        self.assertEqual(response.models_used, ["groq", "cloudflare"])
+        self.assertEqual(len(response.model_answers), 2)
+        self.assertEqual(response.synthesis_model, "groq")
         self.assertEqual(fake.call["question"], "Co dalej?")
         self.assertIn("user: Cześć", fake.call["context"])
         self.assertIn("assistant: Hej", fake.call["context"])
