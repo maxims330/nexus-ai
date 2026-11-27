@@ -14,11 +14,12 @@ from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 
+# OpenAI-compatible endpoints with free-access options. Model IDs and account
+# billing state must still be checked in each provider dashboard.
 _ALLOWED_HOSTS = {
     "openrouter.ai",
     "api.groq.com",
     "api.sambanova.ai",
-    "api.mistral.ai",
 }
 
 
@@ -39,7 +40,7 @@ class ProviderConfig:
         if parsed.port not in (None, 443):
             raise ValueError("NEXUS providers must use the standard HTTPS port")
         if host not in _ALLOWED_HOSTS:
-            raise ValueError("Provider host is not on the NEXUS OpenAI-compatible allowlist")
+            raise ValueError("Provider host is not on the NEXUS free-compatible allowlist")
         if not self.free_tier_only:
             raise ValueError("NEXUS CORE refuses providers not marked free_tier_only")
         if not self.name.strip() or not self.api_key or not self.model:
