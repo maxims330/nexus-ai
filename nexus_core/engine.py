@@ -14,10 +14,11 @@ from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 
+# These providers expose the OpenAI-compatible Chat Completions endpoint used below.
+# Gemini is intentionally excluded until a dedicated Gemini API adapter is implemented.
 _ALLOWED_HOSTS = {
     "openrouter.ai",
     "api.groq.com",
-    "generativelanguage.googleapis.com",
     "api.sambanova.ai",
     "api.mistral.ai",
 }
@@ -33,13 +34,20 @@ class ProviderConfig:
     timeout_seconds: int = 35
 
     def validate(self) -> None:
-        host = (urlparse(self.base_url).hostname or "").lower()
+        parsed = urlparse(self.base_url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or parsed.username or parsed.password:
+            raise ValueError("NEXUS providers must use a secure HTTPS URL")
+        if parsed.port not in (None, 443):
+            raise ValueError("NEXUS providers must use the standard HTTPS port")
         if host not in _ALLOWED_HOSTS:
-            raise ValueError("Provider host is not on the NEXUS free-tier allowlist")
+            raise ValueError("Provider host is not on the NEXUS OpenAI-compatible allowlist")
         if not self.free_tier_only:
             raise ValueError("NEXUS CORE refuses providers not marked free_tier_only")
-        if not self.api_key or not self.model:
-            raise ValueError("Provider API key and model are required")
+        if not self.name.strip() or not self.api_key or not self.model:
+            raise ValueError("Provider name, API key and model are required")
+        if self.timeout_seconds <= 0:
+            raise ValueError("Provider timeout must be greater than zero")
         if host == "openrouter.ai" and not (
             self.model.endswith(":free") or self.model == "openrouter/free"
         ):
@@ -73,16 +81,7 @@ class NexusCore:
 
     @classmethod
     def from_env(cls) -> "NexusCore":
-        """Load NEXUS_FREE_MODELS JSON; secrets are read from named env vars.
-
-        Example:
-        [
-          {"name":"groq","base_url":"https://api.groq.com/openai/v1",
-           "api_key_env":"GROQ_API_KEY","model":"MODEL_ID","free_tier_only":true},
-          {"name":"openrouter-qwen","base_url":"https://openrouter.ai/api/v1",
-           "api_key_env":"OPENROUTER_API_KEY","model":"MODEL_ID:free","free_tier_only":true}
-        ]
-        """
+        """Load NEXUS_FREE_MODELS JSON; secrets are read from named env vars."""
         raw = os.environ.get("NEXUS_FREE_MODELS", "[]")
         try:
             entries = json.loads(raw)
@@ -138,6 +137,8 @@ class NexusCore:
             ) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             raise NexusCoreError("{} connection failed: {}".format(provider.name, exc)) from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise NexusCoreError("{} returned invalid JSON".format(provider.name)) from exc
 
         try:
             content = data["choices"][0]["message"]["content"]
@@ -216,7 +217,6 @@ class NexusCore:
             )
             synthesis_model = judge.name
         except Exception as exc:
-            # Never pretend a synthesis happened if the judge request failed.
             final_answer = (
                 "Nie udało się połączyć odpowiedzi w jedną. Poniżej dostępne odpowiedzi "
                 "poszczególnych modeli."
