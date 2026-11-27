@@ -1,0 +1,237 @@
+"""NEXUS CORE: free-tier-only multi-model orchestration.
+
+API keys belong on the backend, never in the Android APK.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from typing import Any, Dict, Iterable, List, Optional
+from urllib.parse import urlparse
+
+
+_ALLOWED_HOSTS = {
+    "openrouter.ai",
+    "api.groq.com",
+    "generativelanguage.googleapis.com",
+    "api.sambanova.ai",
+    "api.mistral.ai",
+}
+
+
+@dataclass(frozen=True)
+class ProviderConfig:
+    name: str
+    base_url: str
+    api_key: str
+    model: str
+    free_tier_only: bool = True
+    timeout_seconds: int = 35
+
+    def validate(self) -> None:
+        host = (urlparse(self.base_url).hostname or "").lower()
+        if host not in _ALLOWED_HOSTS:
+            raise ValueError("Provider host is not on the NEXUS free-tier allowlist")
+        if not self.free_tier_only:
+            raise ValueError("NEXUS CORE refuses providers not marked free_tier_only")
+        if not self.api_key or not self.model:
+            raise ValueError("Provider API key and model are required")
+        if host == "openrouter.ai" and not (
+            self.model.endswith(":free") or self.model == "openrouter/free"
+        ):
+            raise ValueError("OpenRouter model must be a :free model or openrouter/free")
+
+
+class NexusCoreError(RuntimeError):
+    pass
+
+
+class NexusCore:
+    """Ask configured free-tier models in parallel, then synthesize one answer."""
+
+    def __init__(
+        self,
+        providers: Iterable[ProviderConfig],
+        judge_provider: Optional[str] = None,
+        max_tokens: int = 1200,
+    ) -> None:
+        self.providers = list(providers)
+        self.judge_provider = judge_provider
+        self.max_tokens = max_tokens
+        if not self.providers:
+            raise ValueError("Configure at least one free model")
+        if len({p.name for p in self.providers}) != len(self.providers):
+            raise ValueError("Provider names must be unique")
+        for provider in self.providers:
+            provider.validate()
+        if judge_provider and judge_provider not in {p.name for p in self.providers}:
+            raise ValueError("Judge provider must be one of the configured providers")
+
+    @classmethod
+    def from_env(cls) -> "NexusCore":
+        """Load NEXUS_FREE_MODELS JSON; secrets are read from named env vars.
+
+        Example:
+        [
+          {"name":"groq","base_url":"https://api.groq.com/openai/v1",
+           "api_key_env":"GROQ_API_KEY","model":"MODEL_ID","free_tier_only":true},
+          {"name":"openrouter-qwen","base_url":"https://openrouter.ai/api/v1",
+           "api_key_env":"OPENROUTER_API_KEY","model":"MODEL_ID:free","free_tier_only":true}
+        ]
+        """
+        raw = os.environ.get("NEXUS_FREE_MODELS", "[]")
+        try:
+            entries = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError("NEXUS_FREE_MODELS must contain valid JSON") from exc
+        if not isinstance(entries, list):
+            raise ValueError("NEXUS_FREE_MODELS must be a JSON list")
+
+        providers: List[ProviderConfig] = []
+        for item in entries:
+            if not isinstance(item, dict):
+                raise ValueError("Each model configuration must be an object")
+            key_name = item.get("api_key_env", "")
+            providers.append(ProviderConfig(
+                name=str(item.get("name", "")),
+                base_url=str(item.get("base_url", "")).rstrip("/"),
+                api_key=os.environ.get(key_name, ""),
+                model=str(item.get("model", "")),
+                free_tier_only=item.get("free_tier_only") is True,
+                timeout_seconds=int(item.get("timeout_seconds", 35)),
+            ))
+        return cls(
+            providers,
+            judge_provider=os.environ.get("NEXUS_JUDGE_PROVIDER") or None,
+        )
+
+    @staticmethod
+    def _chat_completion(provider: ProviderConfig, messages: List[Dict[str, str]],
+                         max_tokens: int) -> str:
+        url = provider.base_url.rstrip("/") + "/chat/completions"
+        payload = json.dumps({
+            "model": provider.model,
+            "messages": messages,
+            "temperature": 0.2,
+            "max_tokens": max_tokens,
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            url,
+            data=payload,
+            headers={
+                "Authorization": "Bearer " + provider.api_key,
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=provider.timeout_seconds) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+            raise NexusCoreError(
+                "{} returned HTTP {}: {}".format(provider.name, exc.code, detail)
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise NexusCoreError("{} connection failed: {}".format(provider.name, exc)) from exc
+
+        try:
+            content = data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise NexusCoreError("{} returned an unexpected response".format(provider.name)) from exc
+        if isinstance(content, list):
+            content = "\n".join(
+                part.get("text", "") for part in content if isinstance(part, dict)
+            )
+        if not isinstance(content, str) or not content.strip():
+            raise NexusCoreError("{} returned an empty answer".format(provider.name))
+        return content.strip()
+
+    async def answer(self, question: str) -> Dict[str, Any]:
+        question = (question or "").strip()
+        if not question:
+            raise ValueError("Question cannot be empty")
+
+        system_prompt = (
+            "Jesteś niezależnym modelem analizującym pytanie użytkownika. "
+            "Odpowiedz rzeczowo po polsku, zaznacz niepewność i nie zmyślaj."
+        )
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": question},
+        ]
+        tasks = [
+            asyncio.to_thread(self._chat_completion, provider, messages, self.max_tokens)
+            for provider in self.providers
+        ]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        answers: List[Dict[str, str]] = []
+        errors: List[Dict[str, str]] = []
+        for provider, result in zip(self.providers, results):
+            if isinstance(result, Exception):
+                errors.append({"model": provider.name, "error": str(result)})
+            else:
+                answers.append({"model": provider.name, "answer": result})
+
+        if not answers:
+            raise NexusCoreError("All free models failed: " + "; ".join(
+                item["model"] + ": " + item["error"] for item in errors
+            ))
+
+        judge = next(
+            (p for p in self.providers if p.name == self.judge_provider and
+             any(a["model"] == p.name for a in answers)),
+            None,
+        )
+        if judge is None:
+            judge = next(p for p in self.providers if any(a["model"] == p.name for a in answers))
+
+        synthesis_messages = [
+            {
+                "role": "system",
+                "content": (
+                    "Jesteś NEXUS CORE, modułem syntezy. Połącz odpowiedzi kilku modeli "
+                    "w jedną najlepszą odpowiedź po polsku. Oceń zgodność i sprzeczności. "
+                    "Nie dopisuj faktów, których nie ma w odpowiedziach ani których nie "
+                    "jesteś pewien. Jeśli modele się nie zgadzają, zaznacz to. Nie wybieraj "
+                    "odpowiedzi tylko dlatego, że jest dłuższa. Zwróć samą końcową odpowiedź."
+                ),
+            },
+            {
+                "role": "user",
+                "content": "PYTANIE:\n{}\n\nODPOWIEDZI MODELI:\n{}".format(
+                    question,
+                    json.dumps(answers, ensure_ascii=False),
+                ),
+            },
+        ]
+        try:
+            final_answer = await asyncio.to_thread(
+                self._chat_completion, judge, synthesis_messages, self.max_tokens
+            )
+            synthesis_model = judge.name
+        except Exception as exc:
+            # Never pretend a synthesis happened if the judge request failed.
+            final_answer = (
+                "Nie udało się połączyć odpowiedzi w jedną. Poniżej dostępne odpowiedzi "
+                "poszczególnych modeli."
+            )
+            synthesis_model = None
+            errors.append({"model": "nexus-synthesis", "error": str(exc)})
+
+        return {
+            "answer": final_answer,
+            "models_used": [item["model"] for item in answers],
+            "model_answers": answers,
+            "synthesis_model": synthesis_model,
+            "errors": errors,
+            "free_tier_notice": (
+                "Działa wyłącznie na skonfigurowanych darmowych planach/modelach. "
+                "Limity dostawców nadal obowiązują."
+            ),
+        }
