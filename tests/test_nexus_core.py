@@ -10,7 +10,7 @@ class NexusCoreTests(unittest.TestCase):
             name=name,
             base_url="https://api.groq.com/openai/v1",
             api_key="test-key",
-            model="test-model",
+            model="openai/gpt-oss-20b",
             free_tier_only=True,
         )
 
@@ -40,6 +40,32 @@ class NexusCoreTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             NexusCore([bad])
+
+    def test_rejects_paid_or_unknown_groq_model(self):
+        bad = ProviderConfig(
+            "groq-paid", "https://api.groq.com/openai/v1", "key", "llama-3.3-70b-versatile"
+        )
+        with self.assertRaises(ValueError):
+            NexusCore([bad])
+
+    def test_accepts_verified_cloudflare_free_model(self):
+        cloudflare = ProviderConfig(
+            "cloudflare",
+            "https://api.cloudflare.com/client/v4/accounts/account123/ai/v1",
+            "token",
+            "@cf/zai-org/glm-4.7-flash",
+        )
+        self.assertEqual(NexusCore([cloudflare]).providers[0].name, "cloudflare")
+
+    def test_rejects_cloudflare_model_outside_free_allowlist(self):
+        paid = ProviderConfig(
+            "cloudflare-paid",
+            "https://api.cloudflare.com/client/v4/accounts/account123/ai/v1",
+            "token",
+            "@cf/moonshotai/kimi-k2.6",
+        )
+        with self.assertRaises(ValueError):
+            NexusCore([paid])
 
     def test_rejects_provider_not_marked_free(self):
         bad = ProviderConfig(
