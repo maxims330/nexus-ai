@@ -1,6 +1,10 @@
 
 name: Build NEXUS AI APK
 
+concurrency:
+  group: nexus-ai-apk-build
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   push:
