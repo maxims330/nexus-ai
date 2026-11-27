@@ -49,22 +49,29 @@ class NexusCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             NexusCore([bad])
 
-    def test_parallel_answers_and_synthesis(self):
+    def test_parallel_answers_and_synthesis_preserve_context(self):
         core = NexusCore([self.provider("one"), self.provider("two")])
         calls = []
 
         def fake_chat(provider, messages, max_tokens):
-            calls.append(provider.name)
+            calls.append((provider.name, messages))
             if "modułem syntezy" not in messages[0]["content"].lower():
                 return "Odpowiedź " + provider.name
             return "Wspólna odpowiedź"
 
         core._chat_completion = fake_chat
-        result = asyncio.run(core.answer("Pytanie testowe"))
+        result = asyncio.run(core.answer(
+            "Pytanie testowe",
+            context="user: poprzednia wiadomość",
+            instructions="Odpowiadaj krótko",
+        ))
         self.assertEqual(result["answer"], "Wspólna odpowiedź")
         self.assertEqual(set(result["models_used"]), {"one", "two"})
         self.assertEqual(result["synthesis_model"], "one")
         self.assertEqual(len(calls), 3)
+        self.assertIn("poprzednia wiadomość", calls[0][1][1]["content"])
+        self.assertIn("Odpowiadaj krótko", calls[0][1][0]["content"])
+        self.assertIn("poprzednia wiadomość", calls[-1][1][1]["content"])
 
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])
