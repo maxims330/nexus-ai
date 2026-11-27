@@ -1,0 +1,27 @@
+name: NEXUS CORE tests
+
+on:
+  push:
+    branches:
+      - feature/nexus-core-free-online
+    paths:
+      - "nexus_core/**"
+      - "tests/test_nexus_core.py"
+      - ".github/workflows/nexus-core-tests.yml"
+  pull_request:
+    paths:
+      - "nexus_core/**"
+      - "tests/test_nexus_core.py"
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run NEXUS CORE tests
+        run: python -m unittest discover -s tests -p "test_nexus_core.py" -v
