@@ -51,7 +51,7 @@ async def chat(body: ChatRequest):
     context = "\n".join(
         "{}: {}".format(item["role"], item["content"])
         for item in previous_turns
-    )
+    )[-12000:]
     instructions = build_instructions(
         body.assistant_name, body.personality, body.custom_instructions
     )
