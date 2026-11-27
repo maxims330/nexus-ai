@@ -1,0 +1,51 @@
+name: NEXUS source audit
+on:
+  push:
+    branches:
+      - diagnostics/nexus-source-audit
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract-source:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout diagnostics branch
+        uses: actions/checkout@v4
+
+      - name: Extract project archive without running app code
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import hashlib
+
+          archive = Path("nexus_ai_phone_build.zip")
+          if not archive.is_file():
+              raise SystemExit("ERROR: nexus_ai_phone_build.zip not found")
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          print(f"Source archive SHA256: {digest}")
+          out = Path("source")
+          out.mkdir(exist_ok=True)
+          with ZipFile(archive) as z:
+              for item in z.infolist():
+                  target = (out / item.filename).resolve()
+                  if out.resolve() not in target.parents and target != out.resolve():
+                      raise SystemExit(f"Unsafe archive path: {item.filename}")
+              z.extractall(out)
+          print("Extracted files:")
+          for path in sorted(out.rglob("*")):
+              if path.is_file():
+                  print(f"{path} ({path.stat().st_size} bytes)")
+          PY
+
+      - name: Upload extracted source for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-ai-source-audit
+          path: source/
+          if-no-files-found: error
+          retention-days: 7
