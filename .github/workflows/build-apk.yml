@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/nexus-mobile-integration
+      - fix/chat-keyboard-ux
 
 jobs:
   build:
@@ -51,7 +52,7 @@ jobs:
           from pathlib import Path
           source = Path("main.py").read_text(encoding="utf-8")
           required = [
-              '"api_url": ""',
+              '"api_url": "https://nexus-ai-backend-4z66.onrender.com"',
               'data.get("models_used", [])',
               'data.get("model_answers", [])',
               'def show_model_report(self):',

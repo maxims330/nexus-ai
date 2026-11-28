@@ -7,11 +7,13 @@ from pathlib import Path
 
 import requests
 from kivy.app import App
+from kivy.core.window import Window
 from kivy.clock import Clock
 from kivy.lang import Builder
 from kivy.properties import StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
+from kivy.uix.textinput import TextInput
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import ScreenManager, Screen
 
@@ -27,7 +29,7 @@ DEFAULT_SETTINGS = {
     "personality": "Przyjazny i konkretny",
     "custom_instructions": "",
     # Adres HTTPS zostanie ustawiony po wdrożeniu backendu.
-    "api_url": "",
+    "api_url": "https://nexus-ai-backend-4z66.onrender.com",
 }
 
 KV = r"""
@@ -177,18 +179,19 @@ KV = r"""
                     pos: self.pos
                     size: self.size
                     radius: [dp(16)]
-            TextInput:
+            ChatInput:
                 id: message_input
                 hint_text: "Wpisz wiadomość..."
-                multiline: False
+                multiline: True
+                do_wrap: True
+                scroll_x: 0
                 background_normal: ""
                 background_active: ""
                 background_color: (0.065, 0.07, 0.09, 1)
                 foreground_color: (0.95, 0.95, 0.97, 1)
                 hint_text_color: (0.43, 0.44, 0.49, 1)
                 cursor_color: (0.96, 0.20, 0.27, 1)
-                padding: dp(10), dp(17)
-                on_text_validate: app.send_message()
+                padding: dp(10), dp(10)
             Button:
                 text: "➤"
                 size_hint_x: None
@@ -333,6 +336,25 @@ KV = r"""
             on_release: app.confirm_clear_history()
 """
 
+class ChatInput(TextInput):
+    """Text input that restores the Android keyboard when tapped again."""
+
+    def on_touch_down(self, touch):
+        inside = self.collide_point(*touch.pos)
+        handled = super().on_touch_down(touch)
+        if inside:
+            # If Android dismissed the keyboard without clearing Kivy focus,
+            # force a fresh focus transition after the touch has been handled.
+            if self.focus:
+                self.focus = False
+            Clock.schedule_once(self._restore_keyboard_focus, 0.12)
+        return handled
+
+    def _restore_keyboard_focus(self, _dt):
+        if self.get_root_window() is not None:
+            self.focus = True
+
+
 class ChatBubble(Label):
     role = StringProperty("assistant")
 
@@ -358,6 +380,9 @@ class NexusApp(App):
     title = "NEXUS AI"
 
     def build(self):
+        # Android: resize the app area when the soft keyboard opens,
+        # keeping the chat composer visible above the keyboard.
+        Window.softinput_mode = "resize"
         global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE
         APP_DIR = Path(self.user_data_dir)
         APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -366,6 +391,18 @@ class NexusApp(App):
         MEMORY_FILE = APP_DIR / "memory.json"
 
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
+        # Keep the backend URL in the app's private settings file. If an older
+        # installation has no URL (or an empty/invalid value), restore the
+        # deployed HTTPS endpoint and persist it immediately.
+        saved_api_url = str(self.settings.get("api_url") or "").strip()
+        if not saved_api_url.startswith("https://"):
+            self.settings["api_url"] = DEFAULT_SETTINGS["api_url"]
+            SETTINGS_FILE.write_text(
+                json.dumps(self.settings, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        else:
+            self.settings["api_url"] = saved_api_url.rstrip("/")
         self.history = load_json(HISTORY_FILE, [])
         self.memory = load_json(MEMORY_FILE, [])
         self.memory = [item[:500] for item in self.memory if isinstance(item, str) and item.strip()][:50]
@@ -438,6 +475,8 @@ class NexusApp(App):
             self.popup("Wiadomość za długa", "Maksymalna długość wiadomości to 4000 znaków.")
             return
         field.text = ""
+        # Restore focus after sending so the user can immediately type again.
+        Clock.schedule_once(lambda _dt: setattr(field, "focus", True), 0.12)
         self.history.append({"role": "user", "content": message})
         self.add_bubble(message, "user")
         self.persist()
@@ -489,7 +528,9 @@ class NexusApp(App):
         self.persist()
         self.add_bubble(answer, "assistant")
         self.chat_screen.status_text = "Gotowy do rozmowy"
-        self.chat_screen.ids.scroll.scroll_y = 0
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.12)
+        # Keep the keyboard ready for the next message after the reply arrives.
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.message_input, "focus", True), 0.12)
 
     def _show_error(self, message):
         self.chat_screen.status_text = message
