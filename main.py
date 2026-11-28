@@ -13,6 +13,7 @@ from kivy.lang import Builder
 from kivy.properties import StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
+from kivy.uix.textinput import TextInput
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import ScreenManager, Screen
 
@@ -28,7 +29,7 @@ DEFAULT_SETTINGS = {
     "personality": "Przyjazny i konkretny",
     "custom_instructions": "",
     # Adres HTTPS zostanie ustawiony po wdrożeniu backendu.
-    "api_url": "",
+    "api_url": "https://nexus-ai-backend-4z66.onrender.com",
 }
 
 KV = r"""
@@ -178,7 +179,7 @@ KV = r"""
                     pos: self.pos
                     size: self.size
                     radius: [dp(16)]
-            TextInput:
+            ChatInput:
                 id: message_input
                 hint_text: "Wpisz wiadomość..."
                 multiline: False
@@ -334,6 +335,19 @@ KV = r"""
             on_release: app.confirm_clear_history()
 """
 
+class ChatInput(TextInput):
+    """Text input that restores the Android keyboard when tapped again."""
+
+    def on_touch_down(self, touch):
+        handled = super().on_touch_down(touch)
+        if self.collide_point(*touch.pos):
+            # Android may hide the soft keyboard while Kivy keeps focus=True.
+            # Toggle focus so another tap reliably requests the keyboard again.
+            self.focus = False
+            Clock.schedule_once(lambda _dt: setattr(self, "focus", True), 0.05)
+        return handled
+
+
 class ChatBubble(Label):
     role = StringProperty("assistant")
 
@@ -370,6 +384,10 @@ class NexusApp(App):
         MEMORY_FILE = APP_DIR / "memory.json"
 
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
+        # Supply the deployed backend automatically on first launch or when unset.
+        if not self.settings.get("api_url"):
+            self.settings["api_url"] = DEFAULT_SETTINGS["api_url"]
+            SETTINGS_FILE.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8")
         self.history = load_json(HISTORY_FILE, [])
         self.memory = load_json(MEMORY_FILE, [])
         self.memory = [item[:500] for item in self.memory if isinstance(item, str) and item.strip()][:50]
