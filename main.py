@@ -182,15 +182,16 @@ KV = r"""
             ChatInput:
                 id: message_input
                 hint_text: "Wpisz wiadomość..."
-                multiline: False
+                multiline: True
+                do_wrap: True
+                scroll_x: 0
                 background_normal: ""
                 background_active: ""
                 background_color: (0.065, 0.07, 0.09, 1)
                 foreground_color: (0.95, 0.95, 0.97, 1)
                 hint_text_color: (0.43, 0.44, 0.49, 1)
                 cursor_color: (0.96, 0.20, 0.27, 1)
-                padding: dp(10), dp(17)
-                on_text_validate: app.send_message()
+                padding: dp(10), dp(10)
             Button:
                 text: "➤"
                 size_hint_x: None
@@ -339,13 +340,19 @@ class ChatInput(TextInput):
     """Text input that restores the Android keyboard when tapped again."""
 
     def on_touch_down(self, touch):
+        inside = self.collide_point(*touch.pos)
         handled = super().on_touch_down(touch)
-        if self.collide_point(*touch.pos):
-            # Android may hide the soft keyboard while Kivy keeps focus=True.
-            # Toggle focus so another tap reliably requests the keyboard again.
-            self.focus = False
-            Clock.schedule_once(lambda _dt: setattr(self, "focus", True), 0.05)
+        if inside:
+            # If Android dismissed the keyboard without clearing Kivy focus,
+            # force a fresh focus transition after the touch has been handled.
+            if self.focus:
+                self.focus = False
+            Clock.schedule_once(self._restore_keyboard_focus, 0.12)
         return handled
+
+    def _restore_keyboard_focus(self, _dt):
+        if self.get_root_window() is not None:
+            self.focus = True
 
 
 class ChatBubble(Label):
@@ -384,10 +391,18 @@ class NexusApp(App):
         MEMORY_FILE = APP_DIR / "memory.json"
 
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
-        # Supply the deployed backend automatically on first launch or when unset.
-        if not self.settings.get("api_url"):
+        # Keep the backend URL in the app's private settings file. If an older
+        # installation has no URL (or an empty/invalid value), restore the
+        # deployed HTTPS endpoint and persist it immediately.
+        saved_api_url = str(self.settings.get("api_url") or "").strip()
+        if not saved_api_url.startswith("https://"):
             self.settings["api_url"] = DEFAULT_SETTINGS["api_url"]
-            SETTINGS_FILE.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8")
+            SETTINGS_FILE.write_text(
+                json.dumps(self.settings, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        else:
+            self.settings["api_url"] = saved_api_url.rstrip("/")
         self.history = load_json(HISTORY_FILE, [])
         self.memory = load_json(MEMORY_FILE, [])
         self.memory = [item[:500] for item in self.memory if isinstance(item, str) and item.strip()][:50]
