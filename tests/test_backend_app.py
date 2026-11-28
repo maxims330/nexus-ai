@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from backend.app import ChatRequest, chat
 from backend.core import build_instructions
@@ -31,6 +32,11 @@ class FakeNexusCore:
 
 
 class BackendAppTests(unittest.TestCase):
+    def test_chat_request_trims_message_and_rejects_whitespace_only(self):
+        self.assertEqual(ChatRequest(message="  hello  ").message, "hello")
+        with self.assertRaises(ValidationError):
+            ChatRequest(message="   ")
+
     def test_chat_passes_history_personality_and_current_question_to_core(self):
         fake = FakeNexusCore()
         body = ChatRequest(
