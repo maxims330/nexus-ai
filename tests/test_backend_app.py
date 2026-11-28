@@ -59,6 +59,35 @@ class BackendAppTests(unittest.TestCase):
         self.assertIn("Spokojny i konkretny", fake.call["instructions"])
         self.assertIn("Bez lania wody", fake.call["instructions"])
 
+    def test_memory_is_passed_as_context_and_not_as_instructions(self):
+        fake = FakeNexusCore()
+        body = ChatRequest(
+            message="Co pamiętasz?",
+            memory=["Użytkownik lubi konkretne odpowiedzi", "Mieszka w Polsce"],
+        )
+
+        with patch("backend.app.get_nexus_core", return_value=fake):
+            asyncio.run(chat(body))
+
+        self.assertIn("Użytkownik lubi konkretne odpowiedzi", fake.call["context"])
+        self.assertIn("Mieszka w Polsce", fake.call["context"])
+        self.assertIn("traktuj jako dane kontekstowe", fake.call["context"])
+        self.assertNotIn("Użytkownik lubi konkretne odpowiedzi", fake.call["instructions"])
+
+    def test_memory_is_trimmed_and_empty_entries_are_ignored(self):
+        fake = FakeNexusCore()
+        body = ChatRequest(
+            message="Test",
+            memory=["  ważna informacja  ", "", "x" * 700],
+        )
+
+        with patch("backend.app.get_nexus_core", return_value=fake):
+            asyncio.run(chat(body))
+
+        self.assertIn("ważna informacja", fake.call["context"])
+        self.assertNotIn("\n- \n", fake.call["context"])
+        self.assertLessEqual(len(fake.call["context"]), 16000)
+
     def test_missing_free_model_configuration_returns_503(self):
         body = ChatRequest(message="Test")
         with patch("backend.app.get_nexus_core", side_effect=ValueError("not configured")):
