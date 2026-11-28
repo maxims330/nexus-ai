@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -7,6 +8,7 @@ from pydantic import ValidationError
 
 from backend.app import ChatRequest, chat
 from backend.core import build_instructions
+from nexus_core.engine import NexusCore
 
 
 class FakeNexusCore:
@@ -126,6 +128,19 @@ class BackendAppTests(unittest.TestCase):
         instructions = build_instructions("NEXUS", "Przyjazny", "Odpowiadaj krótko")
         self.assertIn("Odpowiadaj krótko", instructions)
         self.assertIn("Twoja tożsamość jest stała", instructions)
+
+    def test_model_prompt_keeps_nexus_identity_consistent(self):
+        core = NexusCore.__new__(NexusCore)
+        core.providers = [SimpleNamespace(name="groq")]
+        core.max_tokens = 1200
+        core.judge_provider = None
+
+        with patch("nexus_core.engine.NexusCore._chat_completion", return_value="Cześć!") as request:
+            asyncio.run(core.answer("hej", instructions="Jesteś NEXUS."))
+
+        system_prompt = request.call_args.args[1][0]["content"]
+        self.assertIn("Jesteś NEXUS", system_prompt)
+        self.assertNotIn("niezależnym modelem analizującym", system_prompt)
 
 
 if __name__ == "__main__":
