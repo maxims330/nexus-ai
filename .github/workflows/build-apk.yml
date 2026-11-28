@@ -1,5 +1,9 @@
 name: Build NEXUS AI APK
 
+concurrency:
+  group: nexus-apk-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   push:
