@@ -213,6 +213,21 @@ class NexusCore:
                 item["model"] + ": " + item["error"] for item in errors
             ))
 
+        # With one successful model there is nothing to synthesize. Return its
+        # answer directly instead of making a redundant second provider request.
+        if len(answers) == 1:
+            return {
+                "answer": answers[0]["answer"],
+                "models_used": [answers[0]["model"]],
+                "model_answers": answers,
+                "synthesis_model": None,
+                "errors": errors,
+                "free_tier_notice": (
+                    "Działa wyłącznie na skonfigurowanych darmowych planach/modelach. "
+                    "Limity dostawców nadal obowiązują."
+                ),
+            }
+
         judge = next(
             (p for p in self.providers if p.name == self.judge_provider and
              any(a["model"] == p.name for a in answers)),
