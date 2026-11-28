@@ -4,6 +4,7 @@ import json
 import os
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 from kivy.app import App
@@ -376,6 +377,22 @@ def load_json(path, default):
         return default.copy()
 
 
+def is_valid_backend_url(value):
+    try:
+        parsed = urlsplit((value or "").strip())
+        return (
+            parsed.scheme == "https"
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and parsed.port in (None, 443)
+            and not parsed.query
+            and not parsed.fragment
+        )
+    except ValueError:
+        return False
+
+
 class NexusApp(App):
     title = "NEXUS AI"
 
@@ -395,7 +412,7 @@ class NexusApp(App):
         # installation has no URL (or an empty/invalid value), restore the
         # deployed HTTPS endpoint and persist it immediately.
         saved_api_url = str(self.settings.get("api_url") or "").strip()
-        if not saved_api_url.startswith("https://"):
+        if not is_valid_backend_url(saved_api_url):
             self.settings["api_url"] = DEFAULT_SETTINGS["api_url"]
             SETTINGS_FILE.write_text(
                 json.dumps(self.settings, ensure_ascii=False, indent=2),
@@ -450,8 +467,11 @@ class NexusApp(App):
         ids = self.settings_screen.ids
         name = ids.assistant_name.text.strip()[:32] or "NEXUS"
         url = ids.api_url.text.strip().rstrip("/")
-        if not url.startswith("https://"):
-            self.popup("Nieprawidłowy adres", "NEXUS wymaga bezpiecznego adresu HTTPS wdrożonego serwera.")
+        if not is_valid_backend_url(url):
+            self.popup(
+                "Nieprawidłowy adres",
+                "Wpisz poprawny adres HTTPS serwera. Adres nie może zawierać loginu, hasła ani parametrów URL.",
+            )
             return
         self.settings.update({
             "assistant_name": name,
