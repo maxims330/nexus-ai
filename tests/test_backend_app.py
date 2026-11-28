@@ -101,6 +101,16 @@ class BackendAppTests(unittest.TestCase):
                 asyncio.run(chat(body))
         self.assertEqual(error.exception.status_code, 503)
 
+    def test_identity_explains_creator_context_and_answers_directly(self):
+        instructions = build_instructions("NEXUS", "Przyjazny", "")
+        for phrase in (
+            "twórcę i osobę rozwijającą NEXUS-a",
+            "Najpierw odpowiedz na konkretne pytanie",
+            "Nie zakładaj, że chodzi o",
+            "Nie twierdź, że automatycznie zapisujesz",
+        ):
+            self.assertIn(phrase.lower(), instructions.lower())
+
     def test_identity_is_stable_when_style_changes(self):
         casual = build_instructions("NEXUS", "Swobodny", "")
         formal = build_instructions("NEXUS", "Formalny", "")
