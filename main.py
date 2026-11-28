@@ -15,10 +15,11 @@ from kivy.uix.label import Label
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import ScreenManager, Screen
 
-APP_DIR = Path(os.environ.get("NEXUS_DATA_DIR", str(Path.home() / ".nexus_ai")))
-APP_DIR.mkdir(parents=True, exist_ok=True)
-SETTINGS_FILE = APP_DIR / "settings.json"
-HISTORY_FILE = APP_DIR / "history.json"
+# Ścieżki są ustawiane dopiero w NexusApp.build(), gdy Kivy zna
+# prywatny, zapisywalny katalog danych aplikacji na Androidzie.
+APP_DIR = None
+SETTINGS_FILE = None
+HISTORY_FILE = None
 
 DEFAULT_SETTINGS = {
     "assistant_name": "NEXUS",
@@ -230,6 +231,12 @@ class NexusApp(App):
     title = "NEXUS AI"
 
     def build(self):
+        global APP_DIR, SETTINGS_FILE, HISTORY_FILE
+        APP_DIR = Path(self.user_data_dir)
+        APP_DIR.mkdir(parents=True, exist_ok=True)
+        SETTINGS_FILE = APP_DIR / "settings.json"
+        HISTORY_FILE = APP_DIR / "history.json"
+
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
         self.history = load_json(HISTORY_FILE, [])
         self.history = [m for m in self.history if isinstance(m, dict)
