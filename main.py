@@ -7,6 +7,7 @@ from pathlib import Path
 
 import requests
 from kivy.app import App
+from kivy.core.window import Window
 from kivy.clock import Clock
 from kivy.lang import Builder
 from kivy.properties import StringProperty
@@ -21,6 +22,7 @@ APP_DIR = None
 SETTINGS_FILE = None
 HISTORY_FILE = None
 MEMORY_FILE = None
+CONVERSATIONS_FILE = None
 
 DEFAULT_SETTINGS = {
     "assistant_name": "NEXUS",
@@ -83,6 +85,15 @@ KV = r"""
                     halign: "left"
                     valign: "top"
                     text_size: self.size
+            Button:
+                text: "+"
+                size_hint_x: None
+                width: dp(42)
+                background_normal: ""
+                background_color: (0.12, 0.12, 0.15, 1)
+                color: (0.95, 0.95, 0.97, 1)
+                font_size: "22sp"
+                on_release: app.confirm_new_chat()
             Button:
                 text: "MODELE"
                 size_hint_x: None
@@ -318,6 +329,13 @@ KV = r"""
                 background_color: (0.12, 0.12, 0.15, 1)
                 on_release: app.open_chat()
         Button:
+            text: "ARCHIWUM ROZMÓW"
+            size_hint_y: None
+            height: dp(42)
+            background_normal: ""
+            background_color: (0.12, 0.10, 0.14, 1)
+            on_release: app.open_conversations()
+        Button:
             text: "PAMIĘĆ NEXUSA"
             size_hint_y: None
             height: dp(42)
@@ -358,16 +376,20 @@ class NexusApp(App):
     title = "NEXUS AI"
 
     def build(self):
-        global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE
+        global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE, CONVERSATIONS_FILE
         APP_DIR = Path(self.user_data_dir)
         APP_DIR.mkdir(parents=True, exist_ok=True)
         SETTINGS_FILE = APP_DIR / "settings.json"
         HISTORY_FILE = APP_DIR / "history.json"
         MEMORY_FILE = APP_DIR / "memory.json"
+        CONVERSATIONS_FILE = APP_DIR / "conversations.json"
+        Window.softinput_mode = "resize"
 
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
         self.history = load_json(HISTORY_FILE, [])
         self.memory = load_json(MEMORY_FILE, [])
+        self.conversations = load_json(CONVERSATIONS_FILE, [])
+        self.conversations = [item for item in self.conversations if isinstance(item, dict) and isinstance(item.get("history"), list)]
         self.memory = [item[:500] for item in self.memory if isinstance(item, str) and item.strip()][:50]
         self.history = [m for m in self.history if isinstance(m, dict)
                         and m.get("role") in ("user", "assistant")
@@ -386,6 +408,7 @@ class NexusApp(App):
         SETTINGS_FILE.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8")
         HISTORY_FILE.write_text(json.dumps(self.history[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
         MEMORY_FILE.write_text(json.dumps(self.memory, ensure_ascii=False, indent=2), encoding="utf-8")
+        CONVERSATIONS_FILE.write_text(json.dumps(self.conversations[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
 
     def render_history(self):
         container = self.chat_screen.ids.messages
@@ -428,6 +451,66 @@ class NexusApp(App):
 
     def open_chat(self):
         self.sm.current = "chat"
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.message_input, "focus", True), 0.25)
+
+    def confirm_new_chat(self):
+        if not self.history:
+            self.chat_screen.ids.message_input.focus = True
+            return
+        content = BoxLayout(orientation="vertical", padding=12, spacing=12)
+        content.add_widget(Label(text="Rozpocząć nową rozmowę? Obecna zostanie zachowana w archiwum."))
+        actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
+        popup = Popup(title="NOWA ROZMOWA", content=content, size_hint=(0.88, 0.32))
+        yes = __import__("kivy.uix.button", fromlist=["Button"]).Button(text="NOWA ROZMOWA")
+        no = __import__("kivy.uix.button", fromlist=["Button"]).Button(text="ANULUJ")
+        actions.add_widget(yes)
+        actions.add_widget(no)
+        content.add_widget(actions)
+        yes.bind(on_release=lambda *_: self._start_new_chat(popup))
+        no.bind(on_release=popup.dismiss)
+        popup.open()
+
+    def _start_new_chat(self, popup=None):
+        if self.history:
+            first = next((m.get("content", "") for m in self.history if m.get("role") == "user"), "Rozmowa NEXUS")
+            self.conversations.append({"title": first[:55] or "Rozmowa NEXUS", "history": list(self.history)})
+        self.history = []
+        self.persist()
+        self.render_history()
+        self.chat_screen.status_text = "Nowa rozmowa"
+        if popup:
+            popup.dismiss()
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.message_input, "focus", True), 0.25)
+
+    def open_conversations(self):
+        from kivy.uix.button import Button
+        from kivy.uix.scrollview import ScrollView
+        content = BoxLayout(orientation="vertical", padding=10, spacing=8)
+        rows = BoxLayout(orientation="vertical", size_hint_y=None, spacing=7)
+        rows.bind(minimum_height=rows.setter("height"))
+        scroll = ScrollView(do_scroll_x=False)
+        scroll.add_widget(rows)
+        content.add_widget(scroll)
+        popup = Popup(title="ARCHIWUM ROZMÓW", content=content, size_hint=(0.92, 0.78))
+        if not self.conversations:
+            rows.add_widget(Label(text="Nie ma jeszcze zapisanych rozmów.", size_hint_y=None, height=48))
+        for index, conversation in enumerate(list(self.conversations)):
+            button = Button(text=conversation.get("title", "Rozmowa NEXUS"), size_hint_y=None, height=48)
+            button.bind(on_release=lambda _btn, i=index: restore_conversation(i))
+            rows.add_widget(button)
+        close = Button(text="ZAMKNIJ", size_hint_y=None, height=42)
+        close.bind(on_release=popup.dismiss)
+        content.add_widget(close)
+
+        def restore_conversation(index):
+            self.history = list(self.conversations[index].get("history", []))
+            self.conversations.pop(index)
+            self.persist()
+            self.render_history()
+            self.chat_screen.status_text = "Przywrócono rozmowę"
+            popup.dismiss()
+            self.open_chat()
+        popup.open()
 
     def send_message(self):
         field = self.chat_screen.ids.message_input
@@ -438,8 +521,11 @@ class NexusApp(App):
             self.popup("Wiadomość za długa", "Maksymalna długość wiadomości to 4000 znaków.")
             return
         field.text = ""
+        field.focus = True
         self.history.append({"role": "user", "content": message})
         self.add_bubble(message, "user")
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.08)
+        Clock.schedule_once(lambda _dt: setattr(field, "focus", True), 0.12)
         self.persist()
         self.chat_screen.status_text = "NEXUS analizuje pytanie w kilku modelach..."
         history_snapshot = list(self.history[-20:])
@@ -489,7 +575,8 @@ class NexusApp(App):
         self.persist()
         self.add_bubble(answer, "assistant")
         self.chat_screen.status_text = "Gotowy do rozmowy"
-        self.chat_screen.ids.scroll.scroll_y = 0
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.1)
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.message_input, "focus", True), 0.15)
 
     def _show_error(self, message):
         self.chat_screen.status_text = message
