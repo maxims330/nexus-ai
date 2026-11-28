@@ -5,6 +5,10 @@ on:
   push:
     branches:
       - feature/nexus-mobile-integration
+      - "fix/**"
+  pull_request:
+    branches:
+      - feature/nexus-mobile-integration
       - fix/chat-keyboard-ux
 
 jobs:
@@ -27,23 +31,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Find and extract NEXUS AI ZIP
+      - name: Verify repository source
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Nie znaleziono pliku ZIP!"
-            exit 1
-          fi
-          mkdir _nexus_source
-          unzip -q "$ZIP_FILE" -d _nexus_source
-          MAIN_FILE=$(find _nexus_source -type f -name "main.py" | head -n 1)
-          if [ -z "$MAIN_FILE" ]; then
-            echo "Nie znaleziono main.py w ZIP!"
-            exit 1
-          fi
-          PROJECT_DIR=$(dirname "$MAIN_FILE")
-          # Nie nadpisuj aktualizowanej aplikacji z katalogu głównego repozytorium.
-          cp -an "$PROJECT_DIR"/. .
+          test -f main.py
+          test -f buildozer.spec
+          echo "Building the tracked repository source: $(git rev-parse --short HEAD)"
 
       - name: Validate mobile app source
         run: |
