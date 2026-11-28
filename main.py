@@ -31,178 +31,297 @@ DEFAULT_SETTINGS = {
 
 KV = r"""
 #:import dp kivy.metrics.dp
+
 <ChatBubble>:
     size_hint_y: None
-    height: self.texture_size[1] + dp(22)
-    text_size: self.width - dp(24), None
-    padding: dp(12), dp(10)
+    height: self.texture_size[1] + dp(26)
+    text_size: self.width - dp(28), None
+    padding: dp(14), dp(12)
     halign: "left"
     valign: "middle"
-    color: (1, 1, 1, 1)
+    color: (0.94, 0.94, 0.97, 1)
     canvas.before:
         Color:
-            rgba: (0.20, 0.07, 0.09, 1) if self.role == "assistant" else (0.12, 0.14, 0.19, 1)
+            rgba: (0.19, 0.045, 0.065, 1) if self.role == "assistant" else (0.105, 0.12, 0.16, 1)
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(12)]
+            radius: [dp(15)]
 
 <ChatScreen>:
     name: "chat"
     BoxLayout:
         orientation: "vertical"
-        padding: dp(12)
-        spacing: dp(8)
+        padding: dp(15), dp(12)
+        spacing: dp(10)
         canvas.before:
             Color:
-                rgba: (0.035, 0.04, 0.055, 1)
+                rgba: (0.018, 0.02, 0.028, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(48)
-            Label:
-                text: "[b]NEXUS AI[/b]"
-                markup: True
-                font_size: "21sp"
-                color: (1, 0.28, 0.32, 1)
-                halign: "left"
+            height: dp(58)
+            spacing: dp(10)
+            BoxLayout:
+                orientation: "vertical"
+                spacing: dp(1)
+                Label:
+                    text: "[b]N E X U S[/b]"
+                    markup: True
+                    font_size: "23sp"
+                    color: (0.96, 0.19, 0.25, 1)
+                    halign: "left"
+                    valign: "bottom"
+                    text_size: self.size
+                Label:
+                    text: "PERSONAL AI SYSTEM"
+                    font_size: "9sp"
+                    color: (0.48, 0.49, 0.54, 1)
+                    halign: "left"
+                    valign: "top"
+                    text_size: self.size
             Button:
                 text: "MODELE"
                 size_hint_x: None
-                width: dp(82)
+                width: dp(78)
                 background_normal: ""
-                background_color: (0.16, 0.16, 0.19, 1)
+                background_color: (0.09, 0.095, 0.12, 1)
+                color: (0.83, 0.84, 0.88, 1)
+                font_size: "10sp"
                 on_release: app.show_model_report()
             Button:
-                text: "USTAWIENIA"
+                text: "⚙"
                 size_hint_x: None
-                width: dp(112)
+                width: dp(46)
                 background_normal: ""
-                background_color: (0.35, 0.08, 0.11, 1)
+                background_color: (0.30, 0.045, 0.075, 1)
+                font_size: "20sp"
                 on_release: app.open_settings()
+        BoxLayout:
+            size_hint_y: None
+            height: dp(1)
+            canvas:
+                Color:
+                    rgba: (0.35, 0.07, 0.11, 1)
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+        BoxLayout:
+            size_hint_y: None
+            height: dp(72)
+            orientation: "vertical"
+            padding: dp(14), dp(9)
+            spacing: dp(3)
+            canvas.before:
+                Color:
+                    rgba: (0.055, 0.045, 0.06, 1)
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(13)]
+            Label:
+                text: "[b]WITAJ W NEXUS[/b]"
+                markup: True
+                font_size: "15sp"
+                color: (0.93, 0.92, 0.94, 1)
+                halign: "left"
+                text_size: self.size
+            Label:
+                text: "Twoje centrum rozmów i inteligentnych modeli"
+                font_size: "11sp"
+                color: (0.57, 0.57, 0.62, 1)
+                halign: "left"
+                text_size: self.size
         ScrollView:
             id: scroll
             do_scroll_x: False
+            bar_width: dp(3)
             BoxLayout:
                 id: messages
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
-                spacing: dp(8)
-                padding: dp(2), dp(4)
-        Label:
-            id: status
-            text: root.status_text
-            size_hint_y: None
-            height: dp(22)
-            color: (0.75, 0.75, 0.78, 1)
-            font_size: "12sp"
+                spacing: dp(10)
+                padding: dp(2), dp(7)
         BoxLayout:
             size_hint_y: None
-            height: dp(54)
+            height: dp(28)
+            spacing: dp(7)
+            Label:
+                id: status
+                text: root.status_text
+                font_size: "10sp"
+                color: (0.68, 0.54, 0.57, 1)
+                halign: "left"
+                text_size: self.size
+            Label:
+                text: "● ONLINE READY"
+                size_hint_x: None
+                width: dp(92)
+                font_size: "9sp"
+                color: (0.78, 0.22, 0.28, 1)
+                halign: "right"
+                text_size: self.size
+        BoxLayout:
+            size_hint_y: None
+            height: dp(58)
             spacing: dp(8)
+            padding: dp(7), dp(6)
+            canvas.before:
+                Color:
+                    rgba: (0.065, 0.07, 0.09, 1)
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(16)]
             TextInput:
                 id: message_input
-                hint_text: "Napisz do asystenta..."
+                hint_text: "Wpisz wiadomość..."
                 multiline: False
-                background_color: (0.11, 0.12, 0.16, 1)
-                foreground_color: (1, 1, 1, 1)
-                cursor_color: (1, 0.3, 0.35, 1)
-                padding: dp(12), dp(15)
+                background_normal: ""
+                background_active: ""
+                background_color: (0.065, 0.07, 0.09, 1)
+                foreground_color: (0.95, 0.95, 0.97, 1)
+                hint_text_color: (0.43, 0.44, 0.49, 1)
+                cursor_color: (0.96, 0.20, 0.27, 1)
+                padding: dp(10), dp(17)
                 on_text_validate: app.send_message()
             Button:
-                text: "Wyślij"
+                text: "➤"
                 size_hint_x: None
-                width: dp(88)
+                width: dp(48)
                 background_normal: ""
-                background_color: (0.72, 0.10, 0.16, 1)
+                background_color: (0.68, 0.055, 0.12, 1)
+                font_size: "20sp"
                 on_release: app.send_message()
 
 <SettingsScreen>:
     name: "settings"
     BoxLayout:
         orientation: "vertical"
-        padding: dp(16)
-        spacing: dp(10)
+        padding: dp(18), dp(14)
+        spacing: dp(11)
         canvas.before:
             Color:
-                rgba: (0.035, 0.04, 0.055, 1)
+                rgba: (0.018, 0.02, 0.028, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
-        Label:
-            text: "[b]PERSONALIZACJA NEXUS[/b]"
-            markup: True
+        BoxLayout:
             size_hint_y: None
-            height: dp(45)
-            font_size: "20sp"
-            color: (1, 0.28, 0.32, 1)
+            height: dp(52)
+            orientation: "vertical"
+            Label:
+                text: "[b]SYSTEM SETTINGS[/b]"
+                markup: True
+                font_size: "21sp"
+                color: (0.96, 0.19, 0.25, 1)
+                halign: "left"
+                text_size: self.size
+            Label:
+                text: "Konfiguracja Twojego NEXUSA"
+                font_size: "11sp"
+                color: (0.52, 0.53, 0.58, 1)
+                halign: "left"
+                text_size: self.size
         Label:
-            text: "Imię asystenta"
+            text: "PROFIL ASYSTENTA"
             size_hint_y: None
             height: dp(22)
+            font_size: "10sp"
+            color: (0.86, 0.25, 0.31, 1)
             halign: "left"
+            text_size: self.size
         TextInput:
             id: assistant_name
+            hint_text: "Nazwa asystenta"
             multiline: False
             size_hint_y: None
-            height: dp(44)
-        Label:
-            text: "Styl odpowiedzi"
-            size_hint_y: None
-            height: dp(22)
-            halign: "left"
+            height: dp(46)
+            background_normal: ""
+            background_active: ""
+            background_color: (0.075, 0.08, 0.10, 1)
+            foreground_color: (0.95, 0.95, 0.97, 1)
+            cursor_color: (0.96, 0.20, 0.27, 1)
+            padding: dp(12), dp(13)
         Spinner:
             id: personality
             text: "Przyjazny i konkretny"
             values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
             size_hint_y: None
-            height: dp(44)
+            height: dp(46)
+            background_normal: ""
+            background_color: (0.13, 0.075, 0.09, 1)
+            color: (0.95, 0.93, 0.95, 1)
         Label:
-            text: "Własne instrukcje dla AI"
+            text: "WŁASNE INSTRUKCJE"
             size_hint_y: None
             height: dp(22)
+            font_size: "10sp"
+            color: (0.86, 0.25, 0.31, 1)
             halign: "left"
+            text_size: self.size
         TextInput:
             id: custom_instructions
-            hint_text: "Np. odpowiadaj po polsku, prosto i bez lania wody..."
-            size_hint_y: 0.35
+            hint_text: "Jak NEXUS ma się zachowywać?"
+            multiline: True
+            size_hint_y: 0.28
+            background_normal: ""
+            background_active: ""
+            background_color: (0.075, 0.08, 0.10, 1)
+            foreground_color: (0.95, 0.95, 0.97, 1)
+            cursor_color: (0.96, 0.20, 0.27, 1)
+            padding: dp(12), dp(12)
         Label:
-            text: "Adres backendu (serwera AI)"
+            text: "POŁĄCZENIE Z SERWEREM"
             size_hint_y: None
             height: dp(22)
+            font_size: "10sp"
+            color: (0.86, 0.25, 0.31, 1)
             halign: "left"
+            text_size: self.size
         TextInput:
             id: api_url
+            hint_text: "https://adres-twojego-serwera"
             multiline: False
             size_hint_y: None
-            height: dp(44)
+            height: dp(46)
+            background_normal: ""
+            background_active: ""
+            background_color: (0.075, 0.08, 0.10, 1)
+            foreground_color: (0.95, 0.95, 0.97, 1)
+            cursor_color: (0.96, 0.20, 0.27, 1)
+            padding: dp(12), dp(13)
         Label:
-            text: "Klucze API są przechowywane wyłącznie na serwerze."
+            text: "Klucze API pozostają na serwerze. Aplikacja łączy się przez HTTPS."
             size_hint_y: None
-            height: dp(34)
-            font_size: "11sp"
-            color: (0.85, 0.55, 0.58, 1)
+            height: dp(32)
+            font_size: "10sp"
+            color: (0.52, 0.53, 0.58, 1)
+            halign: "left"
+            text_size: self.size
         BoxLayout:
             size_hint_y: None
             height: dp(48)
             spacing: dp(8)
             Button:
-                text: "Zapisz"
+                text: "ZAPISZ"
                 background_normal: ""
-                background_color: (0.72, 0.10, 0.16, 1)
+                background_color: (0.68, 0.055, 0.12, 1)
                 on_release: app.save_settings()
             Button:
-                text: "Wróć do czatu"
+                text: "WRÓĆ"
+                background_normal: ""
+                background_color: (0.12, 0.12, 0.15, 1)
                 on_release: app.open_chat()
         Button:
-            text: "Wyczyść historię rozmów"
+            text: "WYCZYŚĆ HISTORIĘ"
             size_hint_y: None
-            height: dp(44)
+            height: dp(42)
             background_normal: ""
-            background_color: (0.25, 0.25, 0.29, 1)
+            background_color: (0.10, 0.075, 0.09, 1)
             on_release: app.confirm_clear_history()
 """
 
