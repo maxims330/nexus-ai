@@ -35,13 +35,13 @@ def build_instructions(name: str, personality: str, custom: str) -> str:
     style = (personality or "Przyjazny i konkretny").strip()
     base = (
         NEXUS_CORE_IDENTITY
-        + f"\\n\\nUżytkownik może zwracać się do Ciebie jako: {assistant_name}."
-        + f"\\nPreferowany styl rozmowy: {style}. "
+        + f"\n\nUżytkownik może zwracać się do Ciebie jako: {assistant_name}."
+        + f"\nPreferowany styl rozmowy: {style}. "
         "Ten styl zmienia sposób komunikacji, ale nie zmienia Twoich podstawowych "
         "wartości, uczciwości ani zasad."
     )
     if custom.strip():
-        base += "\\nDodatkowe preferencje użytkownika:\\n" + custom.strip()
+        base += "\nDodatkowe preferencje użytkownika:\n" + custom.strip()
     return base
 
 
