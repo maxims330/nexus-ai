@@ -12,6 +12,10 @@ app = FastAPI(title="NEXUS AI Backend", version="0.3.0")
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[dict] = Field(default_factory=list, max_length=20)
+    memory: list[str] = Field(default_factory=list, max_length=50)
+    assistant_name: str = Field(default="NEXUS", min_length=1, max_length=32)
+    personality: str = Field(default="Przyjazny i konkretny", max_length=80)
+    custom_instructions: str = Field(default="", max_length=2000)
 
     @field_validator("message")
     @classmethod
@@ -20,10 +24,6 @@ class ChatRequest(BaseModel):
         if not value:
             raise ValueError("Message cannot contain only whitespace")
         return value
-    memory: list[str] = Field(default_factory=list, max_length=50)
-    assistant_name: str = Field(default="NEXUS", min_length=1, max_length=32)
-    personality: str = Field(default="Przyjazny i konkretny", max_length=80)
-    custom_instructions: str = Field(default="", max_length=2000)
 
 
 class ModelAnswer(BaseModel):
