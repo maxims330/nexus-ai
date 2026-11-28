@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/nexus-mobile-integration
+      - feature/chat-ux-refresh
 
 jobs:
   build:
