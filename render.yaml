@@ -15,7 +15,5 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
-      - key: CLOUDFLARE_API_TOKEN
-        sync: false
       - key: NEXUS_JUDGE_PROVIDER
         value: groq-oss-120b
