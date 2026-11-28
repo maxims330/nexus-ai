@@ -49,6 +49,11 @@ jobs:
           source = Path("main.py").read_text(encoding="utf-8")
           required = [
               '"api_url": "https://nexus-ai-backend-4z66.onrender.com"',
+              'class ChatInput(TextInput):',
+              'multiline: True',
+              'do_wrap: True',
+              'def is_valid_backend_url(value):',
+              'memory_snapshot = list(self.memory[:50])',
               'data.get("models_used", [])',
               'data.get("model_answers", [])',
               'def show_model_report(self):',
