@@ -20,6 +20,7 @@ from kivy.uix.screenmanager import ScreenManager, Screen
 APP_DIR = None
 SETTINGS_FILE = None
 HISTORY_FILE = None
+MEMORY_FILE = None
 
 DEFAULT_SETTINGS = {
     "assistant_name": "NEXUS",
@@ -317,6 +318,13 @@ KV = r"""
                 background_color: (0.12, 0.12, 0.15, 1)
                 on_release: app.open_chat()
         Button:
+            text: "PAMIĘĆ NEXUSA"
+            size_hint_y: None
+            height: dp(42)
+            background_normal: ""
+            background_color: (0.24, 0.055, 0.09, 1)
+            on_release: app.open_memory_manager()
+        Button:
             text: "WYCZYŚĆ HISTORIĘ"
             size_hint_y: None
             height: dp(42)
@@ -350,14 +358,17 @@ class NexusApp(App):
     title = "NEXUS AI"
 
     def build(self):
-        global APP_DIR, SETTINGS_FILE, HISTORY_FILE
+        global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE
         APP_DIR = Path(self.user_data_dir)
         APP_DIR.mkdir(parents=True, exist_ok=True)
         SETTINGS_FILE = APP_DIR / "settings.json"
         HISTORY_FILE = APP_DIR / "history.json"
+        MEMORY_FILE = APP_DIR / "memory.json"
 
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
         self.history = load_json(HISTORY_FILE, [])
+        self.memory = load_json(MEMORY_FILE, [])
+        self.memory = [item[:500] for item in self.memory if isinstance(item, str) and item.strip()][:50]
         self.history = [m for m in self.history if isinstance(m, dict)
                         and m.get("role") in ("user", "assistant")
                         and isinstance(m.get("content"), str)]
@@ -374,6 +385,7 @@ class NexusApp(App):
     def persist(self):
         SETTINGS_FILE.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8")
         HISTORY_FILE.write_text(json.dumps(self.history[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
+        MEMORY_FILE.write_text(json.dumps(self.memory, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def render_history(self):
         container = self.chat_screen.ids.messages
@@ -442,6 +454,7 @@ class NexusApp(App):
         payload = {
             "message": message,
             "history": history_snapshot,
+            "memory": list(self.memory[:50]),
             "assistant_name": settings_snapshot.get("assistant_name", "NEXUS"),
             "personality": settings_snapshot.get("personality", DEFAULT_SETTINGS["personality"]),
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
@@ -503,6 +516,91 @@ class NexusApp(App):
         scroll = ScrollView(do_scroll_x=False)
         scroll.add_widget(content)
         Popup(title="NEXUS / MODELE", content=scroll, size_hint=(0.92, 0.82)).open()
+
+    def open_memory_manager(self):
+        from kivy.uix.button import Button
+        from kivy.uix.scrollview import ScrollView
+
+        content = BoxLayout(orientation="vertical", padding=12, spacing=10)
+        rows = BoxLayout(orientation="vertical", spacing=7, size_hint_y=None)
+        rows.bind(minimum_height=rows.setter("height"))
+        scroll = ScrollView(do_scroll_x=False)
+        scroll.add_widget(rows)
+        content.add_widget(scroll)
+
+        popup = Popup(title="PAMIĘĆ NEXUSA", content=content, size_hint=(0.94, 0.82))
+
+        def refresh():
+            rows.clear_widgets()
+            if not self.memory:
+                rows.add_widget(Label(
+                    text="Pamięć jest pusta. Dodaj informację, którą NEXUS ma pamiętać.",
+                    size_hint_y=None, height=72
+                ))
+            for index, item in enumerate(list(self.memory)):
+                line = BoxLayout(size_hint_y=None, height=64, spacing=5)
+                label = Label(text=item, halign="left", valign="middle", size_hint_x=0.62)
+                label.bind(size=lambda widget, size: setattr(widget, "text_size", (size[0], None)))
+                edit = Button(text="EDYTUJ", size_hint_x=0.2)
+                delete = Button(text="USUŃ", size_hint_x=0.18)
+                edit.bind(on_release=lambda _btn, i=index: edit_memory(i))
+                delete.bind(on_release=lambda _btn, i=index: delete_memory(i))
+                line.add_widget(label)
+                line.add_widget(edit)
+                line.add_widget(delete)
+                rows.add_widget(line)
+
+        def edit_memory(index=None):
+            from kivy.uix.textinput import TextInput
+            is_new = index is None
+            field = TextInput(
+                text="" if is_new else self.memory[index],
+                hint_text="Co NEXUS ma zapamiętać?",
+                multiline=True,
+                size_hint_y=1,
+            )
+            form = BoxLayout(orientation="vertical", padding=10, spacing=8)
+            form.add_widget(field)
+            actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
+            save = Button(text="ZAPISZ")
+            cancel = Button(text="ANULUJ")
+            actions.add_widget(save)
+            actions.add_widget(cancel)
+            form.add_widget(actions)
+            editor = Popup(title="NOWA INFORMACJA" if is_new else "EDYTUJ PAMIĘĆ",
+                           content=form, size_hint=(0.9, 0.55))
+
+            def save_item(*_):
+                value = field.text.strip()[:500]
+                if value:
+                    if is_new:
+                        if len(self.memory) >= 50:
+                            self.popup("Limit pamięci", "Możesz zapisać maksymalnie 50 informacji.")
+                            return
+                        self.memory.append(value)
+                    else:
+                        self.memory[index] = value
+                    self.persist()
+                    refresh()
+                editor.dismiss()
+
+            save.bind(on_release=save_item)
+            cancel.bind(on_release=editor.dismiss)
+            editor.open()
+
+        def delete_memory(index):
+            del self.memory[index]
+            self.persist()
+            refresh()
+
+        add = Button(text="DODAJ INFORMACJĘ", size_hint_y=None, height=46)
+        close = Button(text="ZAMKNIJ", size_hint_y=None, height=42)
+        add.bind(on_release=lambda *_: edit_memory())
+        close.bind(on_release=popup.dismiss)
+        content.add_widget(add)
+        content.add_widget(close)
+        refresh()
+        popup.open()
 
     def confirm_clear_history(self):
         content = BoxLayout(orientation="vertical", padding=12, spacing=12)
