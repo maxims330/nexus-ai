@@ -11,6 +11,7 @@ from kivy.app import App
 from kivy.core.window import Window
 from kivy.clock import Clock
 from kivy.lang import Builder
+from kivy.metrics import dp
 from kivy.properties import StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
@@ -169,6 +170,7 @@ KV = r"""
                 halign: "right"
                 text_size: self.size
         BoxLayout:
+            id: composer
             size_hint_y: None
             height: dp(58)
             spacing: dp(8)
@@ -183,6 +185,8 @@ KV = r"""
             ChatInput:
                 id: message_input
                 hint_text: "Wpisz wiadomość..."
+                size_hint_y: None
+                height: dp(44)
                 multiline: True
                 do_wrap: True
                 scroll_x: 0
@@ -338,7 +342,28 @@ KV = r"""
 """
 
 class ChatInput(TextInput):
-    """Text input that restores the Android keyboard when tapped again."""
+    """Chat input with a growing text area and Android keyboard refocus."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.bind(text=self._schedule_height_update, width=self._schedule_height_update)
+        Clock.schedule_once(self._update_height, 0)
+
+    def _schedule_height_update(self, *_args):
+        Clock.schedule_once(self._update_height, 0)
+
+    def _update_height(self, _dt=0):
+        # Estimate wrapped lines from the available width. The input grows
+        # with the text, then becomes internally scrollable at the cap.
+        available_width = max(self.width - dp(24), dp(40))
+        chars_per_line = max(8, int(available_width / max(self.font_size * 0.55, 1)))
+        lines = 0
+        for line in (self.text or "").split("\\n"):
+            lines += max(1, (len(line) + chars_per_line - 1) // chars_per_line)
+        line_height = max(self.line_height, self.font_size * 1.2)
+        self.height = min(dp(132), max(dp(44), lines * line_height + dp(18)))
+        if self.parent is not None:
+            self.parent.height = max(dp(58), self.height + dp(12))
 
     def on_touch_down(self, touch):
         inside = self.collide_point(*touch.pos)
@@ -500,7 +525,7 @@ class NexusApp(App):
         self.history.append({"role": "user", "content": message})
         self.add_bubble(message, "user")
         self.persist()
-        self.chat_screen.status_text = "NEXUS analizuje pytanie w kilku modelach..."
+        self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
         memory_snapshot = list(self.memory[:50])
