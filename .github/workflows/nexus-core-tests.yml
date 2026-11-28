@@ -3,17 +3,22 @@ name: NEXUS CORE tests
 on:
   push:
     branches:
-      - feature/nexus-core-free-online
+      - feature/nexus-mobile-integration
     paths:
       - "nexus_core/**"
       - "backend/**"
       - "tests/**"
+      - "render.yaml"
       - ".github/workflows/nexus-core-tests.yml"
   pull_request:
+    branches:
+      - feature/nexus-mobile-integration
     paths:
       - "nexus_core/**"
       - "backend/**"
       - "tests/**"
+      - "render.yaml"
+      - ".github/workflows/nexus-core-tests.yml"
 
 jobs:
   unit-tests:
