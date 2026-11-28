@@ -1,7 +1,7 @@
 from functools import lru_cache
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.core import build_instructions, sanitize_history
 from nexus_core.engine import NexusCore, NexusCoreError
@@ -12,6 +12,14 @@ app = FastAPI(title="NEXUS AI Backend", version="0.3.0")
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[dict] = Field(default_factory=list, max_length=20)
+
+    @field_validator("message")
+    @classmethod
+    def normalize_message(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Message cannot contain only whitespace")
+        return value
     memory: list[str] = Field(default_factory=list, max_length=50)
     assistant_name: str = Field(default="NEXUS", min_length=1, max_length=32)
     personality: str = Field(default="Przyjazny i konkretny", max_length=80)
