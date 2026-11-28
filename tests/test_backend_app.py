@@ -5,6 +5,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from backend.app import ChatRequest, chat
+from backend.core import build_instructions
 
 
 class FakeNexusCore:
@@ -64,6 +65,22 @@ class BackendAppTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as error:
                 asyncio.run(chat(body))
         self.assertEqual(error.exception.status_code, 503)
+
+    def test_identity_is_stable_when_style_changes(self):
+        casual = build_instructions("NEXUS", "Swobodny", "")
+        formal = build_instructions("NEXUS", "Formalny", "")
+
+        for phrase in ("Masz własne zdanie", "Nie zgadzasz się automatycznie", "bez moralizowania"):
+            self.assertIn(phrase.lower(), casual.lower())
+            self.assertIn(phrase.lower(), formal.lower())
+
+        self.assertIn("Preferowany styl rozmowy: Swobodny", casual)
+        self.assertIn("Preferowany styl rozmowy: Formalny", formal)
+
+    def test_custom_preferences_do_not_replace_identity(self):
+        instructions = build_instructions("NEXUS", "Przyjazny", "Odpowiadaj krótko")
+        self.assertIn("Odpowiadaj krótko", instructions)
+        self.assertIn("Twoja tożsamość jest stała", instructions)
 
 
 if __name__ == "__main__":
