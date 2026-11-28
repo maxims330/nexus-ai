@@ -107,7 +107,7 @@ class BackendAppTests(unittest.TestCase):
             "twórcę i osobę rozwijającą NEXUS-a",
             "Najpierw odpowiedz na konkretne pytanie",
             "Nie zakładaj, że chodzi o",
-            "Nie twierdź, że automatycznie zapisujesz",
+            "automatycznie zapisujesz nowe fakty",
         ):
             self.assertIn(phrase.lower(), instructions.lower())
 
