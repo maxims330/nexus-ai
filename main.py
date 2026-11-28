@@ -503,9 +503,14 @@ class NexusApp(App):
         self.chat_screen.status_text = "NEXUS analizuje pytanie w kilku modelach..."
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
-        threading.Thread(target=self._request_reply, args=(message, history_snapshot, settings_snapshot), daemon=True).start()
+        memory_snapshot = list(self.memory[:50])
+        threading.Thread(
+            target=self._request_reply,
+            args=(message, history_snapshot, memory_snapshot, settings_snapshot),
+            daemon=True,
+        ).start()
 
-    def _request_reply(self, message, history_snapshot, settings_snapshot):
+    def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot):
         base = settings_snapshot.get("api_url", "").rstrip("/")
         if not base:
             Clock.schedule_once(lambda _dt: self._show_error("Najpierw skonfiguruj adres HTTPS serwera NEXUS w ustawieniach."), 0)
@@ -513,7 +518,7 @@ class NexusApp(App):
         payload = {
             "message": message,
             "history": history_snapshot,
-            "memory": list(self.memory[:50]),
+            "memory": memory_snapshot,
             "assistant_name": settings_snapshot.get("assistant_name", "NEXUS"),
             "personality": settings_snapshot.get("personality", DEFAULT_SETTINGS["personality"]),
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
