@@ -7,6 +7,7 @@ from pathlib import Path
 
 import requests
 from kivy.app import App
+from kivy.core.window import Window
 from kivy.clock import Clock
 from kivy.lang import Builder
 from kivy.properties import StringProperty
@@ -358,6 +359,9 @@ class NexusApp(App):
     title = "NEXUS AI"
 
     def build(self):
+        # Android: resize the app area when the soft keyboard opens,
+        # keeping the chat composer visible above the keyboard.
+        Window.softinput_mode = "resize"
         global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE
         APP_DIR = Path(self.user_data_dir)
         APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -438,6 +442,8 @@ class NexusApp(App):
             self.popup("Wiadomość za długa", "Maksymalna długość wiadomości to 4000 znaków.")
             return
         field.text = ""
+        # Restore focus after sending so the user can immediately type again.
+        Clock.schedule_once(lambda _dt: setattr(field, "focus", True), 0.12)
         self.history.append({"role": "user", "content": message})
         self.add_bubble(message, "user")
         self.persist()
@@ -489,7 +495,9 @@ class NexusApp(App):
         self.persist()
         self.add_bubble(answer, "assistant")
         self.chat_screen.status_text = "Gotowy do rozmowy"
-        self.chat_screen.ids.scroll.scroll_y = 0
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.12)
+        # Keep the keyboard ready for the next message after the reply arrives.
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.message_input, "focus", True), 0.12)
 
     def _show_error(self, message):
         self.chat_screen.status_text = message
