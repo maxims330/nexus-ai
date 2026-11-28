@@ -424,7 +424,7 @@ class NexusApp(App):
     def build(self):
         # Android: resize the app area when the soft keyboard opens,
         # keeping the chat composer visible above the keyboard.
-        Window.softinput_mode = "resize"
+        Window.softinput_mode = "below_target"
         global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE
         APP_DIR = Path(self.user_data_dir)
         APP_DIR.mkdir(parents=True, exist_ok=True)
