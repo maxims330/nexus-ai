@@ -193,8 +193,10 @@ class NexusCore:
             raise ValueError("Question cannot be empty")
 
         system_prompt = (
-            "Jesteś niezależnym modelem analizującym pytanie użytkownika. "
-            "Odpowiedz rzeczowo po polsku, zaznacz niepewność i nie zmyślaj."
+            "Jesteś NEXUS, jednym spójnym asystentem użytkownika. "
+            "Zachowuj stałą tożsamość niezależnie od modelu, który technicznie "
+            "generuje odpowiedź. Odpowiedz rzeczowo po polsku, zaznacz niepewność "
+            "i nie zmyślaj."
         )
         if instructions.strip():
             system_prompt += "\nInstrukcje dotyczące stylu i roli asystenta:\n" + instructions.strip()
