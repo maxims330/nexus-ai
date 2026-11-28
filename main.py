@@ -358,7 +358,7 @@ class ChatInput(TextInput):
         available_width = max(self.width - dp(24), dp(40))
         chars_per_line = max(8, int(available_width / max(self.font_size * 0.55, 1)))
         lines = 0
-        for line in (self.text or "").split("\\n"):
+        for line in (self.text or "").splitlines():
             lines += max(1, (len(line) + chars_per_line - 1) // chars_per_line)
         line_height = max(self.line_height, self.font_size * 1.2)
         self.height = min(dp(132), max(dp(44), lines * line_height + dp(18)))
