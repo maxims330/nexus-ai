@@ -1,6 +1,9 @@
 from functools import lru_cache
 import logging
+import os
 import re
+from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -39,6 +42,39 @@ def sanitize_provider_error_for_log(message: str, max_len: int = _PROVIDER_ERROR
     if len(text) > max_len:
         text = text[: max_len - 3] + "..."
     return text
+
+
+def _diagnostics_log_path() -> Path:
+    """Prefer repo scripts/reports; fall back to cwd if layout is unusual."""
+    override = os.environ.get("NEXUS_DIAGNOSTICS_LOG", "").strip()
+    if override:
+        return Path(override)
+    here = Path(__file__).resolve().parent  # backend/
+    candidate = here.parent / "scripts" / "reports" / "provider_diagnostics.log"
+    if candidate.parent.is_dir() or candidate.parent.parent.is_dir():
+        candidate.parent.mkdir(parents=True, exist_ok=True)
+        return candidate
+    fallback = Path.cwd() / "scripts" / "reports" / "provider_diagnostics.log"
+    fallback.parent.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
+def write_provider_diagnostic(safe_message: str) -> None:
+    """Append one sanitized diagnostic line to the local reports file.
+
+    Independent of which terminal started uvicorn. Never writes secrets
+    (caller must pass already-sanitized text).
+    """
+    line = "{} | {}\n".format(
+        datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        safe_message,
+    )
+    path = _diagnostics_log_path()
+    try:
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(line)
+    except OSError as exc:
+        logger.warning("Could not write provider diagnostics file: %s", type(exc).__name__)
 
 
 class ChatRequest(BaseModel):
@@ -153,6 +189,7 @@ async def chat(body: ChatRequest):
         # Local diagnostics only: engine already embeds HTTP status + body snippet.
         safe = sanitize_provider_error_for_log(str(exc))
         logger.warning("NEXUS CORE provider failure (client sees generic 502): %s", safe)
+        write_provider_diagnostic(safe)
         raise HTTPException(
             status_code=502,
             detail="Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE.",
@@ -160,6 +197,8 @@ async def chat(body: ChatRequest):
 
     reply = (result.get("answer") or "").strip()
     if not reply:
+        empty_msg = "NEXUS CORE returned an empty answer after provider success"
+        write_provider_diagnostic(empty_msg)
         raise HTTPException(status_code=502, detail="NEXUS CORE zwrócił pustą odpowiedź.")
     return ChatResponse(
         reply=reply,
