@@ -88,8 +88,9 @@ KV = r"""
         spacing: dp(12)
         canvas.before:
             Color:
-                rgba: (0.018, 0.027, 0.035, 1)
+                rgba: (1, 1, 1, 0.82)
             Rectangle:
+                source: "assets/nexus_background.png"
                 pos: self.pos
                 size: self.size
         Widget:
@@ -167,8 +168,9 @@ KV = r"""
         spacing: dp(9)
         canvas.before:
             Color:
-                rgba: (0.018, 0.027, 0.035, 1)
+                rgba: (1, 1, 1, 0.82)
             Rectangle:
+                source: "assets/nexus_background.png"
                 pos: self.pos
                 size: self.size
         BoxLayout:
@@ -288,8 +290,9 @@ KV = r"""
             spacing: dp(11)
             canvas.before:
                 Color:
-                    rgba: (0.018, 0.027, 0.035, 1)
+                    rgba: (1, 1, 1, 0.30)
                 Rectangle:
+                    source: "assets/nexus_background.png"
                     pos: self.pos
                     size: self.size
             BoxLayout:
