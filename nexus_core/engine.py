@@ -14,8 +14,6 @@ from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 
-# OpenAI-compatible endpoints with free-access options. Model IDs and account
-# billing state must still be checked in each provider dashboard.
 _ALLOWED_HOSTS = {
     "openrouter.ai",
     "api.groq.com",
@@ -179,12 +177,16 @@ class NexusCore:
         if not question:
             raise ValueError("Question cannot be empty")
 
+        # The assistant identity and project knowledge come from backend.core.
+        # This neutral orchestration prompt must not redefine NEXUS as a separate model.
         system_prompt = (
-            "Jesteś niezależnym modelem analizującym pytanie użytkownika. "
-            "Odpowiedz rzeczowo po polsku, zaznacz niepewność i nie zmyślaj."
+            "Wykonujesz jedno zapytanie jako komponent modelowy systemu asystenta NEXUS. "
+            "Nie twórz odrębnej tożsamości ani nazwy produktu. Przestrzegaj przekazanych "
+            "instrukcji tożsamości i projektu. Odpowiadaj poprawną polszczyzną, "
+            "z pełnymi polskimi znakami. Nie zmyślaj faktów ani możliwości."
         )
         if instructions.strip():
-            system_prompt += "\nInstrukcje dotyczące stylu i roli asystenta:\n" + instructions.strip()
+            system_prompt += "\nInstrukcje systemu NEXUS:\n" + instructions.strip()
 
         user_content = ""
         if context.strip():
@@ -213,8 +215,6 @@ class NexusCore:
                 item["model"] + ": " + item["error"] for item in errors
             ))
 
-        # With one successful model there is nothing to synthesize. Return its
-        # answer directly instead of making a redundant second provider request.
         if len(answers) == 1:
             return {
                 "answer": answers[0]["answer"],
@@ -237,14 +237,15 @@ class NexusCore:
             judge = next(p for p in self.providers if any(a["model"] == p.name for a in answers))
 
         synthesis_system = (
-            "Jesteś NEXUS CORE, modułem syntezy. Połącz odpowiedzi kilku modeli "
-            "w jedną najlepszą odpowiedź po polsku. Oceń zgodność i sprzeczności. "
-            "Nie dopisuj faktów, których nie ma w odpowiedziach ani których nie "
-            "jesteś pewien. Jeśli modele się nie zgadzają, zaznacz to. Nie wybieraj "
-            "odpowiedzi tylko dlatego, że jest dłuższa. Zwróć samą końcową odpowiedź."
+            "Jesteś modułem syntezy odpowiedzi dla asystenta NEXUS. Połącz odpowiedzi "
+            "kilku modeli w jedną najlepszą odpowiedź po polsku. Zachowaj tożsamość "
+            "i instrukcje NEXUS przekazane poniżej. Oceń zgodność i sprzeczności. "
+            "Nie dopisuj faktów, których nie ma w odpowiedziach ani których nie jesteś "
+            "pewien. Jeśli modele się nie zgadzają, zaznacz to. Nie wybieraj odpowiedzi "
+            "tylko dlatego, że jest dłuższa. Zwróć samą końcową odpowiedź."
         )
         if instructions.strip():
-            synthesis_system += "\nZachowaj też te instrukcje asystenta:\n" + instructions.strip()
+            synthesis_system += "\nInstrukcje systemu NEXUS:\n" + instructions.strip()
         synthesis_messages = [
             {"role": "system", "content": synthesis_system},
             {
