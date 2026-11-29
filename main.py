@@ -3,6 +3,7 @@ __version__ = "0.3.0"
 # NEXUS 0.3.0: graphite cyberpunk interface with restrained mint accents.
 
 import base64
+import base64
 import json
 import os
 import threading
@@ -232,6 +233,15 @@ KV = r"""
                 spacing: dp(13)
                 padding: dp(2), dp(12)
         Label:
+            id: attachment_status
+            text: ""
+            size_hint_y: None
+            height: dp(18) if self.text else 0
+            font_size: "10sp"
+            color: (0.45, 0.85, 0.76, 1)
+            halign: "left"
+            text_size: self.size
+        Label:
             id: status
             text: root.status_text
             size_hint_y: None
@@ -264,6 +274,11 @@ KV = r"""
                 size_hint_x: None
                 width: dp(42)
                 on_release: app.pick_image()
+            NexusButton:
+                text: "+"
+                size_hint_x: None
+                width: dp(38)
+                on_release: app.pick_image()
             ChatInput:
                 id: message_input
                 hint_text: "Napisz wiadomość..."
@@ -283,6 +298,11 @@ KV = r"""
                 text: "MIC"
                 size_hint_x: None
                 width: dp(46)
+                on_release: app.start_voice_input()
+            NexusButton:
+                text: "MIC"
+                size_hint_x: None
+                width: dp(42)
                 on_release: app.start_voice_input()
             NexusButton:
                 text: "WYŚLIJ"
@@ -676,20 +696,26 @@ class NexusApp(App):
         self.sm.add_widget(self.splash_screen)
         self.sm.add_widget(self.chat_screen)
         self.sm.add_widget(self.settings_screen)
-        self.sm.current = "splash"
+        self.sm.current = "chat"
         Clock.schedule_once(lambda _dt: self.render_history(), 0)
-        Clock.schedule_once(self._finish_splash, 1.6)
         Clock.schedule_once(lambda _dt: self.refresh_available_models(), 0.8)
+        self.selected_image_path = None
+        self.settings.setdefault("voice_output", False)
         return self.sm
 
     def _finish_splash(self, _dt=0):
         if self.sm and self.sm.current == "splash":
             self.sm.current = "chat"
 
+    def _atomic_json_write(self, path, value):
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(str(temporary), str(path))
+
     def persist(self):
-        SETTINGS_FILE.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8")
-        HISTORY_FILE.write_text(json.dumps(self.history[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
-        MEMORY_FILE.write_text(json.dumps(self.memory, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._atomic_json_write(SETTINGS_FILE, self.settings)
+        self._atomic_json_write(HISTORY_FILE, self.history[-100:])
+        self._atomic_json_write(MEMORY_FILE, self.memory)
 
     def render_history(self):
         container = self.chat_screen.ids.messages
@@ -698,15 +724,19 @@ class NexusApp(App):
             self.add_bubble("Cześć! Jestem NEXUS. Napisz, w czym mogę pomóc.", "assistant")
         else:
             for item in self.history[-100:]:
-                self.add_bubble(item["content"], item["role"])
+                self.add_bubble(item["content"], item["role"], item.get("image_path"))
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.1)
 
-    def add_bubble(self, text, role):
+    def add_bubble(self, text, role, image_path=None):
         entry = ChatEntry(content=str(text), role=role, size_hint_x=1)
+        if image_path and Path(image_path).is_file():
+            preview = Image(source=image_path, size_hint=(1, None), height=dp(160), allow_stretch=True, keep_ratio=True)
+            entry.add_widget(preview, index=1)
         self.chat_screen.ids.messages.add_widget(entry)
 
     def open_settings(self):
         ids = self.settings_screen.ids
+        self.settings_screen.active_section = "profile"
         ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
         ids.personality.text = self.settings.get("personality", DEFAULT_SETTINGS["personality"])
         ids.custom_instructions.text = self.settings.get("custom_instructions", "")
@@ -721,7 +751,89 @@ class NexusApp(App):
         ids.response_length.text = length_labels.get(
             self.settings.get("response_length", "balanced"), "Standardowa"
         )
+        if "voice_output_button" in ids:
+            ids.voice_output_button.text = "ODCZYT ODPOWIEDZI: WŁĄCZONY" if self.settings.get("voice_output") else "ODCZYT ODPOWIEDZI: WYŁĄCZONY"
         self.sm.current = "settings"
+
+    def show_settings_section(self, section):
+        if section in ("profile", "ai", "voice", "github", "data"):
+            self.settings_screen.active_section = section
+
+    def open_github_repo(self):
+        import webbrowser
+        webbrowser.open("https://github.com/maxims330/nexus-ai")
+
+    def toggle_voice_output(self):
+        self.settings["voice_output"] = not bool(self.settings.get("voice_output"))
+        self.persist()
+        if "voice_output_button" in self.settings_screen.ids:
+            self.settings_screen.ids.voice_output_button.text = "ODCZYT ODPOWIEDZI: WŁĄCZONY" if self.settings["voice_output"] else "ODCZYT ODPOWIEDZI: WYŁĄCZONY"
+
+    def start_voice_input(self):
+        try:
+            from jnius import autoclass
+            from android import activity
+            Intent = autoclass("android.content.Intent")
+            RecognizerIntent = autoclass("android.speech.RecognizerIntent")
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Powiedz wiadomość dla NEXUSA")
+            activity.bind(on_activity_result=self._on_speech_result)
+            PythonActivity.mActivity.startActivityForResult(intent, 7319)
+        except Exception as exc:
+            self.popup("Dyktowanie niedostępne", "Android nie udostępnił rozpoznawania mowy: " + str(exc)[:160])
+
+    def _on_speech_result(self, request_code, result_code, intent):
+        if request_code != 7319 or intent is None:
+            return
+        try:
+            from jnius import autoclass
+            RecognizerIntent = autoclass("android.speech.RecognizerIntent")
+            results = intent.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            if results and results.size() > 0:
+                field = self.chat_screen.ids.message_input
+                phrase = str(results.get(0))
+                field.text = (field.text + " " + phrase).strip()
+                field.focus = True
+        except Exception:
+            self.chat_screen.status_text = "Nie udało się odczytać dyktowanej wiadomości."
+
+    def pick_image(self):
+        try:
+            from plyer import filechooser
+            filechooser.open_file(on_selection=self._on_image_selected, filters=["*.png", "*.jpg", "*.jpeg", "*.webp"])
+        except Exception as exc:
+            self.popup("Wybór zdjęcia niedostępny", "Nie udało się otworzyć galerii: " + str(exc)[:160])
+
+    def _on_image_selected(self, selection):
+        if not selection:
+            return
+        source = str(selection[0])
+        try:
+            data = Path(source).read_bytes()
+            if len(data) > 5 * 1024 * 1024:
+                self.popup("Zdjęcie jest za duże", "Wybierz obraz o rozmiarze do 5 MB.")
+                return
+            suffix = Path(source).suffix.lower()
+            if suffix not in (".png", ".jpg", ".jpeg", ".webp"):
+                self.popup("Nieobsługiwany format", "Wybierz plik PNG, JPG lub WEBP.")
+                return
+            attachment_dir = APP_DIR / "attachments"
+            attachment_dir.mkdir(parents=True, exist_ok=True)
+            destination = attachment_dir / ("image_" + str(int(Clock.get_time() * 1000)) + suffix)
+            destination.write_bytes(data)
+            self.selected_image_path = str(destination)
+            self.chat_screen.ids.attachment_status.text = "ZAŁĄCZONO ZDJĘCIE: " + destination.name
+        except (OSError, ValueError) as exc:
+            self.popup("Nie udało się dodać zdjęcia", str(exc)[:160])
+
+    def _image_data_uri(self, path):
+        data = Path(path).read_bytes()
+        suffix = Path(path).suffix.lower()
+        mime = "image/png" if suffix == ".png" else ("image/webp" if suffix == ".webp" else "image/jpeg")
+        return "data:" + mime + ";base64," + base64.b64encode(data).decode("ascii")
 
     def refresh_available_models(self):
         """Fetch the model list from the configured backend without blocking the UI."""
@@ -816,9 +928,16 @@ class NexusApp(App):
         if len(message) > 4000:
             self.popup("Wiadomość za długa", "Maksymalna długość wiadomości to 4000 znaków.")
             return
+        image_path = self.selected_image_path
+        if not message and not image_path:
+            return
+        if image_path and not message:
+            message = "Opisz dokładnie to zdjęcie."
         field.text = ""
-        self.history.append({"role": "user", "content": message})
-        self.add_bubble(message, "user")
+        self.selected_image_path = None
+        self.chat_screen.ids.attachment_status.text = ""
+        self.history.append({"role": "user", "content": message, **({"image_path": image_path} if image_path else {})})
+        self.add_bubble(message, "user", image_path)
         self.persist()
         self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         history_snapshot = list(self.history[-20:])
@@ -826,11 +945,11 @@ class NexusApp(App):
         memory_snapshot = list(self.memory[:50])
         threading.Thread(
             target=self._request_reply,
-            args=(message, history_snapshot, memory_snapshot, settings_snapshot),
+            args=(message, history_snapshot, memory_snapshot, settings_snapshot, image_path),
             daemon=True,
         ).start()
 
-    def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot):
+    def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot, image_path=None):
         base = settings_snapshot.get("api_url", "").rstrip("/")
         if not base:
             Clock.schedule_once(lambda _dt: self._show_error("Najpierw skonfiguruj adres HTTPS serwera NEXUS w ustawieniach."), 0)
@@ -844,6 +963,7 @@ class NexusApp(App):
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
             "preferred_model": settings_snapshot.get("preferred_model", "auto"),
             "response_length": settings_snapshot.get("response_length", "balanced"),
+            "images": [self._image_data_uri(image_path)] if image_path else [],
         }
         try:
             response = requests.post(base + "/chat", json=payload, timeout=90)
@@ -874,6 +994,12 @@ class NexusApp(App):
         self.history.append({"role": "assistant", "content": answer})
         self.persist()
         self.add_bubble(answer, "assistant")
+        if self.settings.get("voice_output"):
+            try:
+                from plyer import tts
+                tts.speak(answer)
+            except Exception:
+                pass
         self.chat_screen.status_text = "Gotowy do rozmowy"
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.12)
 
@@ -1004,6 +1130,15 @@ class NexusApp(App):
 
     def _clear_history(self, popup):
         self.history = []
+        self.selected_image_path = None
+        attachment_dir = APP_DIR / "attachments"
+        if attachment_dir.exists():
+            for item in attachment_dir.iterdir():
+                if item.is_file():
+                    try:
+                        item.unlink()
+                    except OSError:
+                        pass
         self.persist()
         self.render_history()
         popup.dismiss()
