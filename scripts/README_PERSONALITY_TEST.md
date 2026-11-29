@@ -1,138 +1,125 @@
-# Lokalny test osobowości NEXUS (izolacja od produkcji)
-
-## Stan infrastruktury
-
-- W repozytorium **nie ma** osobnego środowiska staging.
-- Jedyna usługa w `render.yaml` to `nexus-ai-backend`, gałąź deployu: **`feature/nexus-mobile-integration`** (to nie jest gałąź osobowości).
-- Produkcyjny URL aplikacji **nie** powinien być celem tych testów.
-- Skrypt `live_personality_check.py` domyślnie celuje w `http://127.0.0.1:8765` i **odmawia** hostów `onrender.com`, chyba że ustawisz `NEXUS_TEST_ALLOW_REMOTE=1`.
+# Lokalny test osobowości NEXUS (Windows + izolacja od produkcji)
 
 ## Cel
 
-Przetestować prompt z `feature/nexus-personality-v1` na **żywym modelu**, bez zmiany Render i bez ryzyka nadpisania produkcji.
+Przetestować osobowość z gałęzi `feature/nexus-personality-v1` na **żywym modelu**, wyłącznie na Twoim komputerze (`http://127.0.0.1:8765`).
 
-Tester obejmuje:
+- **Nie** używamy produkcyjnego Render.
+- Klucz API wpisujesz tylko lokalnie; skrypty **nie zapisują** go do repozytorium.
+- Ocena naturalności jest **ręczna** (rubryka na końcu testera).
 
-- single-shot (naturalność, kontekst, rozumowanie, zachowanie),
-- multi-turn (konsekwencja stylu, zmiana tematu, korekta, niezgoda, kroki techniczne),
-- zapis raportu JSON do `scripts/reports/`,
-- **ręczną** rubrykę oceny (bez automatycznego „score jakości”).
+## Wymagania
 
-## Bezpieczna ścieżka: lokalny backend
+1. Windows 10 lub 11.
+2. Python **3.11** (dopuszczalne 3.10+). Instalator: https://www.python.org/downloads/  
+   Zaznacz opcję **Add python.exe to PATH**.
+3. Sklonowane repozytorium i gałąź `feature/nexus-personality-v1`.
+4. Klucz API do **jednego** darmowego providera (OpenRouter free albo Groq free).
 
-### 1. Kod
+## Szybka ścieżka Windows (zalecana)
 
-```bash
-git fetch origin
-git checkout feature/nexus-personality-v1
-```
-
-### 2. Zależności
-
-```bash
-python -m pip install -r backend/requirements.txt
-```
-
-### 3. Zmienne środowiskowe (tylko na Twojej maszynie)
-
-Ustaw **jednego** darmowego providera (przykład OpenRouter free):
-
-```bash
-export OPENROUTER_API_KEY="…"   # lokalnie; nie commituj; nie wklejaj na czacie
-
-export NEXUS_FREE_MODELS='[
-  {
-    "name": "openrouter-free",
-    "base_url": "https://openrouter.ai/api/v1",
-    "api_key_env": "OPENROUTER_API_KEY",
-    "model": "openrouter/free",
-    "free_tier_only": true,
-    "timeout_seconds": 45
-  }
-]'
-export NEXUS_JUDGE_PROVIDER=openrouter-free
-```
-
-Alternatywa (Groq free z allowlisty):
-
-```bash
-export GROQ_API_KEY="…"
-export NEXUS_FREE_MODELS='[
-  {
-    "name": "groq-oss-20b",
-    "base_url": "https://api.groq.com/openai/v1",
-    "api_key_env": "GROQ_API_KEY",
-    "model": "openai/gpt-oss-20b",
-    "free_tier_only": true,
-    "timeout_seconds": 45
-  }
-]'
-export NEXUS_JUDGE_PROVIDER=groq-oss-20b
-```
-
-### 4. Start backendu (localhost)
-
-```bash
-uvicorn backend.app:app --host 127.0.0.1 --port 8765
-```
-
-```bash
-curl -s http://127.0.0.1:8765/health
-```
-
-Oczekuj m.in. `"core_ready": true` gdy konfiguracja modeli jest poprawna.
-
-### 5. Uruchomienie testera
-
-```bash
-python scripts/live_personality_check.py
-```
-
-Raport: `scripts/reports/personality_report_*.json`
-
-Opcjonalnie:
-
-```bash
-export NEXUS_TEST_BASE_URL=http://127.0.0.1:8765
-export NEXUS_TEST_TIMEOUT=90
-python scripts/live_personality_check.py
-```
-
-## Windows PowerShell
+Otwórz **PowerShell**. Przejdź do katalogu projektu (tam gdzie leży `backend` i `scripts`):
 
 ```powershell
-git fetch origin
+cd ŚCIEŻKA\DO\nexus-ai
 git checkout feature/nexus-personality-v1
-python -m pip install -r backend/requirements.txt
-
-$env:OPENROUTER_API_KEY = "…"   # tylko lokalnie
-$env:NEXUS_FREE_MODELS = '[{"name":"openrouter-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"openrouter/free","free_tier_only":true,"timeout_seconds":45}]'
-$env:NEXUS_JUDGE_PROVIDER = "openrouter-free"
-
-# Terminal 1
-python -m uvicorn backend.app:app --host 127.0.0.1 --port 8765
-
-# Terminal 2
-$env:NEXUS_TEST_BASE_URL = "http://127.0.0.1:8765"
-python scripts/live_personality_check.py
 ```
 
-Jeśli uvicorn nie widzi zmiennych, ustaw je **w tym samym oknie**, w którym startujesz uvicorn.
+### Krok A — sprawdzenie środowiska
 
-## Porównanie dwóch przebiegów
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\check-env.ps1
+```
 
-1. Uruchom tester → zapisz `scripts/reports/personality_report_A.json`.
-2. Zmień prompt / model (osobny etap) → drugi raport.
-3. Porównaj `results[].turns[].reply` ręcznie według rubryki z pola `rubric` w JSON.
+Skrypt powie, czego brakuje (Python, pliki, pakiety, backend). **Nie pokazuje wartości kluczy.**
 
-## Czego harness nie robi
+### Krok B — start backendu (okno 1)
 
-- nie zmienia `render.yaml` / nie deployuje
-- nie czyta sekretów z chmury
-- nie commituje kluczy
-- nie wystawia automatycznej oceny jakości (tylko status techniczny + rubryka ręczna)
-- nie celuje domyślnie w produkcję
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\start-backend.ps1
+```
 
-## Opcja późniejsza (tylko za Twoją zgodą)
+1. Wybierz providera: `1` = OpenRouter, `2` = Groq.
+2. Gdy zapyta o klucz — **wklej klucz** (znaki będą ukryte).
+3. Poczekaj na komunikat w stylu: `Uvicorn running on http://127.0.0.1:8765`.
+4. **Zostaw to okno otwarte.**
 
-Osobna usługa Render staging z gałęzią `feature/nexus-personality-v1` — **wymaga jawnej decyzji**. Obecny `render.yaml` zostaje nietknięty.
+Klucz istnieje tylko w pamięci tej sesji PowerShell. Po zamknięciu okna znika.
+
+### Krok C — test osobowości (okno 2)
+
+Otwórz **drugie** okno PowerShell w tym samym katalogu projektu:
+
+```powershell
+cd ŚCIEŻKA\DO\nexus-ai
+powershell -ExecutionPolicy Bypass -File scripts\windows\run-personality-test.ps1
+```
+
+Tester:
+
+- łączy się **tylko** z `http://127.0.0.1:8765`,
+- odmawia adresów produkcyjnych,
+- wypisuje odpowiedzi modelu,
+- zapisuje raport w `scripts\reports\personality_report_*.json` (bez sekretów).
+
+Na końcu zobaczysz **rubrykę oceny ręcznej** (A–F). Wypełnij ją sam — skrypt nie wystawia „oceny jakości”.
+
+### Krok D — zatrzymanie
+
+W oknie backendu: **Ctrl+C**.
+
+---
+
+## Gdzie wpisać klucz API?
+
+**Tylko** gdy `start-backend.ps1` zapyta: `Klucz API` (ukryte wpisywanie).
+
+- Nie wklejaj klucza do czatu, e-maila ani plików w repozytorium.
+- Nie commituj plików `.env` z kluczem (ten flow ich nie tworzy).
+
+---
+
+## Co robi tester (skrót techniczny)
+
+- Single-shot + **multi-turn** z narastającą `history` w formacie API:  
+  `[{ "role": "user", "content": "..." }, { "role": "assistant", "content": "..." }, ...]`  
+  (jak aplikacja Android; max 20 elementów).
+- Payload `/chat`: `message`, `history`, `memory`, `assistant_name`, `personality`, `custom_instructions`.
+
+---
+
+## Ręczna ścieżka (bez skryptów Windows)
+
+```powershell
+python -m pip install -r backend\requirements.txt
+$env:OPENROUTER_API_KEY = "…"   # tylko w tej sesji
+$env:NEXUS_FREE_MODELS = '[{"name":"openrouter-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"openrouter/free","free_tier_only":true,"timeout_seconds":45}]'
+$env:NEXUS_JUDGE_PROVIDER = "openrouter-free"
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8765
+```
+
+Drugie okno:
+
+```powershell
+$env:NEXUS_TEST_BASE_URL = "http://127.0.0.1:8765"
+python scripts\live_personality_check.py
+```
+
+---
+
+## Czego NIE robić
+
+- Nie celować w URL Render / produkcję.
+- Nie ustawiać `NEXUS_TEST_ALLOW_REMOTE=1` bez świadomej decyzji.
+- Nie wklejać kluczy do GitHub / ticketów / czatu.
+- Nie oczekiwać automatycznej „oceny osobowości” — tylko status techniczny + rubryka ręczna.
+
+## Zależności a Python 3.11
+
+`backend/requirements.txt`:
+
+- `fastapi>=0.115,<1.0`
+- `uvicorn[standard]>=0.30,<1.0`
+- `pydantic>=2.0,<3.0`
+
+Wszystkie wspierają Python **3.11** (także 3.10 i 3.12). Render w projekcie pinuje 3.11.11 — lokalnie trzymaj się 3.11, jeśli możesz.

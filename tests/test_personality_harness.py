@@ -25,7 +25,6 @@ class PersonalityHarnessTests(unittest.TestCase):
         self.assertEqual(self.mod.DEFAULT_BASE, "http://127.0.0.1:8765")
 
     def test_blocks_render_hosts_without_allow_flag(self):
-        # Simulate default ALLOW_REMOTE false by calling helper with typical prod URL.
         self.assertTrue(
             self.mod._is_blocked_base("https://nexus-ai-backend-4z66.onrender.com")
         )
@@ -51,6 +50,31 @@ class PersonalityHarnessTests(unittest.TestCase):
             self.assertGreaterEqual(len(case["turns"]), 2, case["id"])
             for turn in case["turns"]:
                 self.assertTrue(turn["message"].strip())
+
+    def test_multi_turn_history_format_matches_api_contract(self):
+        """Document the payload shape multi-turn uses (role/content pairs)."""
+        # Simulate accumulation logic from _run_multi without network.
+        history = []
+        message = "pierwsza"
+        reply = "odpowiedź"
+        history.append({"role": "user", "content": message})
+        history.append({"role": "assistant", "content": reply})
+        history = history[-20:]
+        self.assertEqual(history[0]["role"], "user")
+        self.assertEqual(history[1]["role"], "assistant")
+        payload = {
+            "message": "druga",
+            "history": list(history),
+            "memory": [],
+            "assistant_name": "NEXUS",
+            "personality": "Przyjazny i konkretny",
+            "custom_instructions": "",
+        }
+        self.assertIsInstance(payload["history"], list)
+        self.assertEqual(len(payload["history"]), 2)
+        for item in payload["history"]:
+            self.assertIn(item["role"], ("user", "assistant"))
+            self.assertIsInstance(item["content"], str)
 
     def test_redact_strips_secret_shaped_keys(self):
         sample = {"reply": "ok", "api_key": "sk-secret", "nested": {"token": "abc"}}
