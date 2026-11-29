@@ -207,7 +207,7 @@ async def chat(body: ChatRequest):
         )
     context = "\n".join(context_parts)[-16000:]
     if body.preferred_model != "auto" and not any(
-        body.preferred_model in (provider.name, provider.model)
+        body.preferred_model in (provider.name, getattr(provider, "model", None))
         for provider in nexus.providers
     ):
         raise HTTPException(status_code=400, detail="Wybrany model nie jest dostępny na tym serwerze.")
