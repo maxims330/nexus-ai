@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import requests
 from kivy.app import App
+from kivy.animation import Animation
 from kivy.core.window import Window
 from kivy.clock import Clock
 from kivy.lang import Builder
@@ -18,7 +19,7 @@ from kivy.uix.label import Label
 from kivy.uix.image import Image
 from kivy.uix.textinput import TextInput
 from kivy.uix.popup import Popup
-from kivy.uix.screenmanager import ScreenManager, Screen
+from kivy.uix.screenmanager import ScreenManager, Screen, FadeTransition
 
 # Ścieżki są ustawiane dopiero w NexusApp.build(), gdy Kivy zna
 # prywatny, zapisywalny katalog danych aplikacji na Androidzie.
@@ -101,6 +102,62 @@ KV = r"""
         Line:
             rounded_rectangle: (self.x, self.y, self.width, self.height, dp(17))
             width: dp(0.8)
+
+<SplashScreen>:
+    name: "splash"
+    BoxLayout:
+        orientation: "vertical"
+        padding: dp(30), dp(28)
+        spacing: dp(10)
+        canvas.before:
+            Color:
+                rgba: (0.012, 0.018, 0.026, 1)
+            Rectangle:
+                pos: self.pos
+                size: self.size
+        Widget:
+            size_hint_y: 0.8
+        Image:
+            id: splash_logo
+            source: "assets/nexus_icon.png"
+            size_hint: (None, None)
+            size: dp(164), dp(164)
+            opacity: 0
+            pos_hint: {"center_x": 0.5}
+            allow_stretch: True
+            keep_ratio: True
+        Label:
+            text: "[b]N E X U S[/b]"
+            markup: True
+            size_hint_y: None
+            height: dp(43)
+            font_size: "27sp"
+            color: (0.91, 0.95, 0.97, 1)
+        Label:
+            text: "PERSONAL AI INTERFACE"
+            size_hint_y: None
+            height: dp(20)
+            font_size: "10sp"
+            color: (0.39, 0.78, 0.78, 1)
+        Widget:
+            size_hint_y: None
+            height: dp(2)
+            canvas:
+                Color:
+                    rgba: (0.24, 0.72, 0.73, 0.8)
+                RoundedRectangle:
+                    pos: self.x + self.width * 0.24, self.y, self.width * 0.52, self.height
+                    radius: [dp(2)]
+        Label:
+            id: splash_status
+            text: "PRYWATNY SYSTEM  /  GOTOWY DO STARTU"
+            size_hint_y: None
+            height: dp(25)
+            font_size: "9sp"
+            color: (0.48, 0.61, 0.66, 1)
+            opacity: 0
+        Widget:
+            size_hint_y: 0.9
 
 <ChatScreen>:
     name: "chat"
@@ -471,6 +528,10 @@ class ChatBubble(Label):
     role = StringProperty("assistant")
 
 
+class SplashScreen(Screen):
+    pass
+
+
 class ChatScreen(Screen):
     status_text = StringProperty("Gotowy do rozmowy")
 
@@ -545,14 +606,28 @@ class NexusApp(App):
         self.model_options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
         self.model_display_to_id = {self.model_options[0]["label"]: "auto"}
         Builder.load_string(KV)
-        self.sm = ScreenManager()
+        self.sm = ScreenManager(transition=FadeTransition(duration=0.42))
+        self.splash_screen = SplashScreen()
         self.chat_screen = ChatScreen()
         self.settings_screen = SettingsScreen()
+        self.sm.add_widget(self.splash_screen)
         self.sm.add_widget(self.chat_screen)
         self.sm.add_widget(self.settings_screen)
-        Clock.schedule_once(lambda _dt: self.render_history(), 0)
-        Clock.schedule_once(lambda _dt: self.refresh_available_models(), 0.5)
+        self.sm.current = "splash"
+        Clock.schedule_once(lambda _dt: self.render_history(), 0.1)
+        Clock.schedule_once(self._animate_splash, 0.12)
+        Clock.schedule_once(self._finish_splash, 1.9)
+        Clock.schedule_once(lambda _dt: self.refresh_available_models(), 0.7)
         return self.sm
+
+    def _animate_splash(self, _dt=0):
+        logo = self.splash_screen.ids.splash_logo
+        Animation.cancel_all(logo)
+        Animation(opacity=1, size=(dp(178), dp(178)), duration=0.78, transition="out_back").start(logo)
+        Animation(opacity=1, duration=0.55).start(self.splash_screen.ids.splash_status)
+
+    def _finish_splash(self, _dt=0):
+        self.sm.current = "chat"
 
     def persist(self):
         SETTINGS_FILE.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8")
