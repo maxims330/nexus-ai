@@ -14,6 +14,7 @@ on:
       - integration/nexus-unified-2026-11
       - feature/nexus-branding-splash
       - feature/nexus-cyberpunk-ui
+      - feature/nexus-mobile-workspace-v1
       - "fix/**"
   pull_request:
     branches:
@@ -76,6 +77,9 @@ jobs:
               'data.get("model_answers", [])',
               'def show_model_report(self):',
               'requests.post(base + "/chat"',
+              'def pick_image(self):',
+              'def start_voice_input(self):',
+              'images: list[str] = Field(default_factory=list, max_length=1)',
           ]
           missing = [item for item in required if item not in source]
           if missing:
