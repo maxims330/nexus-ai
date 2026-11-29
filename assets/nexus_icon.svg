@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111b24"/><stop offset=".55" stop-color="#080e14"/><stop offset="1" stop-color="#170f19"/></linearGradient>
+ <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d9e8e9"/><stop offset=".25" stop-color="#55727a"/><stop offset=".52" stop-color="#182a33"/><stop offset=".78" stop-color="#9bb6b8"/><stop offset="1" stop-color="#263d45"/></linearGradient>
+ <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8ffff0"/><stop offset=".48" stop-color="#20c9c4"/><stop offset="1" stop-color="#087b89"/></linearGradient>
+ <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#d34870"/><stop offset=".45" stop-color="#18c6c5"/><stop offset="1" stop-color="#d34870"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#12b9bb" stop-opacity=".34"/><stop offset="1" stop-color="#12b9bb" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="512" height="512" rx="112" fill="url(#bg)"/><circle cx="256" cy="248" r="220" fill="url(#glow)"/>
+<path d="M256 42 432 144 432 348 256 470 80 348 80 144Z" fill="none" stroke="#1b4650" stroke-width="8" opacity=".8"/>
+<path d="M256 67 407 154 407 330 256 417 105 330 105 154Z" fill="none" stroke="url(#edge)" stroke-width="5" opacity=".9"/>
+<path d="M170 151 256 101 342 151 342 199 256 249 214 225 214 194 256 170 297 194 297 211 256 235 238 225 238 213 256 203 273 213 273 202 256 192 196 227 196 249 256 284 384 210 384 164 256 90 128 164 128 316 256 390 384 316 384 267 342 291 342 292 256 342 170 292Z" fill="url(#metal)" opacity=".96"/>
+<path d="M128 164 256 90 384 164 384 210 256 284 196 249 196 227 256 192 297 216 297 239 256 263 238 252 238 240 256 229 273 239 273 216 256 206 214 230 214 253 256 277 342 227" fill="none" stroke="url(#neon)" stroke-width="8" stroke-linejoin="round"/>
+<path d="M170 292 256 342 342 292 342 340 256 390 170 340Z" fill="none" stroke="url(#edge)" stroke-width="5" opacity=".8"/>
+<path d="M256 101 342 151 342 199 256 249 214 225 214 194 256 170 297 194" fill="none" stroke="#bafbf3" stroke-width="3" opacity=".9"/>
+<path d="M128 164 128 316 256 390 384 316" fill="none" stroke="#20b9bc" stroke-width="3" opacity=".7"/><circle cx="256" cy="256" r="7" fill="#d9fffa"/>
+</svg>
