@@ -81,9 +81,10 @@ class NexusCoreTests(unittest.TestCase):
 
         def fake_chat(provider, messages, max_tokens):
             calls.append((provider.name, messages))
-            if "modułem syntezy" not in messages[0]["content"].lower():
-                return "Odpowiedź " + provider.name
-            return "Wspólna odpowiedź"
+            system = messages[0]["content"].lower()
+            if "połączyć odpowiedzi kilku modeli" in system or "odpowiedzi modeli" in system:
+                return "Wspólna odpowiedź"
+            return "Odpowiedź " + provider.name
 
         core._chat_completion = fake_chat
         result = asyncio.run(core.answer(
@@ -98,6 +99,23 @@ class NexusCoreTests(unittest.TestCase):
         self.assertIn("poprzednia wiadomość", calls[0][1][1]["content"])
         self.assertIn("Odpowiadaj krótko", calls[0][1][0]["content"])
         self.assertIn("poprzednia wiadomość", calls[-1][1][1]["content"])
+
+    def test_system_prompt_is_instructions_without_duplicate_wrapper(self):
+        core = NexusCore([self.provider("one")])
+        captured = []
+
+        def fake_chat(provider, messages, max_tokens):
+            captured.append(messages[0]["content"])
+            return "OK"
+
+        core._chat_completion = fake_chat
+        asyncio.run(core.answer(
+            "Testuję twoją funkcjonalność",
+            instructions="Jesteś NEXUS.\nNie wymieniasz swoich funkcji.",
+        ))
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0], "Jesteś NEXUS.\nNie wymieniasz swoich funkcji.")
+        self.assertNotIn("Instrukcje dotyczące stylu i roli asystenta", captured[0])
 
     def test_quick_social_message_uses_one_model_without_synthesis(self):
         core = NexusCore([self.provider("one"), self.provider("two")])
