@@ -12,6 +12,7 @@ on:
       - feature/nexus-personality-v1
       - fix/nexus-blocking-issues
       - integration/nexus-unified-2026-11
+      - feature/nexus-branding-splash
       - "fix/**"
   pull_request:
     branches:
