@@ -28,17 +28,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare NEXUS app icon
-        run: |
-          mkdir -p assets
-          base64 --decode assets/nexus_icon.png.b64 > assets/nexus_icon.png
-          file assets/nexus_icon.png
-          test -s assets/nexus_icon.png
-
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+
+      - name: Render NEXUS brand icon
+        run: |
+          python -m pip install cairosvg==2.7.1
+          cairosvg assets/nexus_icon.svg -o assets/nexus_icon.png -s 2
+          file assets/nexus_icon.png
+          test -s assets/nexus_icon.png
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
