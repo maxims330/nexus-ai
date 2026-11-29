@@ -286,6 +286,7 @@ KV = r"""
                 height: dp(44)
                 multiline: True
                 do_wrap: True
+                input_type: "text"
                 scroll_x: 0
                 background_normal: ""
                 background_active: ""
@@ -923,13 +924,11 @@ class NexusApp(App):
     def send_message(self):
         field = self.chat_screen.ids.message_input
         message = field.text.strip()
-        if not message:
+        image_path = self.selected_image_path
+        if not message and not image_path:
             return
         if len(message) > 4000:
             self.popup("Wiadomość za długa", "Maksymalna długość wiadomości to 4000 znaków.")
-            return
-        image_path = self.selected_image_path
-        if not message and not image_path:
             return
         if image_path and not message:
             message = "Opisz dokładnie to zdjęcie."
