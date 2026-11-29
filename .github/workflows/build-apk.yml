@@ -17,6 +17,7 @@ on:
       - "fix/**"
   pull_request:
     branches:
+      - integration/nexus-unified-2026-11
       - feature/nexus-mobile-integration
       - feature/nexus-personality-v1
       - fix/chat-keyboard-ux
