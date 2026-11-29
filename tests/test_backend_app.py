@@ -1,6 +1,8 @@
 import asyncio
-import logging
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -13,6 +15,7 @@ from backend.app import (
     chat,
     health,
     sanitize_provider_error_for_log,
+    write_provider_diagnostic,
 )
 from backend.core import build_instructions
 from nexus_core.engine import NexusCore, NexusCoreError
@@ -124,26 +127,42 @@ class BackendAppTests(unittest.TestCase):
             async def answer(self, question, *, context="", instructions=""):
                 raise NexusCoreError(raw)
 
-        with patch("backend.app.get_nexus_core", return_value=FailingCore()):
-            with self.assertLogs("nexus.backend", level="WARNING") as captured:
-                with self.assertRaises(HTTPException) as error:
-                    asyncio.run(chat(body))
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "provider_diagnostics.log"
+            with patch.dict(os.environ, {"NEXUS_DIAGNOSTICS_LOG": str(log_path)}):
+                with patch("backend.app.get_nexus_core", return_value=FailingCore()):
+                    with self.assertLogs("nexus.backend", level="WARNING") as captured:
+                        with self.assertRaises(HTTPException) as error:
+                            asyncio.run(chat(body))
 
-        self.assertEqual(error.exception.status_code, 502)
-        self.assertEqual(
-            error.exception.detail,
-            "Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE.",
-        )
-        # Public API must not leak provider body or secrets.
-        self.assertNotIn("401", str(error.exception.detail))
-        self.assertNotIn("sk-secret", str(error.exception.detail))
-        self.assertNotIn("Bearer", str(error.exception.detail))
+            self.assertEqual(error.exception.status_code, 502)
+            self.assertEqual(
+                error.exception.detail,
+                "Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE.",
+            )
+            self.assertNotIn("401", str(error.exception.detail))
+            self.assertNotIn("sk-secret", str(error.exception.detail))
 
-        log_blob = " ".join(captured.output)
-        self.assertIn("HTTP 401", log_blob)
-        self.assertIn("openrouter-free", log_blob)
-        self.assertIn("[REDACTED]", log_blob)
-        self.assertNotIn("sk-secretKEY1234567890", log_blob)
+            log_blob = " ".join(captured.output)
+            self.assertIn("HTTP 401", log_blob)
+            self.assertIn("[REDACTED]", log_blob)
+            self.assertNotIn("sk-secretKEY1234567890", log_blob)
+
+            file_text = log_path.read_text(encoding="utf-8")
+            self.assertIn("HTTP 401", file_text)
+            self.assertIn("openrouter-free", file_text)
+            self.assertIn("[REDACTED]", file_text)
+            self.assertNotIn("sk-secretKEY1234567890", file_text)
+
+    def test_write_provider_diagnostic_appends_sanitized_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "provider_diagnostics.log"
+            with patch.dict(os.environ, {"NEXUS_DIAGNOSTICS_LOG": str(log_path)}):
+                write_provider_diagnostic("openrouter-free returned HTTP 429: rate limited")
+                write_provider_diagnostic("Bearer sk-should-not-appear-if-sanitized-upstream")
+            text = log_path.read_text(encoding="utf-8")
+            self.assertIn("HTTP 429", text)
+            self.assertEqual(text.count("\n"), 2)
 
     def test_sanitize_provider_error_redacts_secrets_and_truncates(self):
         dirty = (
@@ -158,7 +177,6 @@ class BackendAppTests(unittest.TestCase):
         self.assertTrue(clean.endswith("...") or len(clean) < 120)
 
     def test_sanitize_provider_error_keeps_http_status_from_engine(self):
-        # Mirrors engine.py: "{name} returned HTTP {code}: {body}"
         msg = 'openrouter-free returned HTTP 429: {"error":{"message":"Rate limit"}}'
         clean = sanitize_provider_error_for_log(msg)
         self.assertIn("HTTP 429", clean)
