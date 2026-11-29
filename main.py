@@ -15,6 +15,7 @@ from kivy.metrics import dp
 from kivy.properties import StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
+from kivy.uix.image import Image
 from kivy.uix.textinput import TextInput
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import ScreenManager, Screen
@@ -47,7 +48,7 @@ KV = r"""
     color: (0.94, 0.94, 0.97, 1)
     canvas.before:
         Color:
-            rgba: (0.19, 0.045, 0.065, 1) if self.role == "assistant" else (0.105, 0.12, 0.16, 1)
+            rgba: (0.16, 0.025, 0.045, 1) if self.role == "assistant" else (0.055, 0.065, 0.085, 1)
         RoundedRectangle:
             pos: self.pos
             size: self.size
@@ -61,27 +62,33 @@ KV = r"""
         spacing: dp(10)
         canvas.before:
             Color:
-                rgba: (0.018, 0.02, 0.028, 1)
+                rgba: (0.006, 0.008, 0.014, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(58)
+            height: dp(66)
             spacing: dp(10)
+            Image:
+                source: "assets/nexus_icon.png"
+                size_hint_x: None
+                width: dp(54)
+                allow_stretch: True
+                keep_ratio: True
             BoxLayout:
                 orientation: "vertical"
                 spacing: dp(1)
                 Label:
                     text: "[b]N E X U S[/b]"
                     markup: True
-                    font_size: "23sp"
-                    color: (0.96, 0.19, 0.25, 1)
+                    font_size: "24sp"
+                    color: (1, 0.10, 0.19, 1)
                     halign: "left"
                     valign: "bottom"
                     text_size: self.size
                 Label:
-                    text: "PERSONAL AI SYSTEM"
+                    text: "NEURAL INTERFACE  //  ONLINE"
                     font_size: "9sp"
                     color: (0.48, 0.49, 0.54, 1)
                     halign: "left"
@@ -109,32 +116,32 @@ KV = r"""
             height: dp(1)
             canvas:
                 Color:
-                    rgba: (0.35, 0.07, 0.11, 1)
+                    rgba: (0.82, 0.035, 0.12, 1)
                 Rectangle:
                     pos: self.pos
                     size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(72)
+            height: dp(78)
             orientation: "vertical"
             padding: dp(14), dp(9)
             spacing: dp(3)
             canvas.before:
                 Color:
-                    rgba: (0.055, 0.045, 0.06, 1)
+                    rgba: (0.035, 0.025, 0.04, 1)
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
                     radius: [dp(13)]
             Label:
-                text: "[b]WITAJ W NEXUS[/b]"
+                text: "[b]SYSTEM ONLINE[/b]"
                 markup: True
                 font_size: "15sp"
                 color: (0.93, 0.92, 0.94, 1)
                 halign: "left"
                 text_size: self.size
             Label:
-                text: "Twoje centrum rozmów i inteligentnych modeli"
+                text: "CENTRUM STEROWANIA NEXUS AI"
                 font_size: "11sp"
                 color: (0.57, 0.57, 0.62, 1)
                 halign: "left"
@@ -177,7 +184,7 @@ KV = r"""
             padding: dp(7), dp(6)
             canvas.before:
                 Color:
-                    rgba: (0.065, 0.07, 0.09, 1)
+                    rgba: (0.035, 0.04, 0.055, 1)
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
@@ -194,7 +201,7 @@ KV = r"""
                 background_active: ""
                 background_color: (0.065, 0.07, 0.09, 1)
                 foreground_color: (0.95, 0.95, 0.97, 1)
-                hint_text_color: (0.43, 0.44, 0.49, 1)
+                hint_text_color: (0.40, 0.42, 0.49, 1)
                 cursor_color: (0.96, 0.20, 0.27, 1)
                 padding: dp(10), dp(10)
             Button:
@@ -202,7 +209,7 @@ KV = r"""
                 size_hint_x: None
                 width: dp(48)
                 background_normal: ""
-                background_color: (0.68, 0.055, 0.12, 1)
+                background_color: (0.88, 0.025, 0.12, 1)
                 font_size: "20sp"
                 on_release: app.send_message()
 
@@ -226,7 +233,7 @@ KV = r"""
                 text: "[b]SYSTEM SETTINGS[/b]"
                 markup: True
                 font_size: "21sp"
-                color: (0.96, 0.19, 0.25, 1)
+                color: (1, 0.10, 0.19, 1)
                 halign: "left"
                 text_size: self.size
             Label:
@@ -251,7 +258,7 @@ KV = r"""
             height: dp(46)
             background_normal: ""
             background_active: ""
-            background_color: (0.075, 0.08, 0.10, 1)
+            background_color: (0.045, 0.05, 0.068, 1)
             foreground_color: (0.95, 0.95, 0.97, 1)
             cursor_color: (0.96, 0.20, 0.27, 1)
             padding: dp(12), dp(13)
@@ -413,6 +420,9 @@ class NexusApp(App):
         Window.softinput_mode = "below_target"
         global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE
         APP_DIR = Path(self.user_data_dir)
+        icon_path = Path(__file__).resolve().parent / "assets" / "nexus_icon.png"
+        if icon_path.is_file():
+            self.icon = str(icon_path)
         APP_DIR.mkdir(parents=True, exist_ok=True)
         SETTINGS_FILE = APP_DIR / "settings.json"
         HISTORY_FILE = APP_DIR / "history.json"
