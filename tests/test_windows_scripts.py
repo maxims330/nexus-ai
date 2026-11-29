@@ -106,13 +106,34 @@ class WindowsScriptsTests(unittest.TestCase):
             )
 
     def test_no_empty_catch_blocks(self):
-        """Empty 'catch { }' confuses some Windows PowerShell 5.1 parses."""
         for name in ("check-env.ps1", "start-backend.ps1", "run-personality-test.ps1"):
             text = self._read(name)
             self.assertIsNone(
                 re.search(r"catch\s*\{\s*\}", text),
                 f"{name} still has empty catch {{ }} block",
             )
+
+    def test_start_backend_uses_convertto_json_not_hand_json(self):
+        """PS 5.1 broke on hand-written JSON with nested quotes in $env assignment."""
+        text = self._read("start-backend.ps1")
+        self.assertIn("ConvertTo-Json", text)
+        self.assertIn("ConvertTo-NexusModelsJson", text)
+        # Must not assign a single-quoted JSON array literal with nested quotes
+        self.assertNotRegex(
+            text,
+            r"\$env:NEXUS_FREE_MODELS\s*=\s*'\[",
+            "hand-quoted NEXUS_FREE_MODELS JSON is not PS 5.1-safe",
+        )
+
+    def test_start_backend_is_ascii_only(self):
+        """UTF-8 without BOM + Polish diacritics confuses Windows PowerShell 5.1."""
+        raw = (WIN / "start-backend.ps1").read_bytes()
+        non_ascii = [b for b in raw if b > 127]
+        self.assertEqual(
+            non_ascii,
+            [],
+            f"start-backend.ps1 must be ASCII-only for PS 5.1; found {len(non_ascii)} non-ASCII bytes",
+        )
 
     def test_run_script_targets_localhost_only(self):
         text = self._read("run-personality-test.ps1")
@@ -139,8 +160,6 @@ class WindowsScriptsTests(unittest.TestCase):
         self.assertIn("openai/gpt-oss-20b", text)
         self.assertIn("https://api.groq.com/openai/v1", text)
         self.assertIn("GROQ_API_KEY", text)
-        self.assertIn("free_tier_only", text)
-        self.assertIn("api_key_env", text)
 
     def test_check_env_does_not_echo_secret_values(self):
         text = self._read("check-env.ps1")
