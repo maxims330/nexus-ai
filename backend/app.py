@@ -1,4 +1,6 @@
 from functools import lru_cache
+import logging
+import re
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -7,6 +9,36 @@ from backend.core import build_instructions, sanitize_history
 from nexus_core.engine import NexusCore, NexusCoreError
 
 app = FastAPI(title="NEXUS AI Backend", version="0.3.1")
+logger = logging.getLogger("nexus.backend")
+
+# Hard limit so provider error bodies cannot flood logs.
+_PROVIDER_ERROR_LOG_MAX = 400
+
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)(bearer\s+)\S+"),
+    re.compile(r"(?i)(authorization\s*[:=]\s*)\S+"),
+    re.compile(r"(?i)(api[_-]?key\s*[:=]\s*)\S+"),
+    re.compile(r"(?i)(sk-[a-zA-Z0-9_-]{8,})"),
+    re.compile(r"(?i)(or-v1-[a-zA-Z0-9_-]{8,})"),
+    re.compile(r"(?i)(gsk_[a-zA-Z0-9_-]{8,})"),
+)
+
+
+def sanitize_provider_error_for_log(message: str, max_len: int = _PROVIDER_ERROR_LOG_MAX) -> str:
+    """Prepare provider/core error text for local logs: redact secrets, truncate.
+
+    Never intended for API response bodies — only console/file logging.
+    """
+    text = (message or "").replace("\r", " ").replace("\n", " ").strip()
+    if not text:
+        return "(empty error)"
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub(r"\1[REDACTED]", text)
+    # Collapse leftover long token-looking runs that still look like secrets.
+    text = re.sub(r"(?i)(token\s*[:=]\s*)\S+", r"\1[REDACTED]", text)
+    if len(text) > max_len:
+        text = text[: max_len - 3] + "..."
+    return text
 
 
 class ChatRequest(BaseModel):
@@ -118,6 +150,9 @@ async def chat(body: ChatRequest):
             instructions=instructions,
         )
     except NexusCoreError as exc:
+        # Local diagnostics only: engine already embeds HTTP status + body snippet.
+        safe = sanitize_provider_error_for_log(str(exc))
+        logger.warning("NEXUS CORE provider failure (client sees generic 502): %s", safe)
         raise HTTPException(
             status_code=502,
             detail="Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE.",
