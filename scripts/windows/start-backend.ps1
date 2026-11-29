@@ -5,6 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\windows\start-backend.ps1
 #
 # Compatible with Windows PowerShell 5.1 and PowerShell 7+.
+# File is ASCII-only to avoid PS 5.1 encoding parse failures.
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
@@ -68,18 +69,39 @@ if ([string]::IsNullOrWhiteSpace($plainKey)) {
     exit 1
 }
 
-# Pure ASCII JSON in single-quoted strings (PowerShell 5.1 safe).
-# No nested double-quotes inside the outer quotes.
-# Must match nexus_core.engine.ProviderConfig allowlist / from_env.
+# Build provider JSON without hand-written quote nesting (PS 5.1 safe).
+# ConvertTo-Json + force array brackets for single-element PS 5.1 quirk.
+function ConvertTo-NexusModelsJson {
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][string]$BaseUrl,
+        [Parameter(Mandatory = $true)][string]$ApiKeyEnv,
+        [Parameter(Mandatory = $true)][string]$Model
+    )
+    $entry = @{
+        name            = $Name
+        base_url        = $BaseUrl
+        api_key_env     = $ApiKeyEnv
+        model           = $Model
+        free_tier_only  = $true
+        timeout_seconds = 45
+    }
+    $json = ConvertTo-Json -InputObject @($entry) -Compress -Depth 6
+    if ($json.Length -gt 0 -and $json[0] -ne '[') {
+        $json = '[' + $json + ']'
+    }
+    return $json
+}
+
 if ($choice -eq "2") {
     $env:GROQ_API_KEY = $plainKey
-    $env:NEXUS_FREE_MODELS = '[{"name":"groq-oss-20b","base_url":"https://api.groq.com/openai/v1","api_key_env":"GROQ_API_KEY","model":"openai/gpt-oss-20b","free_tier_only":true,"timeout_seconds":45}]'
+    $env:NEXUS_FREE_MODELS = ConvertTo-NexusModelsJson -Name "groq-oss-20b" -BaseUrl "https://api.groq.com/openai/v1" -ApiKeyEnv "GROQ_API_KEY" -Model "openai/gpt-oss-20b"
     $env:NEXUS_JUDGE_PROVIDER = "groq-oss-20b"
     Write-Host "Provider: Groq (key only in this session; value not printed)." -ForegroundColor Green
 }
 else {
     $env:OPENROUTER_API_KEY = $plainKey
-    $env:NEXUS_FREE_MODELS = '[{"name":"openrouter-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"openrouter/free","free_tier_only":true,"timeout_seconds":45}]'
+    $env:NEXUS_FREE_MODELS = ConvertTo-NexusModelsJson -Name "openrouter-free" -BaseUrl "https://openrouter.ai/api/v1" -ApiKeyEnv "OPENROUTER_API_KEY" -Model "openrouter/free"
     $env:NEXUS_JUDGE_PROVIDER = "openrouter-free"
     Write-Host "Provider: OpenRouter free (key only in this session; value not printed)." -ForegroundColor Green
 }
@@ -95,6 +117,5 @@ Write-Host "  scripts\windows\run-personality-test.ps1" -ForegroundColor Cyan
 Write-Host "Stop backend: Ctrl+C in this window." -ForegroundColor Yellow
 Write-Host ""
 
-# Use -f so backend.app:app colon is not parsed as a drive/scope token in edge cases.
 $runLine = "{0} -m uvicorn backend.app:app --host 127.0.0.1 --port 8765" -f $pyCmd
 & cmd.exe /c $runLine
