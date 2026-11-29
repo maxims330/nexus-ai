@@ -422,9 +422,10 @@ class NexusApp(App):
     title = "NEXUS AI"
 
     def build(self):
-        # Android: resize the app area when the soft keyboard opens,
-        # keeping the chat composer visible above the keyboard.
-        Window.softinput_mode = "resize"
+        # Android: pan the window to keep the focused chat input above
+        # the soft keyboard. Some Android devices do not resize Kivy windows
+        # reliably when the IME opens, which can hide the entire composer.
+        Window.softinput_mode = "below_target"
         global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE
         APP_DIR = Path(self.user_data_dir)
         APP_DIR.mkdir(parents=True, exist_ok=True)
