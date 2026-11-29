@@ -15,6 +15,7 @@ on:
       - "fix/**"
   pull_request:
     branches:
+      - integration/nexus-unified-2026-11
       - feature/nexus-mobile-integration
       - feature/nexus-personality-v1
       - fix/chat-keyboard-ux
@@ -28,10 +29,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare NEXUS app icon
+      - name: Prepare NEXUS visual assets
         run: |
           mkdir -p assets
-          base64 --decode assets/nexus_icon.png.b64 > assets/nexus_icon.png
+          python -m pip install cairosvg==2.7.1
+          if [ -f assets/nexus_icon.svg ]; then
+            cairosvg assets/nexus_icon.svg -o assets/nexus_icon.png -s 2
+          else
+            base64 --decode assets/nexus_icon.png.b64 > assets/nexus_icon.png
+          fi
+          if [ -f assets/nexus_background.svg ]; then
+            cairosvg assets/nexus_background.svg -o assets/nexus_background.png -s 1
+          fi
           file assets/nexus_icon.png
           test -s assets/nexus_icon.png
 
