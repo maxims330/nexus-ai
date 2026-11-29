@@ -106,10 +106,22 @@ class BackendAppTests(unittest.TestCase):
     def test_identity_explains_creator_context_and_answers_directly(self):
         instructions = build_instructions("NEXUS", "Przyjazny", "")
         for phrase in (
-            "twórcę i osobę rozwijającą NEXUS-a",
-            "Najpierw odpowiedz na konkretne pytanie",
-            "Nie zakładaj, że chodzi o",
+            "twórcę rozwijającego NEXUS-a",
+            "Najpierw odpowiedz na konkretny problem",
+            "Nie zrzucaj tematu na Messengera",
             "automatycznie zapisujesz nowe fakty",
+        ):
+            self.assertIn(phrase.lower(), instructions.lower())
+
+    def test_identity_prefers_natural_short_replies_over_feature_catalog(self):
+        instructions = build_instructions("NEXUS", "Przyjazny i konkretny", "")
+        for phrase in (
+            "Nie wymieniasz swoich funkcji",
+            "W czym jeszcze mogę pomóc",
+            "Testuję",
+            "No to śmiało, sprawdzaj",
+            "1–3 zdania",
+            "bez tonu call center",
         ):
             self.assertIn(phrase.lower(), instructions.lower())
 
@@ -117,17 +129,21 @@ class BackendAppTests(unittest.TestCase):
         casual = build_instructions("NEXUS", "Swobodny", "")
         formal = build_instructions("NEXUS", "Formalny", "")
 
-        for phrase in ("Masz własne zdanie", "Nie zgadzasz się automatycznie", "bez moralizowania"):
+        for phrase in (
+            "masz własne zdanie",
+            "nie zgadzasz się automatycznie",
+            "nie udajesz ludzkich doświadczeń",
+        ):
             self.assertIn(phrase.lower(), casual.lower())
             self.assertIn(phrase.lower(), formal.lower())
 
-        self.assertIn("Preferowany styl rozmowy: Swobodny", casual)
-        self.assertIn("Preferowany styl rozmowy: Formalny", formal)
+        self.assertIn("Preferowany styl rozmowy z ustawień: Swobodny", casual)
+        self.assertIn("Preferowany styl rozmowy z ustawień: Formalny", formal)
 
     def test_custom_preferences_do_not_replace_identity(self):
         instructions = build_instructions("NEXUS", "Przyjazny", "Odpowiadaj krótko")
         self.assertIn("Odpowiadaj krótko", instructions)
-        self.assertIn("Twoja tożsamość jest stała", instructions)
+        self.assertIn("Jedna stała tożsamość", instructions)
 
     def test_model_prompt_keeps_nexus_identity_consistent(self):
         core = NexusCore.__new__(NexusCore)
@@ -136,11 +152,13 @@ class BackendAppTests(unittest.TestCase):
         core.judge_provider = None
 
         with patch("nexus_core.engine.NexusCore._chat_completion", return_value="Cześć!") as request:
-            asyncio.run(core.answer("hej", instructions="Jesteś NEXUS."))
+            asyncio.run(core.answer("hej", instructions="Jesteś NEXUS. Rozmawiaj naturalnie."))
 
         system_prompt = request.call_args.args[1][0]["content"]
-        self.assertIn("Jesteś NEXUS", system_prompt)
+        self.assertEqual(system_prompt, "Jesteś NEXUS. Rozmawiaj naturalnie.")
         self.assertNotIn("niezależnym modelem analizującym", system_prompt)
+        # No duplicated generic wrapper on top of backend instructions.
+        self.assertNotIn("Instrukcje dotyczące stylu i roli asystenta", system_prompt)
 
 
 if __name__ == "__main__":

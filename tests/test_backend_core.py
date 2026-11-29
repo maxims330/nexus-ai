@@ -1,6 +1,15 @@
 import unittest
 
-from backend.core import build_instructions, sanitize_history
+from backend.core import (
+    NEXUS_CONVERSATION_STYLE,
+    NEXUS_CORE_IDENTITY,
+    NEXUS_DIALOGUE_EXAMPLES,
+    NEXUS_IDENTITY_CORE,
+    NEXUS_LENGTH_RULES,
+    NEXUS_TECHNICAL_RULES,
+    build_instructions,
+    sanitize_history,
+)
 
 
 class BackendCoreTests(unittest.TestCase):
@@ -9,6 +18,15 @@ class BackendCoreTests(unittest.TestCase):
         self.assertIn("NEXUS", result)
         self.assertIn("Spokojny i rzeczowy", result)
         self.assertIn("Bez lania wody", result)
+
+    def test_identity_sections_are_present_and_composed(self):
+        self.assertIn("Jesteś NEXUS", NEXUS_IDENTITY_CORE)
+        self.assertIn("STYL ROZMOWY", NEXUS_CONVERSATION_STYLE)
+        self.assertIn("DŁUGOŚĆ ODPOWIEDZI", NEXUS_LENGTH_RULES)
+        self.assertIn("ROZMOWY O NEXUS AI", NEXUS_TECHNICAL_RULES)
+        self.assertIn("Testuję twoją funkcjonalność", NEXUS_DIALOGUE_EXAMPLES)
+        self.assertIn(NEXUS_IDENTITY_CORE, NEXUS_CORE_IDENTITY)
+        self.assertIn(NEXUS_DIALOGUE_EXAMPLES, NEXUS_CORE_IDENTITY)
 
     def test_history_keeps_only_supported_roles_and_text(self):
         history = [

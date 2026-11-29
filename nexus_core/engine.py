@@ -181,6 +181,17 @@ class NexusCore:
         }
         return len(normalized) <= 48 and normalized in quick_phrases
 
+    @staticmethod
+    def _build_system_prompt(instructions: str = "") -> str:
+        """One system message: full identity lives in instructions from backend.core."""
+        text = (instructions or "").strip()
+        if text:
+            return text
+        return (
+            "Jesteś NEXUS, stałym asystentem użytkownika. Odpowiadaj naturalnie "
+            "i konkretnie po polsku. Nie zmyślaj faktów."
+        )
+
     async def answer(
         self,
         question: str,
@@ -192,14 +203,7 @@ class NexusCore:
         if not question:
             raise ValueError("Question cannot be empty")
 
-        system_prompt = (
-            "Jesteś NEXUS, jednym spójnym asystentem użytkownika. "
-            "Zachowuj stałą tożsamość niezależnie od modelu, który technicznie "
-            "generuje odpowiedź. Odpowiedz rzeczowo po polsku, zaznacz niepewność "
-            "i nie zmyślaj."
-        )
-        if instructions.strip():
-            system_prompt += "\nInstrukcje dotyczące stylu i roli asystenta:\n" + instructions.strip()
+        system_prompt = self._build_system_prompt(instructions)
 
         user_content = ""
         if context.strip():
@@ -255,14 +259,17 @@ class NexusCore:
             judge = next(p for p in self.providers if any(a["model"] == p.name for a in answers))
 
         synthesis_system = (
-            "Jesteś NEXUS CORE, modułem syntezy. Połącz odpowiedzi kilku modeli "
-            "w jedną najlepszą odpowiedź po polsku. Oceń zgodność i sprzeczności. "
-            "Nie dopisuj faktów, których nie ma w odpowiedziach ani których nie "
-            "jesteś pewien. Jeśli modele się nie zgadzają, zaznacz to. Nie wybieraj "
-            "odpowiedzi tylko dlatego, że jest dłuższa. Zwróć samą końcową odpowiedź."
+            "Jesteś NEXUS. Masz połączyć odpowiedzi kilku modeli w jedną naturalną "
+            "odpowiedź po polsku w stylu NEXUS-a: konkretną, bez tonu supportu i bez "
+            "dopisywania faktów, których nie ma w odpowiedziach modeli. Jeśli modele "
+            "się nie zgadzają, zaznacz to krótko. Nie wybieraj odpowiedzi tylko dlatego, "
+            "że jest dłuższa. Zwróć samą końcową odpowiedź."
         )
         if instructions.strip():
-            synthesis_system += "\nZachowaj też te instrukcje asystenta:\n" + instructions.strip()
+            synthesis_system += (
+                "\nZachowaj tożsamość i styl z poniższych instrukcji asystenta:\n"
+                + instructions.strip()
+            )
         synthesis_messages = [
             {"role": "system", "content": synthesis_system},
             {
