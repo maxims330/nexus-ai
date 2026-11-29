@@ -168,7 +168,7 @@ KV = r"""
         spacing: dp(9)
         canvas.before:
             Color:
-                rgba: (1, 1, 1, 0.82)
+                rgba: (1, 1, 1, 0.60)
             Rectangle:
                 source: "assets/nexus_background.png"
                 pos: self.pos
