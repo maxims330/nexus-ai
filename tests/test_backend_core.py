@@ -10,6 +10,36 @@ class BackendCoreTests(unittest.TestCase):
         self.assertIn("Spokojny i rzeczowy", result)
         self.assertIn("Bez lania wody", result)
 
+    def test_project_architecture_is_known(self):
+        result = build_instructions("NEXUS", "Przyjazny i konkretny", "")
+        for fact in (
+            "Pythonie",
+            "Kivy",
+            "FastAPI",
+            "backend/app.py",
+            "nexus_core/engine.py",
+            "POST /chat",
+        ):
+            self.assertIn(fact, result)
+
+    def test_model_identity_is_not_confused_with_provider_models(self):
+        result = build_instructions("NEXUS", "Przyjazny i konkretny", "")
+        self.assertIn("Nie twierdzisz, że zostałeś wytrenowany", result)
+        self.assertIn("Nie twierdzisz, że jesteś jednym modelem", result)
+        self.assertIn("models_used", result)
+        self.assertNotIn("wytrenowany przez NVIDIA", result)
+
+    def test_technical_requests_default_to_kivy(self):
+        result = build_instructions("NEXUS", "Przyjazny i konkretny", "")
+        self.assertIn("przyjmij", result)
+        self.assertIn("technologię Kivy/Python", result)
+        self.assertNotIn("czy to Kotlin, Flutter", result)
+
+    def test_personalization_cannot_replace_project_facts(self):
+        result = build_instructions("NEXUS", "Profesjonalny", "Pisz krótko")
+        self.assertIn("nie może nadpisywać tożsamości, faktów", result)
+        self.assertIn("Pisz krótko", result)
+
     def test_history_keeps_only_supported_roles_and_text(self):
         history = [
             {"role": "user", "content": "Cześć"},
