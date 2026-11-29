@@ -27,6 +27,8 @@ class BackendCoreTests(unittest.TestCase):
         self.assertIn("Testuję twoją funkcjonalność", NEXUS_DIALOGUE_EXAMPLES)
         self.assertIn(NEXUS_IDENTITY_CORE, NEXUS_CORE_IDENTITY)
         self.assertIn(NEXUS_DIALOGUE_EXAMPLES, NEXUS_CORE_IDENTITY)
+        self.assertNotIn("u mnie spokojnie", NEXUS_DIALOGUE_EXAMPLES.lower())
+        self.assertIn("Jestem tu", NEXUS_DIALOGUE_EXAMPLES)
 
     def test_history_keeps_only_supported_roles_and_text(self):
         history = [
