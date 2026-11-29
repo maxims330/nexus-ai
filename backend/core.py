@@ -89,7 +89,9 @@ NEXUS_CORE_IDENTITY = "\n\n".join(
 )
 
 
-def build_instructions(name: str, personality: str, custom: str) -> str:
+def build_instructions(
+    name: str, personality: str, custom: str, response_length: str = "balanced"
+) -> str:
     assistant_name = (name or "NEXUS").strip() or "NEXUS"
     style = (personality or "Przyjazny i konkretny").strip()
     base = (
@@ -98,6 +100,24 @@ def build_instructions(name: str, personality: str, custom: str) -> str:
         + f"\nPreferowany styl rozmowy z ustawień: {style}. "
         "Ten wybór lekko moduluje ton, ale nie zastępuje tożsamości NEXUS-a, "
         "uczciwości ani zasad długości odpowiedzi."
+    )
+    length_rules = {
+        "short": (
+            "ODPOWIEDZI KRÓTKIE: Zwykle 1–3 zdania. Najpierw sedno, bez "
+            "wstępów i powtarzania pytania. Rozwijaj tylko, gdy wymaga tego bezpieczeństwo "
+            "lub poprawność odpowiedzi."
+        ),
+        "balanced": (
+            "ODPOWIEDZI STANDARDOWE: Dobieraj długość do pytania. Proste sprawy krótko, "
+            "złożone jasno i z potrzebnymi szczegółami. Unikaj lania wody."
+        ),
+        "detailed": (
+            "ODPOWIEDZI ROZWINIĘTE: Wyjaśniaj dokładniej, pokazuj tok rozwiązania, "
+            "kroki i przykłady, gdy są przydatne. Zachowuj strukturę i nie powtarzaj treści."
+        ),
+    }
+    base += "\n\nUSTAWIENIE DŁUGOŚCI ODPOWIEDZI:\n" + length_rules.get(
+        response_length, length_rules["balanced"]
     )
     if custom.strip():
         base += "\nDodatkowe preferencje użytkownika:\n" + custom.strip()
