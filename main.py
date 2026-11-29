@@ -45,14 +45,20 @@ KV = r"""
     padding: dp(14), dp(12)
     halign: "left"
     valign: "middle"
-    color: (0.94, 0.94, 0.97, 1)
+    color: (0.96, 0.95, 0.97, 1)
     canvas.before:
         Color:
-            rgba: (0.16, 0.025, 0.045, 1) if self.role == "assistant" else (0.055, 0.065, 0.085, 1)
+            rgba: (0.105, 0.018, 0.035, 1) if self.role == "assistant" else (0.045, 0.052, 0.068, 1)
         RoundedRectangle:
             pos: self.pos
             size: self.size
             radius: [dp(15)]
+    canvas.after:
+        Color:
+            rgba: (0.88, 0.035, 0.13, 0.72) if self.role == "assistant" else (0.25, 0.28, 0.34, 0.55)
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(15))
+            width: dp(0.8)
 
 <ChatScreen>:
     name: "chat"
@@ -88,7 +94,7 @@ KV = r"""
                     valign: "bottom"
                     text_size: self.size
                 Label:
-                    text: "NEURAL INTERFACE  //  ONLINE"
+                    text: "NEURAL LINK  //  ACTIVE"
                     font_size: "9sp"
                     color: (0.48, 0.49, 0.54, 1)
                     halign: "left"
@@ -134,14 +140,14 @@ KV = r"""
                     size: self.size
                     radius: [dp(13)]
             Label:
-                text: "[b]SYSTEM ONLINE[/b]"
+                text: "[b]NEXUS CORE  //  ONLINE[/b]"
                 markup: True
                 font_size: "15sp"
                 color: (0.93, 0.92, 0.94, 1)
                 halign: "left"
                 text_size: self.size
             Label:
-                text: "CENTRUM STEROWANIA NEXUS AI"
+                text: "POŁĄCZENIE Z RDZENIEM USTANOWIONE"
                 font_size: "11sp"
                 color: (0.57, 0.57, 0.62, 1)
                 halign: "left"
