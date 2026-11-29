@@ -48,14 +48,14 @@ KV = r"""
     color: (0.96, 0.95, 0.97, 1)
     canvas.before:
         Color:
-            rgba: (0.025, 0.055, 0.085, 1) if self.role == "assistant" else (0.075, 0.065, 0.045, 1)
+            rgba: (0.035, 0.060, 0.078, 1) if self.role == "assistant" else (0.070, 0.040, 0.050, 1)
         RoundedRectangle:
             pos: self.pos
             size: self.size
             radius: [dp(15)]
     canvas.after:
         Color:
-            rgba: (0.12, 0.82, 0.96, 0.82) if self.role == "assistant" else (1, 0.78, 0.12, 0.78)
+            rgba: (0.22, 0.66, 0.76, 0.62) if self.role == "assistant" else (0.72, 0.25, 0.34, 0.62)
         Line:
             rounded_rectangle: (self.x, self.y, self.width, self.height, dp(15))
             width: dp(0.8)
@@ -68,7 +68,7 @@ KV = r"""
         spacing: dp(10)
         canvas.before:
             Color:
-                rgba: (0.008, 0.012, 0.025, 1)
+                rgba: (0.012, 0.016, 0.024, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
@@ -89,14 +89,14 @@ KV = r"""
                     text: "[b]N E X U S[/b]"
                     markup: True
                     font_size: "24sp"
-                    color: (1, 0.78, 0.12, 1)
+                    color: (0.88, 0.92, 0.96, 1)
                     halign: "left"
                     valign: "bottom"
                     text_size: self.size
                 Label:
-                    text: "NIGHT CITY  //  NEURAL LINK ACTIVE"
+                    text: "NEURAL INTERFACE  //  SYSTEM ONLINE"
                     font_size: "9sp"
-                    color: (0.12, 0.78, 0.94, 1)
+                    color: (0.28, 0.68, 0.76, 1)
                     halign: "left"
                     valign: "top"
                     text_size: self.size
@@ -122,7 +122,7 @@ KV = r"""
             height: dp(1)
             canvas:
                 Color:
-                    rgba: (1, 0.76, 0.10, 1)
+                    rgba: (0.22, 0.58, 0.68, 0.9)
                 Rectangle:
                     pos: self.pos
                     size: self.size
@@ -134,22 +134,22 @@ KV = r"""
             spacing: dp(3)
             canvas.before:
                 Color:
-                    rgba: (0.018, 0.045, 0.075, 1)
+                    rgba: (0.025, 0.040, 0.058, 1)
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
                     radius: [dp(13)]
             Label:
-                text: "[b]NEXUS CORE  //  NIGHT CITY NODE[/b]"
+                text: "[b]NEXUS CORE  //  SYSTEM STATUS[/b]"
                 markup: True
                 font_size: "15sp"
                 color: (0.93, 0.92, 0.94, 1)
                 halign: "left"
                 text_size: self.size
             Label:
-                text: "SIECIOWY RDZEŃ AKTYWNY  //  EDGERUNNER MODE"
+                text: "SECURE CONNECTION  //  ALL SYSTEMS NOMINAL"
                 font_size: "11sp"
-                color: (0.16, 0.72, 0.88, 1)
+                color: (0.32, 0.66, 0.73, 1)
                 halign: "left"
                 text_size: self.size
         ScrollView:
@@ -171,7 +171,7 @@ KV = r"""
                 id: status
                 text: root.status_text
                 font_size: "10sp"
-                color: (0.98, 0.76, 0.20, 1)
+                color: (0.58, 0.72, 0.76, 1)
                 halign: "left"
                 text_size: self.size
             Label:
@@ -179,7 +179,7 @@ KV = r"""
                 size_hint_x: None
                 width: dp(92)
                 font_size: "9sp"
-                color: (0.10, 0.82, 0.96, 1)
+                color: (0.28, 0.68, 0.76, 1)
                 halign: "right"
                 text_size: self.size
         BoxLayout:
@@ -190,14 +190,14 @@ KV = r"""
             padding: dp(7), dp(6)
             canvas.before:
                 Color:
-                    rgba: (0.025, 0.045, 0.065, 1)
+                    rgba: (0.025, 0.038, 0.052, 1)
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
                     radius: [dp(16)]
             ChatInput:
                 id: message_input
-                hint_text: "Wprowadź wiadomość do sieci..."
+                hint_text: "Wiadomość..."
                 size_hint_y: None
                 height: dp(44)
                 multiline: True
@@ -207,15 +207,15 @@ KV = r"""
                 background_active: ""
                 background_color: (0.065, 0.07, 0.09, 1)
                 foreground_color: (0.96, 0.97, 0.99, 1)
-                hint_text_color: (0.24, 0.58, 0.68, 1)
-                cursor_color: (1, 0.78, 0.12, 1)
+                hint_text_color: (0.40, 0.49, 0.55, 1)
+                cursor_color: (0.88, 0.92, 0.96, 1)
                 padding: dp(10), dp(10)
             Button:
                 text: "➤"
                 size_hint_x: None
                 width: dp(48)
                 background_normal: ""
-                background_color: (1, 0.72, 0.08, 1)
+                background_color: (0.10, 0.48, 0.58, 1)
                 font_size: "20sp"
                 on_release: app.send_message()
 
@@ -227,7 +227,7 @@ KV = r"""
         spacing: dp(11)
         canvas.before:
             Color:
-                rgba: (0.008, 0.012, 0.025, 1)
+                rgba: (0.012, 0.016, 0.024, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
@@ -239,7 +239,7 @@ KV = r"""
                 text: "[b]SYSTEM SETTINGS[/b]"
                 markup: True
                 font_size: "21sp"
-                color: (1, 0.78, 0.12, 1)
+                color: (0.88, 0.92, 0.96, 1)
                 halign: "left"
                 text_size: self.size
             Label:
@@ -253,7 +253,7 @@ KV = r"""
             size_hint_y: None
             height: dp(22)
             font_size: "10sp"
-            color: (0.12, 0.78, 0.94, 1)
+            color: (0.28, 0.68, 0.76, 1)
             halign: "left"
             text_size: self.size
         TextInput:
@@ -266,7 +266,7 @@ KV = r"""
             background_active: ""
             background_color: (0.045, 0.05, 0.068, 1)
             foreground_color: (0.96, 0.97, 0.99, 1)
-            cursor_color: (1, 0.78, 0.12, 1)
+            cursor_color: (0.88, 0.92, 0.96, 1)
             padding: dp(12), dp(13)
         Spinner:
             id: personality
@@ -275,14 +275,14 @@ KV = r"""
             size_hint_y: None
             height: dp(46)
             background_normal: ""
-            background_color: (0.055, 0.14, 0.19, 1)
+            background_color: (0.08, 0.16, 0.19, 1)
             color: (0.95, 0.93, 0.95, 1)
         Label:
             text: "WŁASNE INSTRUKCJE"
             size_hint_y: None
             height: dp(22)
             font_size: "10sp"
-            color: (0.12, 0.78, 0.94, 1)
+            color: (0.28, 0.68, 0.76, 1)
             halign: "left"
             text_size: self.size
         TextInput:
@@ -294,14 +294,14 @@ KV = r"""
             background_active: ""
             background_color: (0.075, 0.08, 0.10, 1)
             foreground_color: (0.96, 0.97, 0.99, 1)
-            cursor_color: (1, 0.78, 0.12, 1)
+            cursor_color: (0.88, 0.92, 0.96, 1)
             padding: dp(12), dp(12)
         Label:
             text: "POŁĄCZENIE Z SERWEREM"
             size_hint_y: None
             height: dp(22)
             font_size: "10sp"
-            color: (0.12, 0.78, 0.94, 1)
+            color: (0.28, 0.68, 0.76, 1)
             halign: "left"
             text_size: self.size
         TextInput:
@@ -314,7 +314,7 @@ KV = r"""
             background_active: ""
             background_color: (0.075, 0.08, 0.10, 1)
             foreground_color: (0.96, 0.97, 0.99, 1)
-            cursor_color: (1, 0.78, 0.12, 1)
+            cursor_color: (0.88, 0.92, 0.96, 1)
             padding: dp(12), dp(13)
         Label:
             text: "Klucze API pozostają na serwerze. Aplikacja łączy się przez HTTPS."
@@ -331,7 +331,7 @@ KV = r"""
             Button:
                 text: "ZAPISZ"
                 background_normal: ""
-                background_color: (1, 0.72, 0.08, 1)
+                background_color: (0.10, 0.48, 0.58, 1)
                 on_release: app.save_settings()
             Button:
                 text: "WRÓĆ"
@@ -343,14 +343,14 @@ KV = r"""
             size_hint_y: None
             height: dp(42)
             background_normal: ""
-            background_color: (0.045, 0.22, 0.30, 1)
+            background_color: (0.08, 0.20, 0.24, 1)
             on_release: app.open_memory_manager()
         Button:
             text: "WYCZYŚĆ HISTORIĘ"
             size_hint_y: None
             height: dp(42)
             background_normal: ""
-            background_color: (0.11, 0.10, 0.075, 1)
+            background_color: (0.10, 0.075, 0.08, 1)
             on_release: app.confirm_clear_history()
 """
 
