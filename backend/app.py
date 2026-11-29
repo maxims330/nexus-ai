@@ -93,6 +93,17 @@ class ChatRequest(BaseModel):
     custom_instructions: str = Field(default="", max_length=2000)
     preferred_model: str = Field(default="auto", max_length=160)
     response_length: Literal["short", "balanced", "detailed"] = "balanced"
+    images: list[str] = Field(default_factory=list, max_length=1)
+
+    @field_validator("images")
+    @classmethod
+    def validate_images(cls, values: list[str]) -> list[str]:
+        for value in values:
+            if not isinstance(value, str) or not value.startswith(("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")):
+                raise ValueError("Images must be JPEG, PNG or WEBP data URLs")
+            if len(value) > 7_000_000:
+                raise ValueError("Image exceeds the 5 MB upload limit")
+        return values
 
     @field_validator("message")
     @classmethod
@@ -226,6 +237,7 @@ async def chat(body: ChatRequest):
             instructions=instructions,
             preferred_model=body.preferred_model,
             response_length=body.response_length,
+            images=body.images,
         )
     except NexusCoreError as exc:
         # Local diagnostics only: engine already embeds HTTP status + body snippet.
