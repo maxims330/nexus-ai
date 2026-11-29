@@ -25,11 +25,16 @@ class FakeNexusCore:
         ]
         self.last_call = None
 
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(
+        self, question, *, context="", instructions="",
+        preferred_model="auto", response_length="balanced"
+    ):
         self.last_call = {
             "question": question,
             "context": context,
             "instructions": instructions,
+            "preferred_model": preferred_model,
+            "response_length": response_length,
         }
         return {
             "answer": "Odpowiedź kontraktowa",
@@ -115,7 +120,10 @@ class ApiContractTests(unittest.TestCase):
 
     def test_chat_returns_502_when_core_raises_nexus_error(self):
         class FailingCore(FakeNexusCore):
-            async def answer(self, question, *, context="", instructions=""):
+            async def answer(
+                self, question, *, context="", instructions="",
+                preferred_model="auto", response_length="balanced"
+            ):
                 raise NexusCoreError("all models failed")
 
         body = ChatRequest(message="Test")
