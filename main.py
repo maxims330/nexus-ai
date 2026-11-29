@@ -2,6 +2,7 @@ __version__ = "0.3.0"
 
 # NEXUS 0.3.0: graphite cyberpunk interface with restrained mint accents.
 
+import base64
 import json
 import os
 import threading
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 import requests
 from kivy.app import App
 from kivy.core.window import Window
+from kivy.core.image import Image as CoreImage
 from kivy.clock import Clock
 from kivy.lang import Builder
 from kivy.metrics import dp
@@ -257,6 +259,11 @@ KV = r"""
                 Line:
                     rounded_rectangle: (self.x, self.y, self.width, self.height, dp(15))
                     width: dp(0.8)
+            NexusButton:
+                text: "+"
+                size_hint_x: None
+                width: dp(42)
+                on_release: app.pick_image()
             ChatInput:
                 id: message_input
                 hint_text: "Napisz wiadomość..."
@@ -273,6 +280,11 @@ KV = r"""
                 cursor_color: (0.42, 0.88, 0.78, 1)
                 padding: dp(11), dp(10)
             NexusButton:
+                text: "MIC"
+                size_hint_x: None
+                width: dp(46)
+                on_release: app.start_voice_input()
+            NexusButton:
                 text: "WYŚLIJ"
                 accent: True
                 size_hint_x: None
@@ -281,180 +293,272 @@ KV = r"""
 
 <SettingsScreen>:
     name: "settings"
-    ScrollView:
-        do_scroll_x: False
-        bar_width: dp(2)
+    BoxLayout:
+        orientation: "horizontal"
+        spacing: dp(8)
+        padding: dp(8)
+        canvas.before:
+            Color:
+                rgba: (0.025, 0.038, 0.047, 1)
+            Rectangle:
+                pos: self.pos
+                size: self.size
         BoxLayout:
             orientation: "vertical"
-            size_hint_y: None
-            height: self.minimum_height
-            padding: dp(19), dp(17)
-            spacing: dp(11)
+            size_hint_x: None
+            width: dp(112)
+            spacing: dp(7)
+            padding: dp(4), dp(10)
             canvas.before:
                 Color:
-                    rgba: (1, 1, 1, 0.30)
-                Rectangle:
-                    source: "assets/nexus_background.png"
+                    rgba: (0.045, 0.075, 0.082, 0.96)
+                RoundedRectangle:
                     pos: self.pos
                     size: self.size
-            BoxLayout:
+                    radius: [dp(14)]
+            Label:
+                text: "NEXUS"
                 size_hint_y: None
-                height: dp(58)
+                height: dp(38)
+                font_size: "17sp"
+                bold: True
+                color: (0.48, 0.88, 0.79, 1)
+            NexusButton:
+                text: "PROFIL"
+                on_release: app.show_settings_section("profile")
+            NexusButton:
+                text: "INTELIGENCJA"
+                on_release: app.show_settings_section("ai")
+            NexusButton:
+                text: "GŁOS"
+                on_release: app.show_settings_section("voice")
+            NexusButton:
+                text: "GITHUB"
+                on_release: app.show_settings_section("github")
+            NexusButton:
+                text: "DANE"
+                on_release: app.show_settings_section("data")
+            Widget:
+            NexusButton:
+                text: "CZAT"
+                accent: True
+                on_release: app.open_chat()
+        ScrollView:
+            do_scroll_x: False
+            bar_width: dp(2)
+            BoxLayout:
                 orientation: "vertical"
-                spacing: dp(2)
-                Label:
-                    text: "USTAWIENIA"
-                    font_size: "22sp"
-                    bold: True
-                    color: (0.92, 0.96, 0.96, 1)
-                    halign: "left"
-                    text_size: self.size
-                Label:
-                    text: "Dostosuj sposób działania NEXUSA"
-                    font_size: "11sp"
-                    color: (0.54, 0.67, 0.68, 1)
-                    halign: "left"
-                    text_size: self.size
-            BoxLayout:
                 size_hint_y: None
-                height: dp(1)
-                canvas:
+                height: self.minimum_height
+                padding: dp(9), dp(10)
+                spacing: dp(10)
+                canvas.before:
                     Color:
-                        rgba: (0.20, 0.43, 0.43, 0.7)
-                    Rectangle:
+                        rgba: (0.035, 0.052, 0.063, 0.98)
+                    RoundedRectangle:
                         pos: self.pos
                         size: self.size
-            Label:
-                text: "PROFIL"
-                size_hint_y: None
-                height: dp(22)
-                font_size: "10sp"
-                color: (0.43, 0.86, 0.76, 1)
-                bold: True
-                halign: "left"
-                text_size: self.size
-            NexusField:
-                id: assistant_name
-                hint_text: "Nazwa asystenta"
-                multiline: False
-                size_hint_y: None
-                height: dp(48)
-            NexusSpinner:
-                id: personality
-                text: "Przyjazny i konkretny"
-                values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
-                size_hint_y: None
-                height: dp(48)
-            Label:
-                text: "MODEL I ODPOWIEDZI"
-                size_hint_y: None
-                height: dp(22)
-                font_size: "10sp"
-                color: (0.43, 0.86, 0.76, 1)
-                bold: True
-                halign: "left"
-                text_size: self.size
-            Label:
-                text: "Model AI"
-                size_hint_y: None
-                height: dp(20)
-                font_size: "11sp"
-                color: (0.72, 0.81, 0.82, 1)
-                halign: "left"
-                text_size: self.size
-            NexusSpinner:
-                id: model_select
-                text: "Automatyczny"
-                values: ("Automatyczny",)
-                size_hint_y: None
-                height: dp(48)
-            NexusButton:
-                text: "ODŚWIEŻ LISTĘ MODELI"
-                size_hint_y: None
-                height: dp(42)
-                on_release: app.refresh_available_models()
-            Label:
-                text: "Długość odpowiedzi"
-                size_hint_y: None
-                height: dp(20)
-                font_size: "11sp"
-                color: (0.72, 0.81, 0.82, 1)
-                halign: "left"
-                text_size: self.size
-            NexusSpinner:
-                id: response_length
-                text: "Standardowa"
-                values: ("Krótka", "Standardowa", "Rozwinięta")
-                size_hint_y: None
-                height: dp(48)
-            Label:
-                id: models_hint
-                text: "Lista modeli pobierana z serwera."
-                size_hint_y: None
-                height: dp(30)
-                font_size: "10sp"
-                color: (0.52, 0.65, 0.66, 1)
-                halign: "left"
-                text_size: self.size
-            Label:
-                text: "WŁASNE INSTRUKCJE"
-                size_hint_y: None
-                height: dp(22)
-                font_size: "10sp"
-                color: (0.43, 0.86, 0.76, 1)
-                bold: True
-                halign: "left"
-                text_size: self.size
-            NexusField:
-                id: custom_instructions
-                hint_text: "Jak NEXUS ma się zachowywać?"
-                multiline: True
-                size_hint_y: None
-                height: dp(112)
-            Label:
-                text: "POŁĄCZENIE"
-                size_hint_y: None
-                height: dp(22)
-                font_size: "10sp"
-                color: (0.43, 0.86, 0.76, 1)
-                bold: True
-                halign: "left"
-                text_size: self.size
-            NexusField:
-                id: api_url
-                hint_text: "Adres HTTPS serwera"
-                multiline: False
-                size_hint_y: None
-                height: dp(48)
-            Label:
-                text: "Klucze API pozostają na serwerze. Połączenie jest szyfrowane HTTPS."
-                size_hint_y: None
-                height: dp(30)
-                font_size: "10sp"
-                color: (0.52, 0.65, 0.66, 1)
-                halign: "left"
-                text_size: self.size
-            BoxLayout:
-                size_hint_y: None
-                height: dp(48)
-                spacing: dp(9)
-                NexusButton:
-                    text: "ZAPISZ"
-                    accent: True
-                    on_release: app.save_settings()
-                NexusButton:
-                    text: "WRÓĆ DO CZATU"
-                    on_release: app.open_chat()
-            NexusButton:
-                text: "PAMIĘĆ NEXUSA"
-                size_hint_y: None
-                height: dp(44)
-                on_release: app.open_memory_manager()
-            NexusButton:
-                text: "WYCZYŚĆ HISTORIĘ"
-                size_hint_y: None
-                height: dp(44)
-                on_release: app.confirm_clear_history()
+                        radius: [dp(14)]
+                Label:
+                    text: "USTAWIENIA / " + root.active_section.upper()
+                    size_hint_y: None
+                    height: dp(38)
+                    font_size: "17sp"
+                    bold: True
+                    color: (0.91, 0.96, 0.96, 1)
+                    halign: "left"
+                    text_size: self.size
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height if root.active_section == "profile" else 0
+                    opacity: 1 if root.active_section == "profile" else 0
+                    disabled: root.active_section != "profile"
+                    spacing: dp(9)
+                    Label:
+                        text: "PROFIL ASYSTENTA"
+                        size_hint_y: None
+                        height: dp(24)
+                        color: (0.45, 0.86, 0.77, 1)
+                        halign: "left"
+                        text_size: self.size
+                    NexusField:
+                        id: assistant_name
+                        hint_text: "Nazwa asystenta"
+                        multiline: False
+                        size_hint_y: None
+                        height: dp(48)
+                    NexusSpinner:
+                        id: personality
+                        text: "Przyjazny i konkretny"
+                        values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
+                        size_hint_y: None
+                        height: dp(48)
+                    NexusField:
+                        id: custom_instructions
+                        hint_text: "Dodatkowe instrukcje dla NEXUSA"
+                        multiline: True
+                        size_hint_y: None
+                        height: dp(130)
+                    NexusButton:
+                        text: "ZAPISZ PROFIL"
+                        accent: True
+                        size_hint_y: None
+                        height: dp(46)
+                        on_release: app.save_settings()
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height if root.active_section == "ai" else 0
+                    opacity: 1 if root.active_section == "ai" else 0
+                    disabled: root.active_section != "ai"
+                    spacing: dp(9)
+                    Label:
+                        text: "MODEL I ODPOWIEDZI"
+                        size_hint_y: None
+                        height: dp(24)
+                        color: (0.45, 0.86, 0.77, 1)
+                        halign: "left"
+                        text_size: self.size
+                    NexusSpinner:
+                        id: model_select
+                        text: "Automatyczny"
+                        values: ("Automatyczny",)
+                        size_hint_y: None
+                        height: dp(48)
+                    NexusButton:
+                        text: "ODŚWIEŻ MODELE"
+                        size_hint_y: None
+                        height: dp(44)
+                        on_release: app.refresh_available_models()
+                    NexusSpinner:
+                        id: response_length
+                        text: "Standardowa"
+                        values: ("Krótka", "Standardowa", "Rozwinięta")
+                        size_hint_y: None
+                        height: dp(48)
+                    Label:
+                        id: models_hint
+                        text: "Lista modeli pobierana z serwera."
+                        size_hint_y: None
+                        height: dp(42)
+                        font_size: "10sp"
+                        color: (0.55, 0.68, 0.69, 1)
+                        halign: "left"
+                        text_size: self.size
+                    NexusButton:
+                        text: "ZAPISZ USTAWIENIA AI"
+                        accent: True
+                        size_hint_y: None
+                        height: dp(46)
+                        on_release: app.save_settings()
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height if root.active_section == "voice" else 0
+                    opacity: 1 if root.active_section == "voice" else 0
+                    disabled: root.active_section != "voice"
+                    spacing: dp(10)
+                    Label:
+                        text: "FUNKCJE GŁOSOWE"
+                        size_hint_y: None
+                        height: dp(24)
+                        color: (0.45, 0.86, 0.77, 1)
+                        halign: "left"
+                        text_size: self.size
+                    Label:
+                        text: "Dyktowanie uruchamia rozpoznawanie mowy Androida. Odczyt odpowiedzi korzysta z syntezatora systemowego."
+                        size_hint_y: None
+                        height: dp(68)
+                        color: (0.72, 0.81, 0.82, 1)
+                        font_size: "12sp"
+                        halign: "left"
+                        text_size: self.width, None
+                    NexusButton:
+                        id: voice_output_button
+                        text: "ODCZYT ODPOWIEDZI: WYŁĄCZONY"
+                        size_hint_y: None
+                        height: dp(48)
+                        on_release: app.toggle_voice_output()
+                    Label:
+                        text: "Dyktowanie uruchomisz przyciskiem MIC obok pola wiadomości."
+                        size_hint_y: None
+                        height: dp(42)
+                        font_size: "10sp"
+                        color: (0.55, 0.68, 0.69, 1)
+                        halign: "left"
+                        text_size: self.size
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height if root.active_section == "github" else 0
+                    opacity: 1 if root.active_section == "github" else 0
+                    disabled: root.active_section != "github"
+                    spacing: dp(10)
+                    Label:
+                        text: "GITHUB / REPOZYTORIUM"
+                        size_hint_y: None
+                        height: dp(24)
+                        color: (0.45, 0.86, 0.77, 1)
+                        halign: "left"
+                        text_size: self.size
+                    Label:
+                        text: "Repozytorium NEXUS AI. Bezpieczne połączenie konta wymaga autoryzacji OAuth po stronie serwera. Nie wklejaj tutaj tokenu ani hasła."
+                        size_hint_y: None
+                        height: dp(112)
+                        font_size: "12sp"
+                        color: (0.72, 0.81, 0.82, 1)
+                        halign: "left"
+                        text_size: self.width, None
+                    NexusButton:
+                        text: "OTWÓRZ REPOZYTORIUM"
+                        accent: True
+                        size_hint_y: None
+                        height: dp(48)
+                        on_release: app.open_github_repo()
+                    Label:
+                        text: "Status: dostęp przez przeglądarkę. Logowanie aplikacji nie jest jeszcze skonfigurowane."
+                        size_hint_y: None
+                        height: dp(54)
+                        font_size: "10sp"
+                        color: (0.55, 0.68, 0.69, 1)
+                        halign: "left"
+                        text_size: self.size
+                BoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height if root.active_section == "data" else 0
+                    opacity: 1 if root.active_section == "data" else 0
+                    disabled: root.active_section != "data"
+                    spacing: dp(10)
+                    Label:
+                        text: "PAMIĘĆ I HISTORIA"
+                        size_hint_y: None
+                        height: dp(24)
+                        color: (0.45, 0.86, 0.77, 1)
+                        halign: "left"
+                        text_size: self.size
+                    NexusButton:
+                        text: "ZARZĄDZAJ PAMIĘCIĄ"
+                        size_hint_y: None
+                        height: dp(46)
+                        on_release: app.open_memory_manager()
+                    NexusButton:
+                        text: "USUŃ CAŁĄ HISTORIĘ ROZMÓW"
+                        size_hint_y: None
+                        height: dp(46)
+                        on_release: app.confirm_clear_history()
+                    Label:
+                        text: "Historia jest przechowywana w prywatnych danych aplikacji. Czyszczenie pamięci podręcznej Androida nie usuwa jej. Użyj przycisku powyżej."
+                        size_hint_y: None
+                        height: dp(90)
+                        font_size: "11sp"
+                        color: (0.72, 0.81, 0.82, 1)
+                        halign: "left"
+                        text_size: self.width, None
+                Widget:
+                    size_hint_y: None
+                    height: dp(14)
 """
 
 class ChatInput(TextInput):
@@ -496,7 +600,7 @@ class ChatScreen(Screen):
 
 
 class SettingsScreen(Screen):
-    pass
+    active_section = StringProperty("profile")
 
 
 def load_json(path, default):
