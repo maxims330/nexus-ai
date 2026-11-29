@@ -3,6 +3,7 @@
 title = NEXUS AI
 package.name = nexusai
 package.domain = org.example
+icon.filename = %(source.dir)s/assets/nexus_icon.png
 source.dir = .
 source.include_exts = py,kv,png,jpg,json
 source.exclude_dirs = backend,nexus_core,tests,scripts,.github,.buildozer,.venv,verified-packages
