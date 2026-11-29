@@ -5,6 +5,7 @@ __version__ = "0.3.0"
 import base64
 import base64
 import json
+import mimetypes
 import os
 import threading
 from pathlib import Path
@@ -761,8 +762,16 @@ class NexusApp(App):
             self.settings_screen.active_section = section
 
     def open_github_repo(self):
-        import webbrowser
-        webbrowser.open("https://github.com/maxims330/nexus-ai")
+        try:
+            from jnius import autoclass
+            Intent = autoclass("android.content.Intent")
+            Uri = autoclass("android.net.Uri")
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/maxims330/nexus-ai"))
+            PythonActivity.mActivity.startActivity(intent)
+        except Exception:
+            import webbrowser
+            webbrowser.open("https://github.com/maxims330/nexus-ai")
 
     def toggle_voice_output(self):
         self.settings["voice_output"] = not bool(self.settings.get("voice_output"))
@@ -813,11 +822,37 @@ class NexusApp(App):
             return
         source = str(selection[0])
         try:
-            data = Path(source).read_bytes()
+            if source.startswith("content://"):
+                from jnius import autoclass, jarray, jbyte
+                from android import mActivity
+                Uri = autoclass("android.net.Uri")
+                ByteArrayOutputStream = autoclass("java.io.ByteArrayOutputStream")
+                resolver = mActivity.getContentResolver()
+                uri = Uri.parse(source)
+                stream = resolver.openInputStream(uri)
+                output = ByteArrayOutputStream()
+                buffer = jarray("b")([0] * 8192)
+                while True:
+                    count = stream.read(buffer)
+                    if count < 0:
+                        break
+                    output.write(buffer, 0, count)
+                    if output.size() > 5 * 1024 * 1024:
+                        stream.close()
+                        self.popup("Zdjęcie jest za duże", "Wybierz obraz o rozmiarze do 5 MB.")
+                        return
+                stream.close()
+                data = bytes(output.toByteArray())
+                mime = str(resolver.getType(uri) or "image/jpeg")
+                suffix = mimetypes.guess_extension(mime) or ".jpg"
+            else:
+                local_path = source[7:] if source.startswith("file://") else source
+                data = Path(local_path).read_bytes()
+                suffix = Path(local_path).suffix.lower()
             if len(data) > 5 * 1024 * 1024:
                 self.popup("Zdjęcie jest za duże", "Wybierz obraz o rozmiarze do 5 MB.")
                 return
-            suffix = Path(source).suffix.lower()
+            suffix = suffix.lower()
             if suffix not in (".png", ".jpg", ".jpeg", ".webp"):
                 self.popup("Nieobsługiwany format", "Wybierz plik PNG, JPG lub WEBP.")
                 return
