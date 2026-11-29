@@ -68,9 +68,33 @@ if ([string]::IsNullOrWhiteSpace($plainKey)) {
     exit 1
 }
 
-# Build NEXUS_FREE_MODELS as pure ASCII JSON (single-quoted literals).
-# Avoids PS 5.1 parse failures from nested quotes / encoding issues.
-# Must match nexus_core.engine.ProviderConfig allowlist.
+# Pure ASCII JSON in single-quoted strings (PowerShell 5.1 safe).
+# No nested double-quotes inside the outer quotes.
+# Must match nexus_core.engine.ProviderConfig allowlist / from_env.
 if ($choice -eq "2") {
     $env:GROQ_API_KEY = $plainKey
-    $env:NEXUS_FREE_MODELS = '[{
+    $env:NEXUS_FREE_MODELS = '[{"name":"groq-oss-20b","base_url":"https://api.groq.com/openai/v1","api_key_env":"GROQ_API_KEY","model":"openai/gpt-oss-20b","free_tier_only":true,"timeout_seconds":45}]'
+    $env:NEXUS_JUDGE_PROVIDER = "groq-oss-20b"
+    Write-Host "Provider: Groq (key only in this session; value not printed)." -ForegroundColor Green
+}
+else {
+    $env:OPENROUTER_API_KEY = $plainKey
+    $env:NEXUS_FREE_MODELS = '[{"name":"openrouter-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"openrouter/free","free_tier_only":true,"timeout_seconds":45}]'
+    $env:NEXUS_JUDGE_PROVIDER = "openrouter-free"
+    Write-Host "Provider: OpenRouter free (key only in this session; value not printed)." -ForegroundColor Green
+}
+
+# Drop plaintext copy ASAP (child process inherits env at start).
+$plainKey = $null
+
+Write-Host ""
+Write-Host "Starting uvicorn. Leave this window open." -ForegroundColor Cyan
+Write-Host "When you see: Uvicorn running on http://127.0.0.1:8765" -ForegroundColor Cyan
+Write-Host "open a SECOND PowerShell window and run:" -ForegroundColor Cyan
+Write-Host "  scripts\windows\run-personality-test.ps1" -ForegroundColor Cyan
+Write-Host "Stop backend: Ctrl+C in this window." -ForegroundColor Yellow
+Write-Host ""
+
+# Use -f so backend.app:app colon is not parsed as a drive/scope token in edge cases.
+$runLine = "{0} -m uvicorn backend.app:app --host 127.0.0.1 --port 8765" -f $pyCmd
+& cmd.exe /c $runLine
