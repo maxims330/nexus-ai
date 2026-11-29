@@ -1,4 +1,4 @@
-"""Presence, safety, and Python 3.11 guard checks for Windows helpers."""
+"""Presence, safety, syntax balance, and Python 3.11 guard checks for Windows helpers."""
 
 from __future__ import annotations
 
@@ -8,6 +8,33 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WIN = ROOT / "scripts" / "windows"
+
+
+def _brace_balance(text: str) -> int:
+    """Net { vs } outside single-quoted here-strings (@' ... '@)."""
+    depth = 0
+    i = 0
+    n = len(text)
+    in_here = False
+    while i < n:
+        if not in_here and text.startswith("@'", i):
+            in_here = True
+            i += 2
+            continue
+        if in_here and text.startswith("'@", i):
+            in_here = False
+            i += 2
+            continue
+        if not in_here:
+            ch = text[i]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth < 0:
+                    return depth
+        i += 1
+    return depth
 
 
 class WindowsScriptsTests(unittest.TestCase):
@@ -37,20 +64,16 @@ class WindowsScriptsTests(unittest.TestCase):
 
     def test_python_guard_requires_311_not_any_3x(self):
         resolver = self._read("Resolve-NexusPython.ps1")
-        # Must match 3.11 specifically
         self.assertIn("Python 3.11", resolver)
         self.assertRegex(resolver, r"3\.11")
-        # Must NOT use the old permissive "minor >= 10" rule that accepts 3.15
         self.assertNotRegex(resolver, r"-ge\s*10")
         self.assertNotRegex(resolver, r">=\s*10")
-        # Must not prefer bare "py -3" as a candidate that accepts newest 3.x
         self.assertNotIn('"py -3"', resolver)
         self.assertNotIn("'py -3'", resolver)
 
     def test_python_guard_documents_rejection_of_newer_versions(self):
         resolver = self._read("Resolve-NexusPython.ps1")
         text = resolver + self._read("check-env.ps1")
-        # Readable requirement messaging
         combined = text.lower()
         self.assertTrue(
             "3.15" in combined or "nowszych wersji" in combined or "3.12" in combined,
@@ -58,7 +81,6 @@ class WindowsScriptsTests(unittest.TestCase):
         )
 
     def test_no_script_auto_selects_python_315_pattern(self):
-        """Regression: old loops accepted any minor >= 10 (would pick 3.15)."""
         for name in ("check-env.ps1", "start-backend.ps1", "run-personality-test.ps1"):
             text = self._read(name)
             self.assertNotRegex(
@@ -66,10 +88,31 @@ class WindowsScriptsTests(unittest.TestCase):
                 r"\[int\]\$Matches\[1\]\s*-ge\s*10",
                 f"{name} still has permissive minor>=10 fallback",
             )
-            # Inline candidate lists must not fall back to generic py -3
-            if "foreach ($candidate in" in text or "foreach ($candidate in" in text.replace(" ", ""):
-                pass
-            self.assertNotIn("@(\"py -3.11\", \"py -3\", \"python\")", text)
+            self.assertNotIn('@("py -3.11", "py -3", "python")', text)
+
+    def test_powershell_brace_balance(self):
+        for name in (
+            "Resolve-NexusPython.ps1",
+            "check-env.ps1",
+            "start-backend.ps1",
+            "run-personality-test.ps1",
+        ):
+            text = self._read(name)
+            balance = _brace_balance(text)
+            self.assertEqual(
+                balance,
+                0,
+                f"{name}: unbalanced braces (net depth={balance})",
+            )
+
+    def test_no_empty_catch_blocks(self):
+        """Empty 'catch { }' confuses some Windows PowerShell 5.1 parses."""
+        for name in ("check-env.ps1", "start-backend.ps1", "run-personality-test.ps1"):
+            text = self._read(name)
+            self.assertIsNone(
+                re.search(r"catch\s*\{\s*\}", text),
+                f"{name} still has empty catch {{ }} block",
+            )
 
     def test_run_script_targets_localhost_only(self):
         text = self._read("run-personality-test.ps1")
@@ -85,7 +128,6 @@ class WindowsScriptsTests(unittest.TestCase):
         self.assertIn("8765", text)
         self.assertIn("SecureStringToBSTR", text)
         self.assertIn("ZeroFreeBSTR", text)
-        # Key must not be written to a file
         self.assertNotRegex(text, r"Set-Content.*API_KEY", re.I)
         self.assertNotIn(".env", text)
 

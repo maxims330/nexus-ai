@@ -1,5 +1,5 @@
-# NEXUS AI — lokalny test osobowości (WYŁĄCZNIE http://127.0.0.1:8765)
-# Wymaga działającego backendu z start-backend.ps1
+# NEXUS AI — lokalny test osobowosci (WYLACZNIE http://127.0.0.1:8765)
+# Wymaga dzialajacego backendu z start-backend.ps1
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\windows\run-personality-test.ps1
 
@@ -11,10 +11,10 @@ Set-Location $RepoRoot
 
 $Target = "http://127.0.0.1:8765"
 $env:NEXUS_TEST_BASE_URL = $Target
-# Twarda blokada zdalnych hostów po stronie skryptu Python — nie ustawiamy ALLOW_REMOTE
+# Twarda blokada zdalnych hostow po stronie skryptu Python - nie ustawiamy ALLOW_REMOTE
 
 Write-Host ""
-Write-Host "=== NEXUS: test osobowości (lokalny) ===" -ForegroundColor Cyan
+Write-Host "=== NEXUS: test osobowosci (lokalny) ===" -ForegroundColor Cyan
 Write-Host "Cel: $Target"
 Write-Host ""
 
@@ -28,26 +28,37 @@ Write-Host "Sprawdzam /health..."
 try {
     $resp = Invoke-WebRequest -Uri "$Target/health" -UseBasicParsing -TimeoutSec 8
     Write-Host "  Backend OK (HTTP $($resp.StatusCode))" -ForegroundColor Green
+
+    $coreReady = $true
     try {
         $json = $resp.Content | ConvertFrom-Json
-        if ($json.core_ready -eq $false) {
-            Write-Host "  core_ready=false — modele nie są skonfigurowane w procesie uvicorn." -ForegroundColor Red
-            Write-Host "  Zamknij backend (Ctrl+C) i uruchom ponownie scripts\windows\start-backend.ps1" -ForegroundColor Yellow
-            exit 1
+        if ($null -ne $json.core_ready) {
+            $coreReady = [bool]$json.core_ready
         }
-    } catch { }
-} catch {
-    Write-Host "  BŁĄD: Brak odpowiedzi z $Target" -ForegroundColor Red
-    Write-Host "  1. Otwórz osobne okno PowerShell" -ForegroundColor Yellow
+    }
+    catch {
+        # Nie udalo sie sparsowac JSON - traktuj jako gotowy, skoro HTTP OK
+        $coreReady = $true
+    }
+
+    if (-not $coreReady) {
+        Write-Host "  core_ready=false - modele nie sa skonfigurowane w procesie uvicorn." -ForegroundColor Red
+        Write-Host "  Zamknij backend (Ctrl+C) i uruchom ponownie scripts\windows\start-backend.ps1" -ForegroundColor Yellow
+        exit 1
+    }
+}
+catch {
+    Write-Host "  BLAD: Brak odpowiedzi z $Target" -ForegroundColor Red
+    Write-Host "  1. Otworz osobne okno PowerShell" -ForegroundColor Yellow
     Write-Host "  2. Uruchom: powershell -ExecutionPolicy Bypass -File scripts\windows\start-backend.ps1" -ForegroundColor Yellow
     Write-Host "  3. Poczekaj na 'Uvicorn running'" -ForegroundColor Yellow
-    Write-Host "  4. Wróć tutaj i uruchom ten skrypt ponownie" -ForegroundColor Yellow
+    Write-Host "  4. Wroc tutaj i uruchom ten skrypt ponownie" -ForegroundColor Yellow
     exit 1
 }
 
 Write-Host ""
-Write-Host "Uruchamiam scenariusze (single + multi-turn). To może potrwać kilka minut..." -ForegroundColor Cyan
-Write-Host "Raport JSON pojawi się w scripts\reports\" -ForegroundColor Cyan
+Write-Host "Uruchamiam scenariusze (single + multi-turn). To moze potrwac kilka minut..." -ForegroundColor Cyan
+Write-Host "Raport JSON pojawi sie w scripts\reports\" -ForegroundColor Cyan
 Write-Host ""
 
 & cmd.exe /c "$pyCmd scripts\live_personality_check.py"
@@ -55,10 +66,12 @@ $code = $LASTEXITCODE
 
 Write-Host ""
 if ($code -eq 0) {
-    Write-Host "Technicznie OK — oceń odpowiedzi ręcznie według rubryki na końcu logu." -ForegroundColor Green
-} elseif ($code -eq 2) {
-    Write-Host "Część scenariuszy bez odpowiedzi — sprawdź klucz/limity free-tier." -ForegroundColor Yellow
-} else {
-    Write-Host "Tester zakończył się kodem $code. Przeczytaj komunikaty powyżej." -ForegroundColor Red
+    Write-Host "Technicznie OK - ocen odpowiedzi recznie wedlug rubryki na koncu logu." -ForegroundColor Green
+}
+elseif ($code -eq 2) {
+    Write-Host "Czesc scenariuszy bez odpowiedzi - sprawdz klucz/limity free-tier." -ForegroundColor Yellow
+}
+else {
+    Write-Host "Tester zakonczyl sie kodem $code. Przeczytaj komunikaty powyzej." -ForegroundColor Red
 }
 exit $code

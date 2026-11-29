@@ -9,7 +9,7 @@ Set-Location $RepoRoot
 . "$PSScriptRoot\Resolve-NexusPython.ps1"
 
 Write-Host ""
-Write-Host "=== NEXUS: sprawdzanie środowiska ===" -ForegroundColor Cyan
+Write-Host "=== NEXUS: sprawdzanie srodowiska ===" -ForegroundColor Cyan
 Write-Host "Katalog projektu: $RepoRoot"
 Write-Host ""
 
@@ -21,7 +21,8 @@ $pyCmd = Get-NexusPythonCommand
 if ($pyCmd) {
     $ver = & cmd.exe /c "$pyCmd --version" 2>&1 | Out-String
     Write-Host "  OK: $($ver.Trim()) (polecenie: $pyCmd)" -ForegroundColor Green
-} else {
+}
+else {
     Write-NexusPythonRequirement
     $ok = $false
 }
@@ -37,14 +38,15 @@ foreach ($rel in $required) {
     $full = Join-Path $RepoRoot $rel
     if (Test-Path $full) {
         Write-Host "  OK: $rel" -ForegroundColor Green
-    } else {
-        Write-Host "  BŁĄD: brak $rel — czy jesteś w sklonowanym repo NEXUS AI?" -ForegroundColor Red
+    }
+    else {
+        Write-Host "  BLAD: brak $rel - czy jestes w sklonowanym repo NEXUS AI?" -ForegroundColor Red
         $ok = $false
     }
 }
 
-# --- Zależności Python ---
-Write-Host "[3/5] Zależności (fastapi, uvicorn, pydantic)..."
+# --- Zaleznosci Python ---
+Write-Host "[3/5] Zaleznosci (fastapi, uvicorn, pydantic)..."
 if ($pyCmd) {
     $checkCode = @'
 import importlib.util
@@ -59,25 +61,29 @@ print("OK")
     Set-Content -Path $tmp -Value $checkCode -Encoding UTF8
     try {
         $out = & cmd.exe /c "$pyCmd `"$tmp`"" 2>&1 | Out-String
-        if ($LASTEXITCODE -eq 0 -and $out -match "OK") {
+        if (($LASTEXITCODE -eq 0) -and ($out -match "OK")) {
             Write-Host "  OK: fastapi, uvicorn, pydantic zainstalowane" -ForegroundColor Green
-        } else {
-            Write-Host "  BRAK zależności. Zainstaluj:" -ForegroundColor Yellow
+        }
+        else {
+            Write-Host "  BRAK zaleznosci. Zainstaluj:" -ForegroundColor Yellow
             Write-Host "    $pyCmd -m pip install -r backend\requirements.txt" -ForegroundColor Yellow
             $ok = $false
         }
-    } catch {
-        Write-Host "  Nie udało się sprawdzić pakietów. Zainstaluj:" -ForegroundColor Yellow
+    }
+    catch {
+        Write-Host "  Nie udalo sie sprawdzic pakietow. Zainstaluj:" -ForegroundColor Yellow
         Write-Host "    $pyCmd -m pip install -r backend\requirements.txt" -ForegroundColor Yellow
         $ok = $false
-    } finally {
+    }
+    finally {
         Remove-Item $tmp -ErrorAction SilentlyContinue
     }
 }
 
-# --- Zmienne środowiskowe (tylko obecność, BEZ wartości) ---
-Write-Host "[4/5] Zmienne środowiskowe (bez pokazywania wartości)..."
-function Test-EnvPresent([string]$Name) {
+# --- Zmienne srodowiskowe (tylko obecnosc, BEZ wartosci) ---
+Write-Host "[4/5] Zmienne srodowiskowe (bez pokazywania wartosci)..."
+function Test-EnvPresent {
+    param([string]$Name)
     $val = [Environment]::GetEnvironmentVariable($Name, "Process")
     if ([string]::IsNullOrWhiteSpace($val)) {
         $val = [Environment]::GetEnvironmentVariable($Name, "User")
@@ -85,48 +91,67 @@ function Test-EnvPresent([string]$Name) {
     return -not [string]::IsNullOrWhiteSpace($val)
 }
 
-$keyPresent = (Test-EnvPresent "OPENROUTER_API_KEY") -or (Test-EnvPresent "GROQ_API_KEY")
-$modelsPresent = Test-EnvPresent "NEXUS_FREE_MODELS"
+$keyPresent = (Test-EnvPresent -Name "OPENROUTER_API_KEY") -or (Test-EnvPresent -Name "GROQ_API_KEY")
+$modelsPresent = Test-EnvPresent -Name "NEXUS_FREE_MODELS"
 
 if ($keyPresent) {
     Write-Host "  OK: wykryto klucz providera (OPENROUTER_API_KEY lub GROQ_API_KEY)" -ForegroundColor Green
-} else {
-    Write-Host "  BRAK klucza w bieżącej sesji PowerShell." -ForegroundColor Yellow
-    Write-Host "  Użyj scripts\windows\start-backend.ps1 — zapyta o klucz bezpiecznie." -ForegroundColor Yellow
 }
+else {
+    Write-Host "  BRAK klucza w biezacej sesji PowerShell." -ForegroundColor Yellow
+    Write-Host "  Uzyj scripts\windows\start-backend.ps1 - zapyta o klucz bezpiecznie." -ForegroundColor Yellow
+}
+
 if ($modelsPresent) {
     Write-Host "  OK: NEXUS_FREE_MODELS jest ustawione" -ForegroundColor Green
-} else {
-    Write-Host "  BRAK NEXUS_FREE_MODELS w tej sesji (start-backend.ps1 ustawi domyślne)." -ForegroundColor Yellow
+}
+else {
+    Write-Host "  BRAK NEXUS_FREE_MODELS w tej sesji (start-backend.ps1 ustawi domyslne)." -ForegroundColor Yellow
 }
 
 # --- Lokalny backend ---
 Write-Host "[5/5] Lokalny backend http://127.0.0.1:8765 ..."
+$backendOk = $false
 try {
     $resp = Invoke-WebRequest -Uri "http://127.0.0.1:8765/health" -UseBasicParsing -TimeoutSec 5
+    $backendOk = $true
     Write-Host "  OK: backend odpowiada (HTTP $($resp.StatusCode))" -ForegroundColor Green
+
+    $coreReady = $null
     try {
         $json = $resp.Content | ConvertFrom-Json
         if ($null -ne $json.core_ready) {
-            if ($json.core_ready) {
-                Write-Host "  OK: core_ready = true" -ForegroundColor Green
-            } else {
-                Write-Host "  UWAGA: core_ready = false — brak poprawnej konfiguracji modeli w procesie uvicorn." -ForegroundColor Yellow
-                Write-Host "  Zatrzymaj backend i uruchom ponownie przez start-backend.ps1." -ForegroundColor Yellow
-            }
+            $coreReady = [bool]$json.core_ready
         }
-    } catch { }
-} catch {
-    Write-Host "  Backend NIE działa na porcie 8765." -ForegroundColor Yellow
-    Write-Host "  Następny krok: scripts\windows\start-backend.ps1" -ForegroundColor Yellow
+    }
+    catch {
+        # JSON parse failed - health responded but body is not JSON; not fatal for this check
+        $coreReady = $null
+    }
+
+    if ($null -eq $coreReady) {
+        Write-Host "  UWAGA: nie udalo sie odczytac core_ready z /health." -ForegroundColor Yellow
+    }
+    elseif ($coreReady) {
+        Write-Host "  OK: core_ready = true" -ForegroundColor Green
+    }
+    else {
+        Write-Host "  UWAGA: core_ready = false - brak poprawnej konfiguracji modeli w procesie uvicorn." -ForegroundColor Yellow
+        Write-Host "  Zatrzymaj backend i uruchom ponownie przez start-backend.ps1." -ForegroundColor Yellow
+    }
+}
+catch {
+    Write-Host "  Backend NIE dziala na porcie 8765." -ForegroundColor Yellow
+    Write-Host "  Nastepny krok: scripts\windows\start-backend.ps1" -ForegroundColor Yellow
 }
 
 Write-Host ""
 if ($ok) {
-    Write-Host "Podsumowanie: środowisko bazowe wygląda dobrze." -ForegroundColor Green
-    Write-Host "Kolejność: 1) start-backend.ps1  2) run-personality-test.ps1" -ForegroundColor Cyan
+    Write-Host "Podsumowanie: srodowisko bazowe wyglada dobrze." -ForegroundColor Green
+    Write-Host "Kolejnosc: 1) start-backend.ps1  2) run-personality-test.ps1" -ForegroundColor Cyan
     exit 0
-} else {
-    Write-Host "Podsumowanie: popraw błędy powyżej, potem uruchom ten skrypt ponownie." -ForegroundColor Red
+}
+else {
+    Write-Host "Podsumowanie: popraw bledy powyzej, potem uruchom ten skrypt ponownie." -ForegroundColor Red
     exit 1
 }
