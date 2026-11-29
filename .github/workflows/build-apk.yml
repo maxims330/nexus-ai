@@ -12,9 +12,12 @@ on:
       - feature/nexus-personality-v1
       - fix/nexus-blocking-issues
       - integration/nexus-unified-2026-11
+      - feature/nexus-branding-splash
+      - feature/nexus-cyberpunk-ui
       - "fix/**"
   pull_request:
     branches:
+      - integration/nexus-unified-2026-11
       - feature/nexus-mobile-integration
       - feature/nexus-personality-v1
       - fix/chat-keyboard-ux
@@ -28,17 +31,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare NEXUS app icon
-        run: |
-          mkdir -p assets
-          base64 --decode assets/nexus_icon.png.b64 > assets/nexus_icon.png
-          file assets/nexus_icon.png
-          test -s assets/nexus_icon.png
-
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+
+      - name: Render NEXUS brand icon
+        run: |
+          python -m pip install cairosvg==2.7.1
+          cairosvg assets/nexus_icon.svg -o assets/nexus_icon.png -s 2
+          cairosvg assets/nexus_background.svg -o assets/nexus_background.png -s 1
+          test -s assets/nexus_background.png
+          file assets/nexus_icon.png
+          test -s assets/nexus_icon.png
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
