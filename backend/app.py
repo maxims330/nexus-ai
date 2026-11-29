@@ -36,7 +36,10 @@ def sanitize_provider_error_for_log(message: str, max_len: int = _PROVIDER_ERROR
     if not text:
         return "(empty error)"
     for pattern in _SECRET_PATTERNS:
-        text = pattern.sub(r"\1[REDACTED]", text)
+        def redact(match):
+            prefix = match.group(1) if pattern.groups else ""
+            return prefix + "[REDACTED]"
+        text = pattern.sub(redact, text)
     # Collapse leftover long token-looking runs that still look like secrets.
     text = re.sub(r"(?i)(token\s*[:=]\s*)\S+", r"\1[REDACTED]", text)
     if len(text) > max_len:

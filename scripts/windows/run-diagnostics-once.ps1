@@ -16,7 +16,8 @@ if (-not (Test-Path $LogDir)) {
     New-Item -ItemType Directory -Path $LogDir | Out-Null
 }
 $DiagLog = Join-Path $LogDir "provider_diagnostics.log"
-$UvicornLog = Join-Path $LogDir "uvicorn_stdout.log"
+$UvicornOutLog = Join-Path $LogDir "uvicorn_stdout.log"
+$UvicornErrLog = Join-Path $LogDir "uvicorn_stderr.log"
 $env:NEXUS_DIAGNOSTICS_LOG = $DiagLog
 
 Write-Host ""
@@ -109,10 +110,11 @@ $marker = "=== NEXUS diagnostics run $(Get-Date -Format o) ==="
 Add-Content -Path $DiagLog -Value $marker -Encoding UTF8
 
 Write-Host "Starting uvicorn in background..." -ForegroundColor Cyan
-if (Test-Path $UvicornLog) { Remove-Item $UvicornLog -Force }
+if (Test-Path $UvicornOutLog) { Remove-Item $UvicornOutLog -Force }
+if (Test-Path $UvicornErrLog) { Remove-Item $UvicornErrLog -Force }
 
 $uvicornCmd = "$pyCmd -m uvicorn backend.app:app --host 127.0.0.1 --port 8765"
-$proc = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", $uvicornCmd -WorkingDirectory $RepoRoot -RedirectStandardOutput $UvicornLog -RedirectStandardError $UvicornLog -PassThru -WindowStyle Hidden
+$proc = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", $uvicornCmd -WorkingDirectory $RepoRoot -RedirectStandardOutput $UvicornOutLog -RedirectStandardError $UvicornErrLog -PassThru -WindowStyle Hidden
 
 $ready = $false
 for ($i = 0; $i -lt 30; $i++) {
@@ -131,9 +133,13 @@ for ($i = 0; $i -lt 30; $i++) {
 
 if (-not $ready) {
     Write-Host "ERROR: Backend did not become ready on 127.0.0.1:8765" -ForegroundColor Red
-    if (Test-Path $UvicornLog) {
-        Write-Host "--- uvicorn log (tail) ---" -ForegroundColor Yellow
-        Get-Content $UvicornLog -Tail 40
+    if (Test-Path $UvicornOutLog) {
+        Write-Host "--- uvicorn stdout (tail) ---" -ForegroundColor Yellow
+        Get-Content $UvicornOutLog -Tail 30
+    }
+    if (Test-Path $UvicornErrLog) {
+        Write-Host "--- uvicorn stderr (tail) ---" -ForegroundColor Yellow
+        Get-Content $UvicornErrLog -Tail 30
     }
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
     exit 1
