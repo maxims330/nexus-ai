@@ -176,6 +176,22 @@ class BackendAppTests(unittest.TestCase):
         self.assertLessEqual(len(clean), 120)
         self.assertTrue(clean.endswith("...") or len(clean) < 120)
 
+    def test_sanitize_provider_error_redacts_standalone_provider_tokens(self):
+        dirty = (
+            "keys sk-abcdefghijklmnopqrstuvwxyz "
+            "or-v1-abcdefghijklmnopqrstuvwxyz "
+            "gsk_abcdefghijklmnopqrstuvwxyz"
+        )
+        clean = sanitize_provider_error_for_log(dirty)
+        self.assertIn("[REDACTED]", clean)
+        self.assertNotIn("sk-abcdefghijklmnopqrstuvwxyz", clean)
+        self.assertNotIn("or-v1-abcdefghijklmnopqrstuvwxyz", clean)
+        self.assertNotIn("gsk_abcdefghijklmnopqrstuvwxyz", clean)
+        # No partial token leakage either.
+        self.assertNotIn("sk-abcdefgh", clean)
+        self.assertNotIn("or-v1-abcdefgh", clean)
+        self.assertNotIn("gsk_abcdefgh", clean)
+
     def test_sanitize_provider_error_keeps_http_status_from_engine(self):
         msg = 'openrouter-free returned HTTP 429: {"error":{"message":"Rate limit"}}'
         clean = sanitize_provider_error_for_log(msg)
