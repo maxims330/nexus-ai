@@ -249,6 +249,39 @@ class NexusCoreTests(unittest.TestCase):
             any(err.get("model") == "nexus-synthesis" for err in result["errors"])
         )
 
+
+    def test_selected_model_uses_only_that_provider(self):
+        core = NexusCore([self.provider("one"), self.provider("two")])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append((provider.name, max_tokens))
+            return "Odpowiedź wybranego modelu"
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer(
+            "Porównaj szczegółowo dwa rozwiązania.",
+            preferred_model="two",
+            response_length="detailed",
+        ))
+
+        self.assertEqual(calls, [("two", 2000)])
+        self.assertEqual(result["models_used"], ["two"])
+        self.assertEqual(result["answer"], "Odpowiedź wybranego modelu")
+        self.assertIsNone(result["synthesis_model"])
+
+    def test_short_response_uses_lower_token_budget(self):
+        core = NexusCore([self.provider("one")])
+        seen = []
+
+        def fake_chat(provider, messages, max_tokens):
+            seen.append(max_tokens)
+            return "Krótko."
+
+        core._chat_completion = fake_chat
+        asyncio.run(core.answer("Wyjaśnij prosto.", response_length="short"))
+        self.assertEqual(seen, [450])
+
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])
         with self.assertRaises(ValueError):
