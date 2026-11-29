@@ -108,7 +108,7 @@ class NexusCoreTests(unittest.TestCase):
 
         core._chat_completion = fake_chat
         result = asyncio.run(core.answer(
-            "Pytanie testowe",
+            "Porównaj szczegółowo dwa rozwiązania na podstawie kontekstu.",
             context="user: poprzednia wiadomość",
             instructions="Odpowiadaj krótko",
         ))
@@ -221,7 +221,7 @@ class NexusCoreTests(unittest.TestCase):
             return "Bardzo długa odpowiedź workera dwa która nie powinna wygrać fallbacku tylko dlatego że jest dłuższa"
 
         core._chat_completion = fake_chat
-        result = asyncio.run(core.answer("Pytanie wymagające syntezy"))
+        result = asyncio.run(core.answer("Przeanalizuj szczegółowo to pytanie i wskaż najlepsze rozwiązanie."))
 
         self.assertEqual(result["answer"], "Krótka dobra odpowiedź")
         self.assertIsNone(result["synthesis_model"])
@@ -241,7 +241,7 @@ class NexusCoreTests(unittest.TestCase):
             return "Treść od " + provider.name
 
         core._chat_completion = fake_chat
-        result = asyncio.run(core.answer("Kolejne pytanie"))
+        result = asyncio.run(core.answer("Porównaj szczegółowo te dwa warianty i przygotuj wspólną analizę."))
 
         self.assertTrue(result["answer"].startswith("Treść od "))
         self.assertIsNone(result["synthesis_model"])
