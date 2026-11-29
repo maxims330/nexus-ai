@@ -79,9 +79,11 @@ jobs:
               'requests.post(base + "/chat"',
               'def pick_image(self):',
               'def start_voice_input(self):',
-              'images: list[str] = Field(default_factory=list, max_length=1)',
           ]
+          backend_source = Path("backend/app.py").read_text(encoding="utf-8")
+          required_backend = ['images: list[str] = Field(default_factory=list, max_length=1)']
           missing = [item for item in required if item not in source]
+          missing += [item for item in required_backend if item not in backend_source]
           if missing:
               raise SystemExit("Brak wymaganych elementów integracji: " + ", ".join(missing))
           print("Mobile/backend contract checks passed.")
