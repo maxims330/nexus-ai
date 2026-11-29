@@ -33,53 +33,95 @@ DEFAULT_SETTINGS = {
     "custom_instructions": "",
     # Adres HTTPS zostanie ustawiony po wdrożeniu backendu.
     "api_url": "https://nexus-ai-backend-4z66.onrender.com",
+    "preferred_model": "auto",
+    "response_length": "balanced",
 }
 
 KV = r"""
 #:import dp kivy.metrics.dp
 
-<ChatBubble>:
-    size_hint_y: None
-    height: self.texture_size[1] + dp(26)
-    text_size: self.width - dp(28), None
-    padding: dp(14), dp(12)
-    halign: "left"
-    valign: "middle"
-    color: (0.96, 0.95, 0.97, 1)
+<NexusButton@Button>:
+    accent: False
+    background_normal: ""
+    background_down: ""
+    background_color: (0, 0, 0, 0)
+    color: (0.91, 0.95, 0.97, 1)
+    bold: True
+    font_size: "11sp"
+    padding: dp(12), dp(10)
     canvas.before:
         Color:
-            rgba: (0.035, 0.060, 0.078, 1) if self.role == "assistant" else (0.070, 0.040, 0.050, 1)
+            rgba: ((0.10, 0.43, 0.48, 1) if self.state == "normal" else (0.13, 0.54, 0.58, 1)) if self.accent else ((0.11, 0.15, 0.19, 1) if self.state == "normal" else (0.15, 0.20, 0.24, 1))
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(15)]
+            radius: [dp(13)]
     canvas.after:
         Color:
-            rgba: (0.22, 0.66, 0.76, 0.62) if self.role == "assistant" else (0.72, 0.25, 0.34, 0.62)
+            rgba: (0.34, 0.76, 0.77, 0.75) if self.accent else (0.31, 0.40, 0.46, 0.42)
         Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(15))
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(13))
+            width: dp(0.8)
+
+<NexusField@TextInput>:
+    background_normal: ""
+    background_active: ""
+    background_color: (0.045, 0.060, 0.078, 1)
+    foreground_color: (0.92, 0.95, 0.97, 1)
+    hint_text_color: (0.40, 0.49, 0.55, 1)
+    cursor_color: (0.40, 0.82, 0.80, 1)
+    padding: dp(13), dp(13)
+    font_size: "14sp"
+
+<NexusSpinner@Spinner>:
+    background_normal: ""
+    background_color: (0.075, 0.12, 0.15, 1)
+    color: (0.91, 0.95, 0.97, 1)
+    font_size: "13sp"
+    option_cls: "SpinnerOption"
+
+<ChatBubble>:
+    size_hint_y: None
+    height: self.texture_size[1] + dp(28)
+    text_size: self.width - dp(30), None
+    padding: dp(15), dp(13)
+    halign: "left"
+    valign: "middle"
+    color: (0.94, 0.96, 0.97, 1)
+    canvas.before:
+        Color:
+            rgba: (0.045, 0.075, 0.085, 1) if self.role == "assistant" else (0.075, 0.060, 0.070, 1)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(17)]
+    canvas.after:
+        Color:
+            rgba: (0.30, 0.69, 0.69, 0.62) if self.role == "assistant" else (0.47, 0.31, 0.39, 0.55)
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(17))
             width: dp(0.8)
 
 <ChatScreen>:
     name: "chat"
     BoxLayout:
         orientation: "vertical"
-        padding: dp(15), dp(12)
-        spacing: dp(10)
+        padding: dp(16), dp(13)
+        spacing: dp(11)
         canvas.before:
             Color:
-                rgba: (0.012, 0.016, 0.024, 1)
+                rgba: (0.012, 0.018, 0.026, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(66)
-            spacing: dp(10)
+            height: dp(70)
+            spacing: dp(9)
             Image:
                 source: "assets/nexus_icon.png"
                 size_hint_x: None
-                width: dp(54)
+                width: dp(52)
                 allow_stretch: True
                 keep_ratio: True
             BoxLayout:
@@ -88,116 +130,122 @@ KV = r"""
                 Label:
                     text: "[b]N E X U S[/b]"
                     markup: True
-                    font_size: "24sp"
-                    color: (0.88, 0.92, 0.96, 1)
+                    font_size: "23sp"
+                    color: (0.91, 0.94, 0.97, 1)
                     halign: "left"
                     valign: "bottom"
                     text_size: self.size
                 Label:
-                    text: "NEURAL INTERFACE  //  SYSTEM ONLINE"
+                    text: "PERSONAL AI INTERFACE"
                     font_size: "9sp"
-                    color: (0.28, 0.68, 0.76, 1)
+                    color: (0.39, 0.73, 0.74, 1)
                     halign: "left"
                     valign: "top"
                     text_size: self.size
-            Button:
+            NexusButton:
                 text: "MODELE"
                 size_hint_x: None
                 width: dp(78)
-                background_normal: ""
-                background_color: (0.09, 0.095, 0.12, 1)
-                color: (0.83, 0.84, 0.88, 1)
-                font_size: "10sp"
                 on_release: app.show_model_report()
-            Button:
-                text: "⚙"
+            NexusButton:
+                text: "USTAWIENIA"
                 size_hint_x: None
-                width: dp(46)
-                background_normal: ""
-                background_color: (0.30, 0.045, 0.075, 1)
-                font_size: "20sp"
+                width: dp(100)
                 on_release: app.open_settings()
         BoxLayout:
             size_hint_y: None
             height: dp(1)
             canvas:
                 Color:
-                    rgba: (0.22, 0.58, 0.68, 0.9)
+                    rgba: (0.25, 0.56, 0.59, 0.72)
                 Rectangle:
                     pos: self.pos
                     size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(78)
+            height: dp(76)
             orientation: "vertical"
-            padding: dp(14), dp(9)
-            spacing: dp(3)
+            padding: dp(15), dp(10)
+            spacing: dp(4)
             canvas.before:
                 Color:
-                    rgba: (0.025, 0.040, 0.058, 1)
+                    rgba: (0.035, 0.052, 0.068, 1)
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
-                    radius: [dp(13)]
+                    radius: [dp(16)]
+            canvas.after:
+                Color:
+                    rgba: (0.24, 0.49, 0.53, 0.45)
+                Line:
+                    rounded_rectangle: (self.x, self.y, self.width, self.height, dp(16))
+                    width: dp(0.8)
             Label:
-                text: "[b]NEXUS CORE  //  SYSTEM STATUS[/b]"
+                text: "[b]NEXUS CORE[/b]     /     SYSTEM STATUS"
                 markup: True
-                font_size: "15sp"
-                color: (0.93, 0.92, 0.94, 1)
+                font_size: "14sp"
+                color: (0.91, 0.94, 0.96, 1)
                 halign: "left"
                 text_size: self.size
             Label:
-                text: "SECURE CONNECTION  //  ALL SYSTEMS NOMINAL"
-                font_size: "11sp"
-                color: (0.32, 0.66, 0.73, 1)
+                text: "SECURE CONNECTION     •     READY"
+                font_size: "10sp"
+                color: (0.40, 0.73, 0.73, 1)
                 halign: "left"
                 text_size: self.size
         ScrollView:
             id: scroll
             do_scroll_x: False
             bar_width: dp(3)
+            scroll_type: ["bars", "content"]
             BoxLayout:
                 id: messages
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
-                spacing: dp(10)
-                padding: dp(2), dp(7)
+                spacing: dp(11)
+                padding: dp(2), dp(8)
         BoxLayout:
             size_hint_y: None
-            height: dp(28)
+            height: dp(25)
             spacing: dp(7)
             Label:
                 id: status
                 text: root.status_text
                 font_size: "10sp"
-                color: (0.58, 0.72, 0.76, 1)
+                color: (0.62, 0.73, 0.76, 1)
                 halign: "left"
                 text_size: self.size
             Label:
-                text: "● NEXUS AI"
+                text: "ONLINE  /  NEXUS AI"
                 size_hint_x: None
-                width: dp(92)
+                width: dp(112)
                 font_size: "9sp"
-                color: (0.28, 0.68, 0.76, 1)
+                color: (0.39, 0.73, 0.74, 1)
                 halign: "right"
                 text_size: self.size
         BoxLayout:
             id: composer
             size_hint_y: None
-            height: dp(58)
+            height: dp(62)
             spacing: dp(8)
-            padding: dp(7), dp(6)
+            padding: dp(7), dp(7)
             canvas.before:
                 Color:
-                    rgba: (0.025, 0.038, 0.052, 1)
+                    rgba: (0.035, 0.052, 0.068, 1)
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
-                    radius: [dp(16)]
+                    radius: [dp(17)]
+            canvas.after:
+                Color:
+                    rgba: (0.25, 0.51, 0.55, 0.55)
+                Line:
+                    rounded_rectangle: (self.x, self.y, self.width, self.height, dp(17))
+                    width: dp(0.8)
             ChatInput:
                 id: message_input
-                hint_text: "Wiadomość..."
+                hint_text: "Napisz wiadomość..."
                 size_hint_y: None
                 height: dp(44)
                 multiline: True
@@ -205,153 +253,193 @@ KV = r"""
                 scroll_x: 0
                 background_normal: ""
                 background_active: ""
-                background_color: (0.065, 0.07, 0.09, 1)
+                background_color: (0.065, 0.080, 0.095, 1)
                 foreground_color: (0.96, 0.97, 0.99, 1)
-                hint_text_color: (0.40, 0.49, 0.55, 1)
-                cursor_color: (0.88, 0.92, 0.96, 1)
-                padding: dp(10), dp(10)
-            Button:
-                text: "➤"
+                hint_text_color: (0.43, 0.51, 0.57, 1)
+                cursor_color: (0.40, 0.82, 0.80, 1)
+                padding: dp(11), dp(10)
+            NexusButton:
+                text: "WYŚLIJ"
+                accent: True
                 size_hint_x: None
-                width: dp(48)
-                background_normal: ""
-                background_color: (0.10, 0.48, 0.58, 1)
-                font_size: "20sp"
+                width: dp(82)
                 on_release: app.send_message()
 
 <SettingsScreen>:
     name: "settings"
-    BoxLayout:
-        orientation: "vertical"
-        padding: dp(18), dp(14)
-        spacing: dp(11)
-        canvas.before:
-            Color:
-                rgba: (0.012, 0.016, 0.024, 1)
-            Rectangle:
-                pos: self.pos
-                size: self.size
+    ScrollView:
+        do_scroll_x: False
+        bar_width: dp(3)
         BoxLayout:
-            size_hint_y: None
-            height: dp(52)
             orientation: "vertical"
+            size_hint_y: None
+            height: self.minimum_height
+            padding: dp(18), dp(16)
+            spacing: dp(12)
+            canvas.before:
+                Color:
+                    rgba: (0.012, 0.018, 0.026, 1)
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+            BoxLayout:
+                size_hint_y: None
+                height: dp(62)
+                orientation: "vertical"
+                spacing: dp(2)
+                Label:
+                    text: "[b]USTAWIENIA NEXUSA[/b]"
+                    markup: True
+                    font_size: "21sp"
+                    color: (0.91, 0.94, 0.97, 1)
+                    halign: "left"
+                    text_size: self.size
+                Label:
+                    text: "Personalizacja i parametry rozmowy"
+                    font_size: "11sp"
+                    color: (0.56, 0.65, 0.70, 1)
+                    halign: "left"
+                    text_size: self.size
+            BoxLayout:
+                size_hint_y: None
+                height: dp(1)
+                canvas:
+                    Color:
+                        rgba: (0.25, 0.56, 0.59, 0.72)
+                    Rectangle:
+                        pos: self.pos
+                        size: self.size
             Label:
-                text: "[b]SYSTEM SETTINGS[/b]"
-                markup: True
-                font_size: "21sp"
-                color: (0.88, 0.92, 0.96, 1)
+                text: "01   PROFIL ASYSTENTA"
+                size_hint_y: None
+                height: dp(23)
+                font_size: "10sp"
+                color: (0.43, 0.78, 0.77, 1)
+                bold: True
+                halign: "left"
+                text_size: self.size
+            NexusField:
+                id: assistant_name
+                hint_text: "Nazwa asystenta"
+                multiline: False
+                size_hint_y: None
+                height: dp(48)
+            NexusSpinner:
+                id: personality
+                text: "Przyjazny i konkretny"
+                values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
+                size_hint_y: None
+                height: dp(48)
+            Label:
+                text: "02   MODEL I DŁUGOŚĆ ODPOWIEDZI"
+                size_hint_y: None
+                height: dp(23)
+                font_size: "10sp"
+                color: (0.43, 0.78, 0.77, 1)
+                bold: True
                 halign: "left"
                 text_size: self.size
             Label:
-                text: "Konfiguracja Twojego NEXUSA"
+                text: "Model AI"
+                size_hint_y: None
+                height: dp(20)
                 font_size: "11sp"
-                color: (0.52, 0.53, 0.58, 1)
+                color: (0.72, 0.79, 0.82, 1)
                 halign: "left"
                 text_size: self.size
-        Label:
-            text: "PROFIL ASYSTENTA"
-            size_hint_y: None
-            height: dp(22)
-            font_size: "10sp"
-            color: (0.28, 0.68, 0.76, 1)
-            halign: "left"
-            text_size: self.size
-        TextInput:
-            id: assistant_name
-            hint_text: "Nazwa asystenta"
-            multiline: False
-            size_hint_y: None
-            height: dp(46)
-            background_normal: ""
-            background_active: ""
-            background_color: (0.045, 0.05, 0.068, 1)
-            foreground_color: (0.96, 0.97, 0.99, 1)
-            cursor_color: (0.88, 0.92, 0.96, 1)
-            padding: dp(12), dp(13)
-        Spinner:
-            id: personality
-            text: "Przyjazny i konkretny"
-            values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
-            size_hint_y: None
-            height: dp(46)
-            background_normal: ""
-            background_color: (0.08, 0.16, 0.19, 1)
-            color: (0.95, 0.93, 0.95, 1)
-        Label:
-            text: "WŁASNE INSTRUKCJE"
-            size_hint_y: None
-            height: dp(22)
-            font_size: "10sp"
-            color: (0.28, 0.68, 0.76, 1)
-            halign: "left"
-            text_size: self.size
-        TextInput:
-            id: custom_instructions
-            hint_text: "Jak NEXUS ma się zachowywać?"
-            multiline: True
-            size_hint_y: 0.28
-            background_normal: ""
-            background_active: ""
-            background_color: (0.075, 0.08, 0.10, 1)
-            foreground_color: (0.96, 0.97, 0.99, 1)
-            cursor_color: (0.88, 0.92, 0.96, 1)
-            padding: dp(12), dp(12)
-        Label:
-            text: "POŁĄCZENIE Z SERWEREM"
-            size_hint_y: None
-            height: dp(22)
-            font_size: "10sp"
-            color: (0.28, 0.68, 0.76, 1)
-            halign: "left"
-            text_size: self.size
-        TextInput:
-            id: api_url
-            hint_text: "https://adres-twojego-serwera"
-            multiline: False
-            size_hint_y: None
-            height: dp(46)
-            background_normal: ""
-            background_active: ""
-            background_color: (0.075, 0.08, 0.10, 1)
-            foreground_color: (0.96, 0.97, 0.99, 1)
-            cursor_color: (0.88, 0.92, 0.96, 1)
-            padding: dp(12), dp(13)
-        Label:
-            text: "Klucze API pozostają na serwerze. Aplikacja łączy się przez HTTPS."
-            size_hint_y: None
-            height: dp(32)
-            font_size: "10sp"
-            color: (0.52, 0.53, 0.58, 1)
-            halign: "left"
-            text_size: self.size
-        BoxLayout:
-            size_hint_y: None
-            height: dp(48)
-            spacing: dp(8)
-            Button:
-                text: "ZAPISZ"
-                background_normal: ""
-                background_color: (0.10, 0.48, 0.58, 1)
-                on_release: app.save_settings()
-            Button:
-                text: "WRÓĆ"
-                background_normal: ""
-                background_color: (0.12, 0.12, 0.15, 1)
-                on_release: app.open_chat()
-        Button:
-            text: "PAMIĘĆ NEXUSA"
-            size_hint_y: None
-            height: dp(42)
-            background_normal: ""
-            background_color: (0.08, 0.20, 0.24, 1)
-            on_release: app.open_memory_manager()
-        Button:
-            text: "WYCZYŚĆ HISTORIĘ"
-            size_hint_y: None
-            height: dp(42)
-            background_normal: ""
-            background_color: (0.10, 0.075, 0.08, 1)
-            on_release: app.confirm_clear_history()
+            NexusSpinner:
+                id: model_select
+                text: "Automatyczny"
+                values: ("Automatyczny",)
+                size_hint_y: None
+                height: dp(48)
+            NexusButton:
+                text: "ODŚWIEŻ LISTĘ MODELI"
+                size_hint_y: None
+                height: dp(42)
+                on_release: app.refresh_available_models()
+            Label:
+                text: "Długość odpowiedzi"
+                size_hint_y: None
+                height: dp(20)
+                font_size: "11sp"
+                color: (0.72, 0.79, 0.82, 1)
+                halign: "left"
+                text_size: self.size
+            NexusSpinner:
+                id: response_length
+                text: "Standardowa"
+                values: ("Krótka", "Standardowa", "Rozwinięta")
+                size_hint_y: None
+                height: dp(48)
+            Label:
+                id: models_hint
+                text: "Lista modeli pobierana z serwera NEXUS."
+                size_hint_y: None
+                height: dp(30)
+                font_size: "10sp"
+                color: (0.52, 0.63, 0.67, 1)
+                halign: "left"
+                text_size: self.size
+            Label:
+                text: "03   WŁASNE INSTRUKCJE"
+                size_hint_y: None
+                height: dp(23)
+                font_size: "10sp"
+                color: (0.43, 0.78, 0.77, 1)
+                bold: True
+                halign: "left"
+                text_size: self.size
+            NexusField:
+                id: custom_instructions
+                hint_text: "Jak NEXUS ma się zachowywać?"
+                multiline: True
+                size_hint_y: None
+                height: dp(112)
+            Label:
+                text: "04   POŁĄCZENIE Z SERWEREM"
+                size_hint_y: None
+                height: dp(23)
+                font_size: "10sp"
+                color: (0.43, 0.78, 0.77, 1)
+                bold: True
+                halign: "left"
+                text_size: self.size
+            NexusField:
+                id: api_url
+                hint_text: "https://adres-twojego-serwera"
+                multiline: False
+                size_hint_y: None
+                height: dp(48)
+            Label:
+                text: "Klucze API pozostają na serwerze. Połączenie jest szyfrowane HTTPS."
+                size_hint_y: None
+                height: dp(30)
+                font_size: "10sp"
+                color: (0.52, 0.63, 0.67, 1)
+                halign: "left"
+                text_size: self.size
+            BoxLayout:
+                size_hint_y: None
+                height: dp(48)
+                spacing: dp(9)
+                NexusButton:
+                    text: "ZAPISZ"
+                    accent: True
+                    on_release: app.save_settings()
+                NexusButton:
+                    text: "WRÓĆ"
+                    on_release: app.open_chat()
+            NexusButton:
+                text: "PAMIĘĆ NEXUSA"
+                size_hint_y: None
+                height: dp(44)
+                on_release: app.open_memory_manager()
+            NexusButton:
+                text: "WYCZYŚĆ HISTORIĘ"
+                size_hint_y: None
+                height: dp(44)
+                on_release: app.confirm_clear_history()
 """
 
 class ChatInput(TextInput):
@@ -454,6 +542,8 @@ class NexusApp(App):
                         and m.get("role") in ("user", "assistant")
                         and isinstance(m.get("content"), str)]
         self.last_model_report = {"models_used": [], "model_answers": [], "synthesis_model": None, "errors": []}
+        self.model_options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
+        self.model_display_to_id = {self.model_options[0]["label"]: "auto"}
         Builder.load_string(KV)
         self.sm = ScreenManager()
         self.chat_screen = ChatScreen()
@@ -461,6 +551,7 @@ class NexusApp(App):
         self.sm.add_widget(self.chat_screen)
         self.sm.add_widget(self.settings_screen)
         Clock.schedule_once(lambda _dt: self.render_history(), 0)
+        Clock.schedule_once(lambda _dt: self.refresh_available_models(), 0.5)
         return self.sm
 
     def persist(self):
@@ -488,7 +579,73 @@ class NexusApp(App):
         ids.personality.text = self.settings.get("personality", DEFAULT_SETTINGS["personality"])
         ids.custom_instructions.text = self.settings.get("custom_instructions", "")
         ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
+        ids.model_select.values = tuple(item["label"] for item in self.model_options)
+        selected_model = self.settings.get("preferred_model", "auto")
+        ids.model_select.text = next(
+            (item["label"] for item in self.model_options if item["id"] == selected_model),
+            self.model_options[0]["label"],
+        )
+        length_labels = {"short": "Krótka", "balanced": "Standardowa", "detailed": "Rozwinięta"}
+        ids.response_length.text = length_labels.get(
+            self.settings.get("response_length", "balanced"), "Standardowa"
+        )
         self.sm.current = "settings"
+
+    def refresh_available_models(self):
+        """Fetch the model list from the configured backend without blocking the UI."""
+        threading.Thread(target=self._load_available_models, daemon=True).start()
+
+    def _load_available_models(self):
+        base = str(self.settings.get("api_url", "")).rstrip("/")
+        if not base:
+            Clock.schedule_once(
+                lambda _dt: self._set_models_hint("Brak adresu serwera. Ustaw go w sekcji połączenia."),
+                0,
+            )
+            return
+        try:
+            response = requests.get(base + "/models", timeout=15)
+            response.raise_for_status()
+            payload = response.json()
+            discovered = payload.get("models", [])
+            options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
+            for item in discovered:
+                if not isinstance(item, dict):
+                    continue
+                model_id = str(item.get("id") or "").strip()
+                model_name = str(item.get("model") or item.get("name") or model_id).strip()
+                provider = str(item.get("provider") or "").strip()
+                if model_id:
+                    label = "{}  ·  {}".format(model_name, provider) if provider else model_name
+                    options.append({"id": model_id, "label": label})
+            Clock.schedule_once(lambda _dt: self._apply_model_options(options), 0)
+        except (requests.RequestException, ValueError, TypeError):
+            Clock.schedule_once(
+                lambda _dt: self._set_models_hint(
+                    "Nie udało się pobrać listy. Sprawdź połączenie lub aktualizację backendu."
+                ),
+                0,
+            )
+
+    def _apply_model_options(self, options):
+        self.model_options = options
+        self.model_display_to_id = {item["label"]: item["id"] for item in options}
+        if "model_select" in self.settings_screen.ids:
+            spinner = self.settings_screen.ids.model_select
+            spinner.values = tuple(item["label"] for item in options)
+            selected = self.settings.get("preferred_model", "auto")
+            spinner.text = next(
+                (item["label"] for item in options if item["id"] == selected),
+                options[0]["label"],
+            )
+            self._set_models_hint(
+                "Dostępne modele: {}".format(max(0, len(options) - 1))
+                if len(options) > 1 else "Serwer udostępnia jeden model. Tryb automatyczny wybiera go sam."
+            )
+
+    def _set_models_hint(self, message):
+        if "models_hint" in self.settings_screen.ids:
+            self.settings_screen.ids.models_hint.text = message
 
     def save_settings(self):
         ids = self.settings_screen.ids
@@ -505,6 +662,12 @@ class NexusApp(App):
             "personality": ids.personality.text,
             "custom_instructions": ids.custom_instructions.text.strip()[:2000],
             "api_url": url,
+            "preferred_model": self.model_display_to_id.get(ids.model_select.text, "auto"),
+            "response_length": {
+                "Krótka": "short",
+                "Standardowa": "balanced",
+                "Rozwinięta": "detailed",
+            }.get(ids.response_length.text, "balanced"),
         })
         self.persist()
         self.open_chat()
@@ -547,6 +710,8 @@ class NexusApp(App):
             "assistant_name": settings_snapshot.get("assistant_name", "NEXUS"),
             "personality": settings_snapshot.get("personality", DEFAULT_SETTINGS["personality"]),
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
+            "preferred_model": settings_snapshot.get("preferred_model", "auto"),
+            "response_length": settings_snapshot.get("response_length", "balanced"),
         }
         try:
             response = requests.post(base + "/chat", json=payload, timeout=90)
