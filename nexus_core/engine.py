@@ -156,7 +156,7 @@ class NexusCore:
         return headers
 
     @staticmethod
-    def _chat_completion(provider: ProviderConfig, messages: List[Dict[str, str]],
+    def _chat_completion(provider: ProviderConfig, messages: List[Dict[str, Any]],
                          max_tokens: int) -> str:
         if not (provider.api_key or "").strip():
             raise NexusCoreError(
@@ -255,6 +255,7 @@ class NexusCore:
         instructions: str = "",
         preferred_model: str = "auto",
         response_length: str = "balanced",
+        images: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         question = (question or "").strip()
         if not question:
@@ -266,9 +267,22 @@ class NexusCore:
         if context.strip():
             user_content += "KONTEKST WCZEŚNIEJSZEJ ROZMOWY:\n" + context.strip() + "\n\n"
         user_content += "AKTUALNE PYTANIE UŻYTKOWNIKA:\n" + question
+        user_message_content: Any = user_content
+        if images:
+            parts: List[Dict[str, Any]] = [{"type": "text", "text": user_content}]
+            for image_data in images[:1]:
+                if not isinstance(image_data, str) or not image_data.startswith(
+                    ("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")
+                ):
+                    raise ValueError("Unsupported image data URL")
+                parts.append({
+                    "type": "image_url",
+                    "image_url": {"url": image_data},
+                })
+            user_message_content = parts
         messages = [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content},
+            {"role": "user", "content": user_message_content},
         ]
         # Everyday conversation uses one model for lower latency. Reserve
         # multi-model synthesis for explicit or clearly substantial analysis.
