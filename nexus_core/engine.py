@@ -253,6 +253,8 @@ class NexusCore:
         *,
         context: str = "",
         instructions: str = "",
+        preferred_model: str = "auto",
+        response_length: str = "balanced",
     ) -> Dict[str, Any]:
         question = (question or "").strip()
         if not question:
@@ -270,13 +272,29 @@ class NexusCore:
         ]
         # Everyday conversation uses one model for lower latency. Reserve
         # multi-model synthesis for explicit or clearly substantial analysis.
+        token_limits = {"short": 450, "balanced": 1200, "detailed": 2000}
+        max_tokens = token_limits.get(response_length, token_limits["balanced"])
+        selected_provider = None
+        if preferred_model and preferred_model != "auto":
+            selected_provider = next(
+                (p for p in self.providers
+                 if p.name == preferred_model or p.model == preferred_model),
+                None,
+            )
+            if selected_provider is None:
+                raise NexusCoreError("Selected model is not configured on this NEXUS server")
+
         use_single_model = (
-            self._is_quick_message(question)
+            selected_provider is not None
+            or self._is_quick_message(question)
             or not self._needs_deep_analysis(question)
         )
-        selected_providers = self.providers[:1] if use_single_model else self.providers
+        selected_providers = (
+            [selected_provider] if selected_provider is not None
+            else (self.providers[:1] if use_single_model else self.providers)
+        )
         tasks = [
-            asyncio.to_thread(self._chat_completion, provider, messages, self.max_tokens)
+            asyncio.to_thread(self._chat_completion, provider, messages, max_tokens)
             for provider in selected_providers
         ]
         results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -342,7 +360,7 @@ class NexusCore:
         ]
         try:
             final_answer = await asyncio.to_thread(
-                self._chat_completion, judge, synthesis_messages, self.max_tokens
+                self._chat_completion, judge, synthesis_messages, max_tokens
             )
             if not (final_answer or "").strip():
                 raise NexusCoreError("Synthesis returned an empty answer")
