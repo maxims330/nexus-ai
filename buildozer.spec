@@ -3,8 +3,10 @@
 title = NEXUS AI
 package.name = nexusai
 package.domain = org.example
+icon.filename = %(source.dir)s/assets/nexus_icon.png
 source.dir = .
 source.include_exts = py,kv,png,jpg,json
+source.exclude_dirs = backend,nexus_core,tests,scripts,.github,.buildozer,.venv,verified-packages
 version = 0.1.0
 requirements = python3,kivy==2.3.2,requests,charset-normalizer==3.4.4
 orientation = portrait

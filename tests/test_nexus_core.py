@@ -51,16 +51,36 @@ class NexusCoreTests(unittest.TestCase):
     def test_accepts_verified_cloudflare_free_model(self):
         cloudflare = ProviderConfig(
             "cloudflare",
-            "https://api.cloudflare.com/client/v4/accounts/account123/ai/v1",
+            "https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1",
             "token",
             "@cf/zai-org/glm-4.7-flash",
         )
         self.assertEqual(NexusCore([cloudflare]).providers[0].name, "cloudflare")
 
+    def test_rejects_placeholder_cloudflare_account_id(self):
+        bad = ProviderConfig(
+            "cloudflare",
+            "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+            "token",
+            "@cf/zai-org/glm-4.7-flash",
+        )
+        with self.assertRaises(ValueError):
+            NexusCore([bad])
+
+    def test_rejects_malformed_cloudflare_account_id(self):
+        bad = ProviderConfig(
+            "cloudflare",
+            "https://api.cloudflare.com/client/v4/accounts/account123/ai/v1",
+            "token",
+            "@cf/zai-org/glm-4.7-flash",
+        )
+        with self.assertRaises(ValueError):
+            NexusCore([bad])
+
     def test_rejects_cloudflare_model_outside_free_allowlist(self):
         paid = ProviderConfig(
             "cloudflare-paid",
-            "https://api.cloudflare.com/client/v4/accounts/account123/ai/v1",
+            "https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1",
             "token",
             "@cf/moonshotai/kimi-k2.6",
         )

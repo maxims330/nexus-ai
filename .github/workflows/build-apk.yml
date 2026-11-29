@@ -27,6 +27,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Prepare NEXUS app icon
+        run: |
+          mkdir -p assets
+          base64 --decode assets/nexus_icon.png.b64 > assets/nexus_icon.png
+          file assets/nexus_icon.png
+          test -s assets/nexus_icon.png
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -99,6 +106,38 @@ jobs:
           buildozer android debug
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
+
+      - name: Verify APK excludes server-only code
+        run: |
+          python - <<'PY'
+          import io
+          import tarfile
+          import zipfile
+          from pathlib import Path
+
+          apks = list(Path("bin").glob("*.apk"))
+          if len(apks) != 1:
+              raise SystemExit(f"Expected exactly one APK, found {len(apks)}")
+
+          with zipfile.ZipFile(apks[0]) as apk:
+              try:
+                  private_data = apk.read("assets/private.tar")
+              except KeyError as exc:
+                  raise SystemExit("APK is missing assets/private.tar") from exc
+
+          with tarfile.open(fileobj=io.BytesIO(private_data), mode="r:*") as bundle:
+              forbidden_roots = ("backend/", "nexus_core/", "tests/", "scripts/")
+              leaked = [
+                  member.name for member in bundle.getmembers()
+                  if member.name.startswith(forbidden_roots)
+              ]
+
+          if leaked:
+              raise SystemExit(
+                  "Server/test tooling leaked into APK: " + ", ".join(leaked[:20])
+              )
+          print("APK contains no backend, NEXUS CORE, test, or script packages.")
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
