@@ -4,14 +4,18 @@ import json
 import os
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 from kivy.app import App
+from kivy.core.window import Window
 from kivy.clock import Clock
 from kivy.lang import Builder
+from kivy.metrics import dp
 from kivy.properties import StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
+from kivy.uix.textinput import TextInput
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import ScreenManager, Screen
 
@@ -27,7 +31,7 @@ DEFAULT_SETTINGS = {
     "personality": "Przyjazny i konkretny",
     "custom_instructions": "",
     # Adres HTTPS zostanie ustawiony po wdrożeniu backendu.
-    "api_url": "",
+    "api_url": "https://nexus-ai-backend-4z66.onrender.com",
 }
 
 KV = r"""
@@ -158,7 +162,7 @@ KV = r"""
                 halign: "left"
                 text_size: self.size
             Label:
-                text: "● ONLINE READY"
+                text: "● NEXUS AI"
                 size_hint_x: None
                 width: dp(92)
                 font_size: "9sp"
@@ -166,6 +170,7 @@ KV = r"""
                 halign: "right"
                 text_size: self.size
         BoxLayout:
+            id: composer
             size_hint_y: None
             height: dp(58)
             spacing: dp(8)
@@ -177,18 +182,21 @@ KV = r"""
                     pos: self.pos
                     size: self.size
                     radius: [dp(16)]
-            TextInput:
+            ChatInput:
                 id: message_input
                 hint_text: "Wpisz wiadomość..."
-                multiline: False
+                size_hint_y: None
+                height: dp(44)
+                multiline: True
+                do_wrap: True
+                scroll_x: 0
                 background_normal: ""
                 background_active: ""
                 background_color: (0.065, 0.07, 0.09, 1)
                 foreground_color: (0.95, 0.95, 0.97, 1)
                 hint_text_color: (0.43, 0.44, 0.49, 1)
                 cursor_color: (0.96, 0.20, 0.27, 1)
-                padding: dp(10), dp(17)
-                on_text_validate: app.send_message()
+                padding: dp(10), dp(10)
             Button:
                 text: "➤"
                 size_hint_x: None
@@ -333,6 +341,46 @@ KV = r"""
             on_release: app.confirm_clear_history()
 """
 
+class ChatInput(TextInput):
+    """Chat input with a growing text area and Android keyboard refocus."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.bind(text=self._schedule_height_update, width=self._schedule_height_update)
+        Clock.schedule_once(self._update_height, 0)
+
+    def _schedule_height_update(self, *_args):
+        Clock.schedule_once(self._update_height, 0)
+
+    def _update_height(self, _dt=0):
+        # Estimate wrapped lines from the available width. The input grows
+        # with the text, then becomes internally scrollable at the cap.
+        available_width = max(self.width - dp(24), dp(40))
+        chars_per_line = max(8, int(available_width / max(self.font_size * 0.55, 1)))
+        lines = 0
+        for line in (self.text or "").splitlines():
+            lines += max(1, (len(line) + chars_per_line - 1) // chars_per_line)
+        line_height = max(self.line_height, self.font_size * 1.2)
+        self.height = min(dp(132), max(dp(44), lines * line_height + dp(18)))
+        if self.parent is not None:
+            self.parent.height = max(dp(58), self.height + dp(12))
+
+    def on_touch_down(self, touch):
+        inside = self.collide_point(*touch.pos)
+        handled = super().on_touch_down(touch)
+        if inside:
+            # If Android dismissed the keyboard without clearing Kivy focus,
+            # force a fresh focus transition after the touch has been handled.
+            if self.focus:
+                self.focus = False
+            Clock.schedule_once(self._restore_keyboard_focus, 0.12)
+        return handled
+
+    def _restore_keyboard_focus(self, _dt):
+        if self.get_root_window() is not None:
+            self.focus = True
+
+
 class ChatBubble(Label):
     role = StringProperty("assistant")
 
@@ -354,10 +402,30 @@ def load_json(path, default):
         return default.copy()
 
 
+def is_valid_backend_url(value):
+    try:
+        parsed = urlsplit((value or "").strip())
+        return (
+            parsed.scheme == "https"
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and parsed.port in (None, 443)
+            and not parsed.query
+            and not parsed.fragment
+        )
+    except ValueError:
+        return False
+
+
 class NexusApp(App):
     title = "NEXUS AI"
 
     def build(self):
+        # Android: pan the window to keep the focused chat input above
+        # the soft keyboard. Some Android devices do not resize Kivy windows
+        # reliably when the IME opens, which can hide the entire composer.
+        Window.softinput_mode = "below_target"
         global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE
         APP_DIR = Path(self.user_data_dir)
         APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -366,6 +434,18 @@ class NexusApp(App):
         MEMORY_FILE = APP_DIR / "memory.json"
 
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
+        # Keep the backend URL in the app's private settings file. If an older
+        # installation has no URL (or an empty/invalid value), restore the
+        # deployed HTTPS endpoint and persist it immediately.
+        saved_api_url = str(self.settings.get("api_url") or "").strip()
+        if not is_valid_backend_url(saved_api_url):
+            self.settings["api_url"] = DEFAULT_SETTINGS["api_url"]
+            SETTINGS_FILE.write_text(
+                json.dumps(self.settings, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        else:
+            self.settings["api_url"] = saved_api_url.rstrip("/")
         self.history = load_json(HISTORY_FILE, [])
         self.memory = load_json(MEMORY_FILE, [])
         self.memory = [item[:500] for item in self.memory if isinstance(item, str) and item.strip()][:50]
@@ -413,8 +493,11 @@ class NexusApp(App):
         ids = self.settings_screen.ids
         name = ids.assistant_name.text.strip()[:32] or "NEXUS"
         url = ids.api_url.text.strip().rstrip("/")
-        if not url.startswith("https://"):
-            self.popup("Nieprawidłowy adres", "NEXUS wymaga bezpiecznego adresu HTTPS wdrożonego serwera.")
+        if not is_valid_backend_url(url):
+            self.popup(
+                "Nieprawidłowy adres",
+                "Wpisz poprawny adres HTTPS serwera. Adres nie może zawierać loginu, hasła ani parametrów URL.",
+            )
             return
         self.settings.update({
             "assistant_name": name,
@@ -438,15 +521,22 @@ class NexusApp(App):
             self.popup("Wiadomość za długa", "Maksymalna długość wiadomości to 4000 znaków.")
             return
         field.text = ""
+        # Restore focus after sending so the user can immediately type again.
+        Clock.schedule_once(lambda _dt: setattr(field, "focus", True), 0.12)
         self.history.append({"role": "user", "content": message})
         self.add_bubble(message, "user")
         self.persist()
-        self.chat_screen.status_text = "NEXUS analizuje pytanie w kilku modelach..."
+        self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
-        threading.Thread(target=self._request_reply, args=(message, history_snapshot, settings_snapshot), daemon=True).start()
+        memory_snapshot = list(self.memory[:50])
+        threading.Thread(
+            target=self._request_reply,
+            args=(message, history_snapshot, memory_snapshot, settings_snapshot),
+            daemon=True,
+        ).start()
 
-    def _request_reply(self, message, history_snapshot, settings_snapshot):
+    def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot):
         base = settings_snapshot.get("api_url", "").rstrip("/")
         if not base:
             Clock.schedule_once(lambda _dt: self._show_error("Najpierw skonfiguruj adres HTTPS serwera NEXUS w ustawieniach."), 0)
@@ -454,7 +544,7 @@ class NexusApp(App):
         payload = {
             "message": message,
             "history": history_snapshot,
-            "memory": list(self.memory[:50]),
+            "memory": memory_snapshot,
             "assistant_name": settings_snapshot.get("assistant_name", "NEXUS"),
             "personality": settings_snapshot.get("personality", DEFAULT_SETTINGS["personality"]),
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
@@ -489,7 +579,9 @@ class NexusApp(App):
         self.persist()
         self.add_bubble(answer, "assistant")
         self.chat_screen.status_text = "Gotowy do rozmowy"
-        self.chat_screen.ids.scroll.scroll_y = 0
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.12)
+        # Keep the keyboard ready for the next message after the reply arrives.
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.message_input, "focus", True), 0.12)
 
     def _show_error(self, message):
         self.chat_screen.status_text = message

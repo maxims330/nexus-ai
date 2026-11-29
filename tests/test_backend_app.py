@@ -1,11 +1,14 @@
 import asyncio
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from backend.app import ChatRequest, chat
 from backend.core import build_instructions
+from nexus_core.engine import NexusCore
 
 
 class FakeNexusCore:
@@ -31,6 +34,11 @@ class FakeNexusCore:
 
 
 class BackendAppTests(unittest.TestCase):
+    def test_chat_request_trims_message_and_rejects_whitespace_only(self):
+        self.assertEqual(ChatRequest(message="  hello  ").message, "hello")
+        with self.assertRaises(ValidationError):
+            ChatRequest(message="   ")
+
     def test_chat_passes_history_personality_and_current_question_to_core(self):
         fake = FakeNexusCore()
         body = ChatRequest(
@@ -95,6 +103,16 @@ class BackendAppTests(unittest.TestCase):
                 asyncio.run(chat(body))
         self.assertEqual(error.exception.status_code, 503)
 
+    def test_identity_explains_creator_context_and_answers_directly(self):
+        instructions = build_instructions("NEXUS", "Przyjazny", "")
+        for phrase in (
+            "twórcę i osobę rozwijającą NEXUS-a",
+            "Najpierw odpowiedz na konkretne pytanie",
+            "Nie zakładaj, że chodzi o",
+            "automatycznie zapisujesz nowe fakty",
+        ):
+            self.assertIn(phrase.lower(), instructions.lower())
+
     def test_identity_is_stable_when_style_changes(self):
         casual = build_instructions("NEXUS", "Swobodny", "")
         formal = build_instructions("NEXUS", "Formalny", "")
@@ -110,6 +128,19 @@ class BackendAppTests(unittest.TestCase):
         instructions = build_instructions("NEXUS", "Przyjazny", "Odpowiadaj krótko")
         self.assertIn("Odpowiadaj krótko", instructions)
         self.assertIn("Twoja tożsamość jest stała", instructions)
+
+    def test_model_prompt_keeps_nexus_identity_consistent(self):
+        core = NexusCore.__new__(NexusCore)
+        core.providers = [SimpleNamespace(name="groq")]
+        core.max_tokens = 1200
+        core.judge_provider = None
+
+        with patch("nexus_core.engine.NexusCore._chat_completion", return_value="Cześć!") as request:
+            asyncio.run(core.answer("hej", instructions="Jesteś NEXUS."))
+
+        system_prompt = request.call_args.args[1][0]["content"]
+        self.assertIn("Jesteś NEXUS", system_prompt)
+        self.assertNotIn("niezależnym modelem analizującym", system_prompt)
 
 
 if __name__ == "__main__":

@@ -99,6 +99,22 @@ class NexusCoreTests(unittest.TestCase):
         self.assertIn("Odpowiadaj krótko", calls[0][1][0]["content"])
         self.assertIn("poprzednia wiadomość", calls[-1][1][1]["content"])
 
+    def test_quick_social_message_uses_one_model_without_synthesis(self):
+        core = NexusCore([self.provider("one"), self.provider("two")])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            return "Cześć! Wszystko dobrze."
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Co tam?"))
+
+        self.assertEqual(result["answer"], "Cześć! Wszystko dobrze.")
+        self.assertEqual(calls, ["one"])
+        self.assertEqual(result["models_used"], ["one"])
+        self.assertIsNone(result["synthesis_model"])
+
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])
         with self.assertRaises(ValueError):

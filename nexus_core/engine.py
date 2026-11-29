@@ -168,6 +168,19 @@ class NexusCore:
             raise NexusCoreError("{} returned an empty answer".format(provider.name))
         return content.strip()
 
+    @staticmethod
+    def _is_quick_message(question: str) -> bool:
+        """Recognize brief social turns that do not need multi-model synthesis."""
+        normalized = " ".join((question or "").lower().split()).strip(" .,!?…")
+        quick_phrases = {
+            "hej", "hejka", "cześć", "czesc", "siema", "elo", "jo", "no siema",
+            "co tam", "jak tam", "jak leci", "co słychać", "co slychac",
+            "wszystko gra", "okej", "ok", "dobra", "super", "git", "jasne",
+            "tak", "nie", "dzięki", "dzieki", "dziękuję", "dziekuje",
+            "dobranoc", "na razie", "do zobaczenia",
+        }
+        return len(normalized) <= 48 and normalized in quick_phrases
+
     async def answer(
         self,
         question: str,
@@ -180,8 +193,10 @@ class NexusCore:
             raise ValueError("Question cannot be empty")
 
         system_prompt = (
-            "Jesteś niezależnym modelem analizującym pytanie użytkownika. "
-            "Odpowiedz rzeczowo po polsku, zaznacz niepewność i nie zmyślaj."
+            "Jesteś NEXUS, jednym spójnym asystentem użytkownika. "
+            "Zachowuj stałą tożsamość niezależnie od modelu, który technicznie "
+            "generuje odpowiedź. Odpowiedz rzeczowo po polsku, zaznacz niepewność "
+            "i nie zmyślaj."
         )
         if instructions.strip():
             system_prompt += "\nInstrukcje dotyczące stylu i roli asystenta:\n" + instructions.strip()
@@ -194,9 +209,12 @@ class NexusCore:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ]
+        # Short social turns use one configured free model directly. This
+        # avoids waiting for parallel model answers and a second synthesis call.
+        selected_providers = self.providers[:1] if self._is_quick_message(question) else self.providers
         tasks = [
             asyncio.to_thread(self._chat_completion, provider, messages, self.max_tokens)
-            for provider in self.providers
+            for provider in selected_providers
         ]
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
