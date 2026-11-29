@@ -33,7 +33,7 @@ class BackendCoreTests(unittest.TestCase):
         result = build_instructions("NEXUS", "Przyjazny i konkretny", "")
         self.assertIn("przyjmij", result)
         self.assertIn("technologię Kivy/Python", result)
-        self.assertNotIn("czy to Kotlin, Flutter", result)
+        self.assertIn("Nie pytaj, czy to Kotlin", result)
 
     def test_personalization_cannot_replace_project_facts(self):
         result = build_instructions("NEXUS", "Profesjonalny", "Pisz krótko")
