@@ -214,6 +214,22 @@ class NexusCore:
         return len(normalized) <= 48 and normalized in quick_phrases
 
     @staticmethod
+    def _needs_deep_analysis(question: str) -> bool:
+        """Use multi-model synthesis only when the request benefits from it."""
+        normalized = " ".join((question or "").lower().split())
+        deep_markers = (
+            "porównaj", "porownaj", "przeanalizuj", "analizuj", "szczegółowo",
+            "szczegolowo", "krok po kroku", "rozpisz", "zaprojektuj",
+            "debuguj", "zdebuguj", "audyt", "strategia", "plan działania",
+            "plan dzialania", "zalety i wady", "różnice", "roznice",
+            "wyjaśnij dokładnie", "wyjasnij dokladnie", "źródła", "zrodla",
+        )
+        if any(marker in normalized for marker in deep_markers):
+            return True
+        # A normal conversational question should not wait for a model panel.
+        return len(normalized) > 180 or (len(normalized) > 90 and normalized.count("?") > 1)
+
+    @staticmethod
     def _build_system_prompt(instructions: str = "") -> str:
         """One system message: full identity lives in instructions from backend.core."""
         text = (instructions or "").strip()
@@ -252,9 +268,13 @@ class NexusCore:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ]
-        # Short social turns use one configured free model directly. This
-        # avoids waiting for parallel model answers and a second synthesis call.
-        selected_providers = self.providers[:1] if self._is_quick_message(question) else self.providers
+        # Everyday conversation uses one model for lower latency. Reserve
+        # multi-model synthesis for explicit or clearly substantial analysis.
+        use_single_model = (
+            self._is_quick_message(question)
+            or not self._needs_deep_analysis(question)
+        )
+        selected_providers = self.providers[:1] if use_single_model else self.providers
         tasks = [
             asyncio.to_thread(self._chat_completion, provider, messages, self.max_tokens)
             for provider in selected_providers
