@@ -231,14 +231,16 @@ async def chat(body: ChatRequest):
     )
 
     try:
-        result = await nexus.answer(
-            body.message,
-            context=context,
-            instructions=instructions,
-            preferred_model=body.preferred_model,
-            response_length=body.response_length,
-            images=body.images,
-        )
+        answer_options = {
+            "context": context,
+            "instructions": instructions,
+            "preferred_model": body.preferred_model,
+            "response_length": body.response_length,
+        }
+        # Keep compatibility with existing core adapters when no image is sent.
+        if body.images:
+            answer_options["images"] = body.images
+        result = await nexus.answer(body.message, **answer_options)
     except NexusCoreError as exc:
         # Local diagnostics only: engine already embeds HTTP status + body snippet.
         safe = sanitize_provider_error_for_log(str(exc))
