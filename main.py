@@ -128,7 +128,7 @@ KV = r"""
 <ChatEntry>:
     orientation: "vertical"
     size_hint_y: None
-    height: self.ids.body.texture_size[1] + dp(28)
+    height: self.minimum_height
     spacing: dp(5)
     padding: dp(8), dp(5)
     canvas.before:
