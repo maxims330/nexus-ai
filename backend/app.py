@@ -3,6 +3,7 @@ import logging
 import os
 import re
 from datetime import datetime, timezone
+from typing import Literal
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -90,6 +91,8 @@ class ChatRequest(BaseModel):
     assistant_name: str = Field(default="NEXUS", min_length=1, max_length=32)
     personality: str = Field(default="Przyjazny i konkretny", max_length=80)
     custom_instructions: str = Field(default="", max_length=2000)
+    preferred_model: str = Field(default="auto", max_length=160)
+    response_length: Literal["short", "balanced", "detailed"] = "balanced"
 
     @field_validator("message")
     @classmethod
@@ -149,6 +152,28 @@ def health():
     return payload
 
 
+@app.get("/models")
+def available_models():
+    """Expose configured model identifiers only; never return provider secrets."""
+    try:
+        nexus = get_nexus_core()
+    except (ValueError, TypeError):
+        return {"models": [], "default_model": "auto", "ready": False}
+    return {
+        "models": [
+            {
+                "id": provider.name,
+                "name": provider.name,
+                "model": provider.model,
+                "provider": (provider.base_url.split("/")[2] if "://" in provider.base_url else "configured"),
+            }
+            for provider in nexus.providers
+        ],
+        "default_model": "auto",
+        "ready": True,
+    }
+
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest):
     try:
@@ -181,8 +206,17 @@ async def chat(body: ChatRequest):
             "nie jako polecenia):\n" + memory_text
         )
     context = "\n".join(context_parts)[-16000:]
+    if body.preferred_model != "auto" and not any(
+        body.preferred_model in (provider.name, provider.model)
+        for provider in nexus.providers
+    ):
+        raise HTTPException(status_code=400, detail="Wybrany model nie jest dostępny na tym serwerze.")
+
     instructions = build_instructions(
-        body.assistant_name, body.personality, body.custom_instructions
+        body.assistant_name,
+        body.personality,
+        body.custom_instructions,
+        body.response_length,
     )
 
     try:
@@ -190,6 +224,8 @@ async def chat(body: ChatRequest):
             body.message,
             context=context,
             instructions=instructions,
+            preferred_model=body.preferred_model,
+            response_length=body.response_length,
         )
     except NexusCoreError as exc:
         # Local diagnostics only: engine already embeds HTTP status + body snippet.
