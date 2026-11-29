@@ -17,13 +17,19 @@ logger = logging.getLogger("nexus.backend")
 # Hard limit so provider error bodies cannot flood logs.
 _PROVIDER_ERROR_LOG_MAX = 400
 
-_SECRET_PATTERNS = (
+# Patterns with a safe label in group(1); value after the label is redacted.
+_SECRET_PREFIX_PATTERNS = (
     re.compile(r"(?i)(bearer\s+)\S+"),
     re.compile(r"(?i)(authorization\s*[:=]\s*)\S+"),
     re.compile(r"(?i)(api[_-]?key\s*[:=]\s*)\S+"),
-    re.compile(r"(?i)(sk-[a-zA-Z0-9_-]{8,})"),
-    re.compile(r"(?i)(or-v1-[a-zA-Z0-9_-]{8,})"),
-    re.compile(r"(?i)(gsk_[a-zA-Z0-9_-]{8,})"),
+    re.compile(r"(?i)(token\s*[:=]\s*)\S+"),
+)
+
+# Full token match — replace the entire match (no secret fragment left).
+_SECRET_TOKEN_PATTERNS = (
+    re.compile(r"(?i)sk-[a-zA-Z0-9_-]{8,}"),
+    re.compile(r"(?i)or-v1-[a-zA-Z0-9_-]{8,}"),
+    re.compile(r"(?i)gsk_[a-zA-Z0-9_-]{8,}"),
 )
 
 
@@ -35,10 +41,10 @@ def sanitize_provider_error_for_log(message: str, max_len: int = _PROVIDER_ERROR
     text = (message or "").replace("\r", " ").replace("\n", " ").strip()
     if not text:
         return "(empty error)"
-    for pattern in _SECRET_PATTERNS:
+    for pattern in _SECRET_PREFIX_PATTERNS:
         text = pattern.sub(r"\1[REDACTED]", text)
-    # Collapse leftover long token-looking runs that still look like secrets.
-    text = re.sub(r"(?i)(token\s*[:=]\s*)\S+", r"\1[REDACTED]", text)
+    for pattern in _SECRET_TOKEN_PATTERNS:
+        text = pattern.sub("[REDACTED]", text)
     if len(text) > max_len:
         text = text[: max_len - 3] + "..."
     return text
