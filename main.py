@@ -342,7 +342,7 @@ KV = r"""
 """
 
 class ChatInput(TextInput):
-    """Chat input with a growing text area and Android keyboard refocus."""
+    """Chat input with a growing text area; leave Android IME focus to Kivy."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -364,21 +364,6 @@ class ChatInput(TextInput):
         self.height = min(dp(132), max(dp(44), lines * line_height + dp(18)))
         if self.parent is not None:
             self.parent.height = max(dp(58), self.height + dp(12))
-
-    def on_touch_down(self, touch):
-        inside = self.collide_point(*touch.pos)
-        handled = super().on_touch_down(touch)
-        if inside:
-            # If Android dismissed the keyboard without clearing Kivy focus,
-            # force a fresh focus transition after the touch has been handled.
-            if self.focus:
-                self.focus = False
-            Clock.schedule_once(self._restore_keyboard_focus, 0.12)
-        return handled
-
-    def _restore_keyboard_focus(self, _dt):
-        if self.get_root_window() is not None:
-            self.focus = True
 
 
 class ChatBubble(Label):
@@ -521,8 +506,6 @@ class NexusApp(App):
             self.popup("Wiadomość za długa", "Maksymalna długość wiadomości to 4000 znaków.")
             return
         field.text = ""
-        # Restore focus after sending so the user can immediately type again.
-        Clock.schedule_once(lambda _dt: setattr(field, "focus", True), 0.12)
         self.history.append({"role": "user", "content": message})
         self.add_bubble(message, "user")
         self.persist()
@@ -580,8 +563,6 @@ class NexusApp(App):
         self.add_bubble(answer, "assistant")
         self.chat_screen.status_text = "Gotowy do rozmowy"
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.12)
-        # Keep the keyboard ready for the next message after the reply arrives.
-        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.message_input, "focus", True), 0.12)
 
     def _show_error(self, message):
         self.chat_screen.status_text = message
