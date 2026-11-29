@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -6,9 +7,15 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from backend.app import ChatRequest, _core_status, chat, health
+from backend.app import (
+    ChatRequest,
+    _core_status,
+    chat,
+    health,
+    sanitize_provider_error_for_log,
+)
 from backend.core import build_instructions
-from nexus_core.engine import NexusCore
+from nexus_core.engine import NexusCore, NexusCoreError
 
 
 class FakeNexusCore:
@@ -104,6 +111,60 @@ class BackendAppTests(unittest.TestCase):
                 asyncio.run(chat(body))
         self.assertEqual(error.exception.status_code, 503)
 
+    def test_nexus_core_error_returns_generic_502_and_logs_sanitized_cause(self):
+        body = ChatRequest(message="Test")
+        raw = (
+            "All free models failed: openrouter-free returned HTTP 401: "
+            "{\"error\":{\"message\":\"Bearer sk-secretKEY1234567890 invalid\"}}"
+        )
+
+        class FailingCore:
+            providers = [SimpleNamespace(name="openrouter-free")]
+
+            async def answer(self, question, *, context="", instructions=""):
+                raise NexusCoreError(raw)
+
+        with patch("backend.app.get_nexus_core", return_value=FailingCore()):
+            with self.assertLogs("nexus.backend", level="WARNING") as captured:
+                with self.assertRaises(HTTPException) as error:
+                    asyncio.run(chat(body))
+
+        self.assertEqual(error.exception.status_code, 502)
+        self.assertEqual(
+            error.exception.detail,
+            "Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE.",
+        )
+        # Public API must not leak provider body or secrets.
+        self.assertNotIn("401", str(error.exception.detail))
+        self.assertNotIn("sk-secret", str(error.exception.detail))
+        self.assertNotIn("Bearer", str(error.exception.detail))
+
+        log_blob = " ".join(captured.output)
+        self.assertIn("HTTP 401", log_blob)
+        self.assertIn("openrouter-free", log_blob)
+        self.assertIn("[REDACTED]", log_blob)
+        self.assertNotIn("sk-secretKEY1234567890", log_blob)
+
+    def test_sanitize_provider_error_redacts_secrets_and_truncates(self):
+        dirty = (
+            "provider returned HTTP 429: Bearer sk-abcdefghijklmnopqrstuvwxyz "
+            + ("x" * 500)
+        )
+        clean = sanitize_provider_error_for_log(dirty, max_len=120)
+        self.assertIn("[REDACTED]", clean)
+        self.assertNotIn("sk-abcdefghijklmnopqrstuvwxyz", clean)
+        self.assertNotIn("Bearer sk-", clean)
+        self.assertLessEqual(len(clean), 120)
+        self.assertTrue(clean.endswith("...") or len(clean) < 120)
+
+    def test_sanitize_provider_error_keeps_http_status_from_engine(self):
+        # Mirrors engine.py: "{name} returned HTTP {code}: {body}"
+        msg = 'openrouter-free returned HTTP 429: {"error":{"message":"Rate limit"}}'
+        clean = sanitize_provider_error_for_log(msg)
+        self.assertIn("HTTP 429", clean)
+        self.assertIn("openrouter-free", clean)
+        self.assertIn("Rate limit", clean)
+
     def test_health_keeps_legacy_fields_and_adds_core_readiness(self):
         fake = FakeNexusCore(provider_count=2)
         with patch("backend.app.get_nexus_core", return_value=fake):
@@ -125,7 +186,6 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(payload["provider_count"], 0)
 
     def test_core_status_never_exposes_secrets(self):
-        status = _core_status.__wrapped__ if hasattr(_core_status, "__wrapped__") else None
         with patch("backend.app.get_nexus_core", side_effect=ValueError("x")):
             payload = _core_status()
         dumped = str(payload).lower()
