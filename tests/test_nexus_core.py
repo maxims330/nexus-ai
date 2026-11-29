@@ -153,6 +153,41 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(result["models_used"], ["one"])
         self.assertIsNone(result["synthesis_model"])
 
+    def test_ordinary_question_uses_one_model_without_synthesis(self):
+        core = NexusCore([self.provider("one"), self.provider("two")])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            return "Bo zwykła rozmowa nie potrzebuje panelu modeli."
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Dlaczego niebo jest niebieskie?"))
+
+        self.assertEqual(calls, ["one"])
+        self.assertEqual(result["models_used"], ["one"])
+        self.assertIsNone(result["synthesis_model"])
+
+    def test_explicit_deep_analysis_keeps_multi_model_synthesis(self):
+        core = NexusCore([self.provider("one"), self.provider("two")])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            system = messages[0]["content"].lower()
+            if "połączyć odpowiedzi kilku modeli" in system:
+                return "Wspólna analiza"
+            return "Analiza " + provider.name
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer(
+            "Porównaj szczegółowo zalety i wady dwóch rozwiązań."
+        ))
+
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(result["answer"], "Wspólna analiza")
+        self.assertEqual(set(result["models_used"]), {"one", "two"})
+
     def test_quick_path_pairs_results_only_with_selected_providers(self):
         """Regression: zip must use selected_providers, not the full list."""
         core = NexusCore([self.provider("alpha"), self.provider("beta"), self.provider("gamma")])
