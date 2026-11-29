@@ -130,8 +130,30 @@ class NexusCore:
         )
 
     @staticmethod
+    def _request_headers(provider: ProviderConfig) -> Dict[str, str]:
+        """Build provider HTTP headers. Never log the Authorization value."""
+        headers = {
+            "Authorization": "Bearer " + provider.api_key,
+            "Content-Type": "application/json",
+            "User-Agent": "NEXUS-AI-Core/0.3",
+        }
+        host = (urlparse(provider.base_url).hostname or "").lower()
+        # OpenRouter documents optional app attribution headers; some free
+        # routes behave more reliably when they are present.
+        if host == "openrouter.ai":
+            headers["HTTP-Referer"] = os.environ.get(
+                "NEXUS_OPENROUTER_REFERER", "https://github.com/maxims330/nexus-ai"
+            )
+            headers["X-Title"] = os.environ.get("NEXUS_OPENROUTER_TITLE", "NEXUS AI")
+        return headers
+
+    @staticmethod
     def _chat_completion(provider: ProviderConfig, messages: List[Dict[str, str]],
                          max_tokens: int) -> str:
+        if not (provider.api_key or "").strip():
+            raise NexusCoreError(
+                "{} has an empty API key in the server environment".format(provider.name)
+            )
         url = provider.base_url.rstrip("/") + "/chat/completions"
         payload = json.dumps({
             "model": provider.model,
@@ -142,10 +164,7 @@ class NexusCore:
         request = urllib.request.Request(
             url,
             data=payload,
-            headers={
-                "Authorization": "Bearer " + provider.api_key,
-                "Content-Type": "application/json",
-            },
+            headers=NexusCore._request_headers(provider),
             method="POST",
         )
         try:
