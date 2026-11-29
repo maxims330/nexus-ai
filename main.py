@@ -1,5 +1,7 @@
 __version__ = "0.3.0"
 
+# NEXUS 0.3.0: graphite cyberpunk interface with restrained mint accents.
+
 import json
 import os
 import threading
