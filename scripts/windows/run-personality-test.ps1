@@ -7,6 +7,8 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 Set-Location $RepoRoot
 
+. "$PSScriptRoot\Resolve-NexusPython.ps1"
+
 $Target = "http://127.0.0.1:8765"
 $env:NEXUS_TEST_BASE_URL = $Target
 # Twarda blokada zdalnych hostów po stronie skryptu Python — nie ustawiamy ALLOW_REMOTE
@@ -16,22 +18,12 @@ Write-Host "=== NEXUS: test osobowości (lokalny) ===" -ForegroundColor Cyan
 Write-Host "Cel: $Target"
 Write-Host ""
 
-# Python
-$pyCmd = $null
-foreach ($candidate in @("py -3.11", "py -3", "python")) {
-    try {
-        $ver = Invoke-Expression "$candidate --version" 2>$null
-        if ($ver -match "Python 3\.(\d+)") {
-            if ([int]$Matches[1] -ge 10) { $pyCmd = $candidate; break }
-        }
-    } catch { }
-}
+$pyCmd = Get-NexusPythonCommand
 if (-not $pyCmd) {
-    Write-Host "BŁĄD: Brak Pythona 3.10+." -ForegroundColor Red
+    Write-NexusPythonRequirement
     exit 1
 }
 
-# Health
 Write-Host "Sprawdzam /health..."
 try {
     $resp = Invoke-WebRequest -Uri "$Target/health" -UseBasicParsing -TimeoutSec 8
@@ -58,7 +50,7 @@ Write-Host "Uruchamiam scenariusze (single + multi-turn). To może potrwać kilk
 Write-Host "Raport JSON pojawi się w scripts\reports\" -ForegroundColor Cyan
 Write-Host ""
 
-Invoke-Expression "$pyCmd scripts\live_personality_check.py"
+& cmd.exe /c "$pyCmd scripts\live_personality_check.py"
 $code = $LASTEXITCODE
 
 Write-Host ""

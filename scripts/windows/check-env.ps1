@@ -6,6 +6,8 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 Set-Location $RepoRoot
 
+. "$PSScriptRoot\Resolve-NexusPython.ps1"
+
 Write-Host ""
 Write-Host "=== NEXUS: sprawdzanie środowiska ===" -ForegroundColor Cyan
 Write-Host "Katalog projektu: $RepoRoot"
@@ -13,25 +15,14 @@ Write-Host ""
 
 $ok = $true
 
-# --- Python ---
-Write-Host "[1/5] Python..."
-$pyCmd = $null
-foreach ($candidate in @("py -3.11", "py -3", "python")) {
-    try {
-        $ver = Invoke-Expression "$candidate --version" 2>$null
-        if ($ver -match "Python 3\.(\d+)") {
-            $minor = [int]$Matches[1]
-            if ($minor -ge 10) {
-                $pyCmd = $candidate
-                Write-Host "  OK: $ver (polecenie: $candidate)" -ForegroundColor Green
-                break
-            }
-        }
-    } catch { }
-}
-if (-not $pyCmd) {
-    Write-Host "  BŁĄD: Nie znaleziono Pythona 3.10+ (zalecany 3.11)." -ForegroundColor Red
-    Write-Host "  Pobierz: https://www.python.org/downloads/  (zaznacz 'Add python.exe to PATH')" -ForegroundColor Yellow
+# --- Python 3.11 only ---
+Write-Host "[1/5] Python 3.11..."
+$pyCmd = Get-NexusPythonCommand
+if ($pyCmd) {
+    $ver = & cmd.exe /c "$pyCmd --version" 2>&1 | Out-String
+    Write-Host "  OK: $($ver.Trim()) (polecenie: $pyCmd)" -ForegroundColor Green
+} else {
+    Write-NexusPythonRequirement
     $ok = $false
 }
 
@@ -67,7 +58,7 @@ print("OK")
     $tmp = Join-Path $env:TEMP "nexus_dep_check.py"
     Set-Content -Path $tmp -Value $checkCode -Encoding UTF8
     try {
-        $out = Invoke-Expression "$pyCmd `"$tmp`"" 2>&1 | Out-String
+        $out = & cmd.exe /c "$pyCmd `"$tmp`"" 2>&1 | Out-String
         if ($LASTEXITCODE -eq 0 -and $out -match "OK") {
             Write-Host "  OK: fastapi, uvicorn, pydantic zainstalowane" -ForegroundColor Green
         } else {
