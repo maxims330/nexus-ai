@@ -13,6 +13,7 @@ from backend.app import (
     ChatRequest,
     _core_status,
     chat,
+    available_models,
     health,
     sanitize_provider_error_for_log,
     write_provider_diagnostic,
@@ -26,11 +27,16 @@ class FakeNexusCore:
         self.call = None
         self.providers = [SimpleNamespace(name="p{}".format(i)) for i in range(provider_count)]
 
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(
+        self, question, *, context="", instructions="",
+        preferred_model="auto", response_length="balanced"
+    ):
         self.call = {
             "question": question,
             "context": context,
             "instructions": instructions,
+            "preferred_model": preferred_model,
+            "response_length": response_length,
         }
         return {
             "answer": "Jedna końcowa odpowiedź",
@@ -107,6 +113,52 @@ class BackendAppTests(unittest.TestCase):
         self.assertNotIn("\n- \n", fake.call["context"])
         self.assertLessEqual(len(fake.call["context"]), 16000)
 
+
+    def test_chat_passes_model_and_response_length_preferences(self):
+        fake = FakeNexusCore()
+        body = ChatRequest(
+            message="Wyjaśnij dokładnie ten temat",
+            preferred_model="p1",
+            response_length="detailed",
+        )
+        with patch("backend.app.get_nexus_core", return_value=fake):
+            response = asyncio.run(chat(body))
+        self.assertEqual(response.reply, "Jedna końcowa odpowiedź")
+        self.assertEqual(fake.call["preferred_model"], "p1")
+        self.assertEqual(fake.call["response_length"], "detailed")
+        self.assertIn("ODPOWIEDZI ROZWINIĘTE", fake.call["instructions"])
+
+    def test_chat_rejects_model_not_configured_on_server(self):
+        fake = FakeNexusCore()
+        body = ChatRequest(message="Test", preferred_model="unknown-model")
+        with patch("backend.app.get_nexus_core", return_value=fake):
+            with self.assertRaises(HTTPException) as error:
+                asyncio.run(chat(body))
+        self.assertEqual(error.exception.status_code, 400)
+        self.assertIn("nie jest dostępny", error.exception.detail)
+
+    def test_available_models_exposes_only_configured_public_identifiers(self):
+        fake = FakeNexusCore()
+        fake.providers = [
+            SimpleNamespace(
+                name="openrouter-free",
+                model="openrouter/free",
+                base_url="https://openrouter.ai/api/v1",
+                api_key="DO_NOT_EXPOSE",
+            )
+        ]
+        with patch("backend.app.get_nexus_core", return_value=fake):
+            payload = available_models()
+        self.assertTrue(payload["ready"])
+        self.assertEqual(payload["models"][0]["id"], "openrouter-free")
+        self.assertEqual(payload["models"][0]["model"], "openrouter/free")
+        self.assertNotIn("DO_NOT_EXPOSE", str(payload))
+        self.assertNotIn("api_key", str(payload).lower())
+
+    def test_chat_request_validates_response_length(self):
+        with self.assertRaises(ValidationError):
+            ChatRequest(message="Test", response_length="huge")
+
     def test_missing_free_model_configuration_returns_503(self):
         body = ChatRequest(message="Test")
         with patch("backend.app.get_nexus_core", side_effect=ValueError("not configured")):
@@ -124,7 +176,10 @@ class BackendAppTests(unittest.TestCase):
         class FailingCore:
             providers = [SimpleNamespace(name="openrouter-free")]
 
-            async def answer(self, question, *, context="", instructions=""):
+            async def answer(
+                self, question, *, context="", instructions="",
+                preferred_model="auto", response_length="balanced"
+            ):
                 raise NexusCoreError(raw)
 
         with tempfile.TemporaryDirectory() as tmp:
