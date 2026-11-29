@@ -5,6 +5,7 @@ on:
     branches:
       - feature/nexus-mobile-integration
       - feature/nexus-personality-v1
+      - fix/nexus-blocking-issues
     paths:
       - "nexus_core/**"
       - "backend/**"
