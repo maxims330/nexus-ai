@@ -6,14 +6,15 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from backend.app import ChatRequest, chat
+from backend.app import ChatRequest, _core_status, chat, health
 from backend.core import build_instructions
 from nexus_core.engine import NexusCore
 
 
 class FakeNexusCore:
-    def __init__(self):
+    def __init__(self, provider_count=2):
         self.call = None
+        self.providers = [SimpleNamespace(name="p{}".format(i)) for i in range(provider_count)]
 
     async def answer(self, question, *, context="", instructions=""):
         self.call = {
@@ -103,6 +104,34 @@ class BackendAppTests(unittest.TestCase):
                 asyncio.run(chat(body))
         self.assertEqual(error.exception.status_code, 503)
 
+    def test_health_keeps_legacy_fields_and_adds_core_readiness(self):
+        fake = FakeNexusCore(provider_count=2)
+        with patch("backend.app.get_nexus_core", return_value=fake):
+            payload = health()
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["service"], "nexus-ai")
+        self.assertEqual(payload["engine"], "NEXUS CORE")
+        self.assertTrue(payload["core_ready"])
+        self.assertTrue(payload["providers_configured"])
+        self.assertEqual(payload["provider_count"], 2)
+        self.assertNotIn("api_key", str(payload).lower())
+
+    def test_health_reports_not_ready_when_core_cannot_start(self):
+        with patch("backend.app.get_nexus_core", side_effect=ValueError("bad env")):
+            payload = health()
+        self.assertEqual(payload["status"], "ok")
+        self.assertFalse(payload["core_ready"])
+        self.assertFalse(payload["providers_configured"])
+        self.assertEqual(payload["provider_count"], 0)
+
+    def test_core_status_never_exposes_secrets(self):
+        status = _core_status.__wrapped__ if hasattr(_core_status, "__wrapped__") else None
+        with patch("backend.app.get_nexus_core", side_effect=ValueError("x")):
+            payload = _core_status()
+        dumped = str(payload).lower()
+        for forbidden in ("bearer", "api_key", "secret", "token="):
+            self.assertNotIn(forbidden, dumped)
+
     def test_identity_explains_creator_context_and_answers_directly(self):
         instructions = build_instructions("NEXUS", "Przyjazny", "")
         for phrase in (
@@ -157,7 +186,6 @@ class BackendAppTests(unittest.TestCase):
         system_prompt = request.call_args.args[1][0]["content"]
         self.assertEqual(system_prompt, "Jesteś NEXUS. Rozmawiaj naturalnie.")
         self.assertNotIn("niezależnym modelem analizującym", system_prompt)
-        # No duplicated generic wrapper on top of backend instructions.
         self.assertNotIn("Instrukcje dotyczące stylu i roli asystenta", system_prompt)
 
 

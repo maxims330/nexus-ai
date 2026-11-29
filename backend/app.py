@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from backend.core import build_instructions, sanitize_history
 from nexus_core.engine import NexusCore, NexusCoreError
 
-app = FastAPI(title="NEXUS AI Backend", version="0.3.0")
+app = FastAPI(title="NEXUS AI Backend", version="0.3.1")
 
 
 class ChatRequest(BaseModel):
@@ -45,9 +45,34 @@ def get_nexus_core() -> NexusCore:
     return NexusCore.from_env()
 
 
+def _core_status() -> dict:
+    """Local readiness only — no outbound provider calls, no secrets."""
+    try:
+        nexus = get_nexus_core()
+    except (ValueError, TypeError):
+        return {
+            "core_ready": False,
+            "providers_configured": False,
+            "provider_count": 0,
+        }
+    count = len(nexus.providers)
+    return {
+        "core_ready": count > 0,
+        "providers_configured": count > 0,
+        "provider_count": count,
+    }
+
+
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "nexus-ai", "engine": "NEXUS CORE"}
+    # Existing clients keep using status/service/engine. Extra fields are additive.
+    payload = {
+        "status": "ok",
+        "service": "nexus-ai",
+        "engine": "NEXUS CORE",
+    }
+    payload.update(_core_status())
+    return payload
 
 
 @app.post("/chat", response_model=ChatResponse)

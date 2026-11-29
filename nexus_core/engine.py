@@ -32,6 +32,11 @@ _CLOUDFLARE_FREE_MODELS = {
     "@cf/qwen/qwen3.8-27b",
 }
 
+_FREE_TIER_NOTICE = (
+    "Działa wyłącznie na skonfigurowanych darmowych planach/modelach. "
+    "Limity dostawców nadal obowiązują."
+)
+
 
 @dataclass(frozen=True)
 class ProviderConfig:
@@ -192,6 +197,13 @@ class NexusCore:
             "i konkretnie po polsku. Nie zmyślaj faktów."
         )
 
+    @staticmethod
+    def _pick_best_worker_answer(answers: List[Dict[str, str]]) -> Dict[str, str]:
+        """Prefer a non-empty worker reply; break ties by shorter, then stable order."""
+        non_empty = [item for item in answers if (item.get("answer") or "").strip()]
+        pool = non_empty or answers
+        return min(pool, key=lambda item: (len(item.get("answer") or ""), item.get("model") or ""))
+
     async def answer(
         self,
         question: str,
@@ -224,7 +236,8 @@ class NexusCore:
 
         answers: List[Dict[str, str]] = []
         errors: List[Dict[str, str]] = []
-        for provider, result in zip(self.providers, results):
+        # Pair results only with providers that were actually invoked.
+        for provider, result in zip(selected_providers, results):
             if isinstance(result, Exception):
                 errors.append({"model": provider.name, "error": str(result)})
             else:
@@ -244,10 +257,7 @@ class NexusCore:
                 "model_answers": answers,
                 "synthesis_model": None,
                 "errors": errors,
-                "free_tier_notice": (
-                    "Działa wyłącznie na skonfigurowanych darmowych planach/modelach. "
-                    "Limity dostawców nadal obowiązują."
-                ),
+                "free_tier_notice": _FREE_TIER_NOTICE,
             }
 
         judge = next(
@@ -287,12 +297,13 @@ class NexusCore:
             final_answer = await asyncio.to_thread(
                 self._chat_completion, judge, synthesis_messages, self.max_tokens
             )
+            if not (final_answer or "").strip():
+                raise NexusCoreError("Synthesis returned an empty answer")
             synthesis_model = judge.name
         except Exception as exc:
-            final_answer = (
-                "Nie udało się połączyć odpowiedzi w jedną. Poniżej dostępne odpowiedzi "
-                "poszczególnych modeli."
-            )
+            # Prefer a real worker answer over a canned "synthesis failed" notice.
+            best = self._pick_best_worker_answer(answers)
+            final_answer = best["answer"]
             synthesis_model = None
             errors.append({"model": "nexus-synthesis", "error": str(exc)})
 
@@ -302,8 +313,5 @@ class NexusCore:
             "model_answers": answers,
             "synthesis_model": synthesis_model,
             "errors": errors,
-            "free_tier_notice": (
-                "Działa wyłącznie na skonfigurowanych darmowych planach/modelach. "
-                "Limity dostawców nadal obowiązują."
-            ),
+            "free_tier_notice": _FREE_TIER_NOTICE,
         }

@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from nexus_core.engine import NexusCore, ProviderConfig
+from nexus_core.engine import NexusCore, NexusCoreError, ProviderConfig
 
 
 class NexusCoreTests(unittest.TestCase):
@@ -132,6 +132,67 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(calls, ["one"])
         self.assertEqual(result["models_used"], ["one"])
         self.assertIsNone(result["synthesis_model"])
+
+    def test_quick_path_pairs_results_only_with_selected_providers(self):
+        """Regression: zip must use selected_providers, not the full list."""
+        core = NexusCore([self.provider("alpha"), self.provider("beta"), self.provider("gamma")])
+        seen = []
+
+        def fake_chat(provider, messages, max_tokens):
+            seen.append(provider.name)
+            return "odpowiedź od " + provider.name
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("ok"))
+
+        self.assertEqual(seen, ["alpha"])
+        self.assertEqual(result["models_used"], ["alpha"])
+        self.assertEqual(result["answer"], "odpowiedź od alpha")
+        self.assertEqual(len(result["model_answers"]), 1)
+        self.assertEqual(result["errors"], [])
+
+    def test_synthesis_failure_falls_back_to_best_worker_answer(self):
+        core = NexusCore(
+            [self.provider("one"), self.provider("two")],
+            judge_provider="one",
+        )
+
+        def fake_chat(provider, messages, max_tokens):
+            system = messages[0]["content"].lower()
+            if "połączyć odpowiedzi kilku modeli" in system:
+                raise NexusCoreError("judge down")
+            if provider.name == "one":
+                return "Krótka dobra odpowiedź"
+            return "Bardzo długa odpowiedź workera dwa która nie powinna wygrać fallbacku tylko dlatego że jest dłuższa"
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Pytanie wymagające syntezy"))
+
+        self.assertEqual(result["answer"], "Krótka dobra odpowiedź")
+        self.assertIsNone(result["synthesis_model"])
+        self.assertEqual(set(result["models_used"]), {"one", "two"})
+        self.assertTrue(
+            any(err.get("model") == "nexus-synthesis" for err in result["errors"])
+        )
+        self.assertNotIn("Nie udało się połączyć odpowiedzi", result["answer"])
+
+    def test_synthesis_empty_string_also_triggers_worker_fallback(self):
+        core = NexusCore([self.provider("one"), self.provider("two")])
+
+        def fake_chat(provider, messages, max_tokens):
+            system = messages[0]["content"].lower()
+            if "połączyć odpowiedzi kilku modeli" in system:
+                return "   "
+            return "Treść od " + provider.name
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Kolejne pytanie"))
+
+        self.assertTrue(result["answer"].startswith("Treść od "))
+        self.assertIsNone(result["synthesis_model"])
+        self.assertTrue(
+            any(err.get("model") == "nexus-synthesis" for err in result["errors"])
+        )
 
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])
