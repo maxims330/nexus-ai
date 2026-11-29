@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/nexus-mobile-integration
+      - integration/nexus-unified-2026-11
       - feature/nexus-personality-v1
       - fix/nexus-blocking-issues
     paths:
