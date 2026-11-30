@@ -64,10 +64,22 @@ class ConversationStore:
             )
         self.items: list[dict[str, Any]] = cleaned
         self.active_id = raw.get("active_id")
+        self._prune_empty_conversations()
         if self.active_id not in {i["id"] for i in self.items}:
             self.active_id = self.items[0]["id"] if self.items else None
         if not self.items:
             self.create(title="Nowa rozmowa")
+        else:
+            self.persist()
+
+    def _prune_empty_conversations(self) -> None:
+        """Keep at most one empty conversation; drop the rest of empty shells."""
+        with_messages = [i for i in self.items if i.get("messages")]
+        empties = [i for i in self.items if not i.get("messages")]
+        kept_empty = empties[:1]
+        self.items = with_messages + kept_empty
+        if self.active_id and self.active_id not in {i["id"] for i in self.items}:
+            self.active_id = self.items[0]["id"] if self.items else None
 
     def persist(self) -> None:
         save_json(
@@ -102,6 +114,15 @@ class ConversationStore:
         return self.items[0]
 
     def create(self, title: str = "Nowa rozmowa", model: str = "auto") -> dict[str, Any]:
+        # Reuse existing empty conversation instead of stacking blanks.
+        for item in self.items:
+            if not item.get("messages") and not item.get("archived"):
+                item["title"] = (title or "Nowa rozmowa")[:80]
+                item["updated_at"] = _now()
+                item["preferred_model"] = model or "auto"
+                self.active_id = item["id"]
+                self.persist()
+                return item
         item = {
             "id": _new_id(),
             "title": (title or "Nowa rozmowa")[:80],
