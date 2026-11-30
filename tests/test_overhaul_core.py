@@ -11,6 +11,16 @@ from nexus_ui.themes import THEMES, THEME_ORDER, normalize_theme, label_to_key
 from nexus_ui.storage import is_valid_backend_url, sanitize_history, sanitize_memory, DEFAULT_SETTINGS
 
 
+def combined_ui_source() -> str:
+    """Concatenate all nexus_ui Python modules for cross-file contract checks."""
+    ui_dir = ROOT / "nexus_ui"
+    parts = []
+    for path in sorted(ui_dir.glob("*.py")):
+        parts.append(path.read_text(encoding="utf-8"))
+    parts.append((ROOT / "main.py").read_text(encoding="utf-8"))
+    return "\n".join(parts)
+
+
 class TestThemes(unittest.TestCase):
     def test_five_themes(self):
         self.assertEqual(len(THEMES), 5)
@@ -51,14 +61,46 @@ class TestStorage(unittest.TestCase):
 
 
 class TestAppSource(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.combined = combined_ui_source()
+        cls.module_sources = {
+            path.name: path.read_text(encoding="utf-8")
+            for path in sorted((ROOT / "nexus_ui").glob("*.py"))
+        }
+
+    def test_all_modules_parse(self):
+        for name, src in self.module_sources.items():
+            with self.subTest(module=name):
+                ast.parse(src)
+
     def test_app_ast(self):
-        src = (ROOT / "nexus_ui" / "app.py").read_text(encoding="utf-8")
-        ast.parse(src)
+        """Contract markers must exist somewhere in the modular package."""
+        src = self.combined
         self.assertIn("request_in_progress", src)
         self.assertIn("SettingsDrawer", src)
         self.assertIn("probe_backend", src)
         self.assertIn("c_accent", src)
+        self.assertIn("class ChatInput", src)
+        self.assertIn("def is_valid_backend_url", src)
+        self.assertIn('"theme": "mint"', src)
+        self.assertIn("memory_snapshot = list(self.memory[:50])", src)
+        self.assertIn('requests.post(base + "/chat"', src)
         self.assertNotIn("verify=False", src)
+
+    def test_settings_drawer_defined_in_widgets(self):
+        self.assertIn("class SettingsDrawer", self.module_sources["widgets.py"])
+
+    def test_theme_colors_in_app_base(self):
+        self.assertIn("c_accent", self.module_sources["app_base.py"])
+
+    def test_probe_in_settings_mixin(self):
+        self.assertIn("def probe_backend", self.module_sources["settings_mixin.py"])
+
+    def test_send_guard_in_app(self):
+        app_src = self.module_sources["app.py"]
+        self.assertIn("request_in_progress", app_src)
+        self.assertIn("_unlock_send", app_src)
 
 
 if __name__ == "__main__":
