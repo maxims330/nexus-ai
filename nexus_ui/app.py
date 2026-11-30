@@ -13,6 +13,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 
 from nexus_ui.app_base import NexusAppBase
+from nexus_ui.reply_quality import is_usable_reply, normalize_reply
 from nexus_ui.storage import DEFAULT_SETTINGS
 
 
@@ -57,7 +58,7 @@ class NexusApp(NexusAppBase):
         if not rows:
             box.add_widget(
                 Label(
-                    text="Brak rozmow. Utworz nowy czat.",
+                    text="Brak rozmów. Utwórz nowy czat.",
                     size_hint_y=None,
                     height=dp(48),
                     color=self.c_muted,
@@ -66,7 +67,7 @@ class NexusApp(NexusAppBase):
             return
         for item in rows:
             line = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(6))
-            pin = "* " if item.get("pinned") else ""
+            pin = "• " if item.get("pinned") else ""
             btn = Button(
                 text=pin + str(item.get("title") or "Rozmowa"),
                 size_hint_x=0.72,
@@ -88,7 +89,7 @@ class NexusApp(NexusAppBase):
             )
             pin_btn.bind(on_release=lambda _b, cid=item["id"]: self._pin_and_refresh(cid))
             del_btn = Button(
-                text="X",
+                text="Usuń",
                 size_hint_x=0.14,
                 background_normal="",
                 background_color=self.c_panel,
@@ -110,6 +111,7 @@ class NexusApp(NexusAppBase):
         self.history = list(active.get("messages") or [])
         self.persist()
         self.refresh_history_list()
+        self.render_history()
 
     def send_message(self) -> None:
         if self.request_in_progress:
@@ -118,12 +120,12 @@ class NexusApp(NexusAppBase):
         message = field.text.strip()
         if self.pending_attachments:
             names = ", ".join(a.get("name", "plik") for a in self.pending_attachments[:8])
-            note = "[Zalaczniki lokalne: {}]".format(names)
+            note = "[Załączniki lokalne: {}]".format(names)
             message = (message + "\n" + note).strip() if message else note
         if not message:
             return
         if len(message) > 4000:
-            self.popup("Za dluga wiadomosc", "Limit to 4000 znakow.")
+            self.popup("Za długa wiadomość", "Limit to 4000 znaków.")
             return
 
         self.request_in_progress = True
@@ -138,7 +140,7 @@ class NexusApp(NexusAppBase):
         self.history.append({"role": "user", "content": message})
         self.add_bubble(message, "user")
         self.persist()
-        self.chat_screen.status_text = "NEXUS przygotowuje odpowiedz..."
+        self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
         memory_snapshot = list(self.memory[:50])
@@ -153,7 +155,7 @@ class NexusApp(NexusAppBase):
         send_btn = self.chat_screen.ids.get("send_btn")
         if send_btn is not None:
             send_btn.disabled = False
-            send_btn.text = "WYSLIJ"
+            send_btn.text = "Wyślij"
 
     def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot):
         base = str(settings_snapshot.get("api_url", "")).rstrip("/")
@@ -177,8 +179,6 @@ class NexusApp(NexusAppBase):
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
             "preferred_model": settings_snapshot.get("preferred_model", "auto"),
             "response_length": length,
-            "thinking_mode": thinking,
-            "multi_brain": bool(settings_snapshot.get("multi_brain")),
         }
         try:
             response = requests.post(base + "/chat", json=payload, timeout=90)
@@ -193,9 +193,11 @@ class NexusApp(NexusAppBase):
                     response=response,
                 )
             data = response.json()
-            answer = str(data.get("reply", "")).strip()
-            if not answer:
-                raise ValueError("Pusta odpowiedz serwera.")
+            answer = normalize_reply(str(data.get("reply", "")))
+            if not is_usable_reply(answer):
+                raise ValueError(
+                    "Otrzymano niepełną odpowiedź modelu. Spróbuj ponownie."
+                )
             report = {
                 "models_used": data.get("models_used", []),
                 "model_answers": data.get("model_answers", []),
@@ -206,25 +208,25 @@ class NexusApp(NexusAppBase):
         except requests.exceptions.SSLError:
             Clock.schedule_once(
                 lambda _dt: self._show_error(
-                    "Blad SSL przy polaczeniu HTTPS. Sprawdz certyfikat serwera."
+                    "Błąd SSL przy połączeniu HTTPS. Sprawdź certyfikat serwera."
                 ),
                 0,
             )
         except requests.exceptions.ConnectionError:
             Clock.schedule_once(
                 lambda _dt: self._show_error(
-                    "Brak polaczenia z backendem. Sprawdz internet i adres HTTPS."
+                    "Brak połączenia z backendem. Sprawdź internet i adres HTTPS."
                 ),
                 0,
             )
         except requests.exceptions.Timeout:
             Clock.schedule_once(
-                lambda _dt: self._show_error("Serwer nie odpowiedzial na czas (timeout)."),
+                lambda _dt: self._show_error("Serwer nie odpowiedział na czas (timeout)."),
                 0,
             )
         except (requests.RequestException, ValueError) as exc:
             Clock.schedule_once(
-                lambda _dt, e=str(exc)[:180]: self._show_error("Blad odpowiedzi: " + e),
+                lambda _dt, e=str(exc)[:180]: self._show_error("Błąd odpowiedzi: " + e),
                 0,
             )
 
@@ -246,7 +248,7 @@ class NexusApp(NexusAppBase):
         for item in reversed(self.history):
             if item.get("role") == "assistant":
                 Clipboard.copy(str(item.get("content") or ""))
-                self.chat_screen.status_text = "Skopiowano odpowiedz"
+                self.chat_screen.status_text = "Skopiowano odpowiedź"
                 return
         self.popup("Kopiuj", "Brak odpowiedzi asystenta do skopiowania.")
 
@@ -254,7 +256,7 @@ class NexusApp(NexusAppBase):
         if self.request_in_progress:
             return
         if not self.history or self.history[-1].get("role") != "assistant":
-            self.popup("Ponow", "Brak odpowiedzi do ponowienia.")
+            self.popup("Ponów", "Brak odpowiedzi do ponowienia.")
             return
         self.history.pop()
         last_user = None
@@ -263,15 +265,14 @@ class NexusApp(NexusAppBase):
                 last_user = item.get("content")
                 break
         if not last_user:
-            self.popup("Ponow", "Brak pytania uzytkownika.")
+            self.popup("Ponów", "Brak pytania użytkownika.")
             return
+        if self.history and self.history[-1].get("role") == "user":
+            self.history.pop()
         self.persist()
         self.render_history()
         field = self.chat_screen.ids.message_input
         field.text = last_user
-        # Remove trailing user message so send_message re-appends once.
-        if self.history and self.history[-1].get("role") == "user":
-            self.history.pop()
         self.send_message()
 
     def open_plus_menu(self) -> None:
@@ -280,7 +281,7 @@ class NexusApp(NexusAppBase):
 
         def add_path_dialog(*_):
             popup.dismiss()
-            field = TextInput(hint_text="Sciezka do pliku lub opis zalacznika", multiline=False)
+            field = TextInput(hint_text="Ścieżka lub opis załącznika", multiline=False)
             form = BoxLayout(orientation="vertical", padding=10, spacing=8)
             form.add_widget(field)
             actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
@@ -289,7 +290,7 @@ class NexusApp(NexusAppBase):
             actions.add_widget(ok)
             actions.add_widget(cancel)
             form.add_widget(actions)
-            editor = Popup(title="Zalacznik", content=form, size_hint=(0.9, 0.4))
+            editor = Popup(title="Załącznik", content=form, size_hint=(0.9, 0.4))
 
             def save(*_):
                 name = field.text.strip()
@@ -311,13 +312,12 @@ class NexusApp(NexusAppBase):
             )
             self._refresh_attachment_bar()
             self.chat_screen.status_text = (
-                "Zalacznik obrazu: lokalna etykieta. Backend /chat przyjmuje tekst; "
-                "pelny upload wymaga endpointu plikow."
+                "Załącznik obrazu: etykieta lokalna. Backend /chat przyjmuje tekst."
             )
 
         for label, handler in (
             ("Plik / dokument", add_path_dialog),
-            ("Zdjecie (etykieta)", note_photo),
+            ("Zdjęcie (etykieta)", note_photo),
             ("Anuluj", lambda *_: popup.dismiss()),
         ):
             b = Button(text=label, size_hint_y=None, height=44)
@@ -337,7 +337,7 @@ class NexusApp(NexusAppBase):
         names = ", ".join(a.get("name", "?") for a in self.pending_attachments[:5])
         bar.add_widget(
             Label(
-                text="Zalaczniki: " + names,
+                text="Załączniki: " + names,
                 color=self.c_muted,
                 font_size="10sp",
                 halign="left",
@@ -347,10 +347,10 @@ class NexusApp(NexusAppBase):
 
     def open_message_menu(self) -> None:
         content = BoxLayout(orientation="vertical", padding=12, spacing=8)
-        popup = Popup(title="Wiadomosc", content=content, size_hint=(0.88, 0.4))
+        popup = Popup(title="Wiadomość", content=content, size_hint=(0.88, 0.4))
         for label, handler in (
-            ("Kopiuj ostatnia odpowiedz", lambda *_: (popup.dismiss(), self.copy_last_assistant())),
-            ("Ponow ostatnia odpowiedz", lambda *_: (popup.dismiss(), self.retry_last())),
+            ("Kopiuj ostatnią odpowiedź", lambda *_: (popup.dismiss(), self.copy_last_assistant())),
+            ("Ponów ostatnią odpowiedź", lambda *_: (popup.dismiss(), self.retry_last())),
             ("Anuluj", lambda *_: popup.dismiss()),
         ):
             b = Button(text=label, size_hint_y=None, height=44)
@@ -366,20 +366,26 @@ class NexusApp(NexusAppBase):
         ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
         ids.custom_instructions.text = self.settings.get("custom_instructions", "")
         ids.theme_select.text = self.settings.get("theme", "mint").upper()
-        if self.settings.get("theme") == "phantom":
-            ids.theme_select.text = "PHANTOM"
-        length_map = {"short": "Krotka", "balanced": "Standardowa", "detailed": "Rozwinieta"}
+        length_map = {
+            "short": "Krótka odpowiedź",
+            "balanced": "Zwykła długość",
+            "detailed": "Szczegółowa odpowiedź",
+        }
         ids.response_length.text = length_map.get(
-            self.settings.get("response_length", "balanced"), "Standardowa"
+            self.settings.get("response_length", "balanced"), "Zwykła długość"
         )
-        think_map = {"fast": "Szybki", "standard": "Standardowy", "deep": "Intensywny"}
+        think_map = {
+            "fast": "Tryb szybki",
+            "standard": "Tryb zwykły",
+            "deep": "Tryb intensywny",
+        }
         if "thinking_mode" in ids:
             ids.thinking_mode.text = think_map.get(
-                self.settings.get("thinking_mode", "standard"), "Standardowy"
+                self.settings.get("thinking_mode", "standard"), "Tryb zwykły"
             )
         if "multi_brain" in ids:
             ids.multi_brain.text = (
-                "Wlaczone" if self.settings.get("multi_brain") else "Wylaczone"
+                "Włączone" if self.settings.get("multi_brain") else "Wyłączone"
             )
         ids.model_select.values = tuple(item["label"] for item in self.model_options)
         selected = self.settings.get("preferred_model", "auto")
@@ -392,24 +398,24 @@ class NexusApp(NexusAppBase):
         ids = self.settings_screen.ids
         url = ids.api_url.text.strip().rstrip("/")
         if not url.startswith("https://"):
-            self.popup("HTTPS", "Adres musi zaczynac sie od https://")
+            self.popup("HTTPS", "Adres musi zaczynać się od https://")
             return
         from nexus_ui.storage import is_valid_backend_url
         from nexus_ui.themes import label_to_key
 
         if not is_valid_backend_url(url):
-            self.popup("Adres", "Nieprawidlowy adres HTTPS.")
+            self.popup("Adres", "Nieprawidłowy adres HTTPS.")
             return
-        think = {"Szybki": "fast", "Standardowy": "standard", "Intensywny": "deep"}.get(
-            getattr(ids, "thinking_mode", None) and ids.thinking_mode.text, "standard"
-        )
+        think = "standard"
         if "thinking_mode" in ids:
-            think = {"Szybki": "fast", "Standardowy": "standard", "Intensywny": "deep"}.get(
-                ids.thinking_mode.text, "standard"
-            )
+            think = {
+                "Tryb szybki": "fast",
+                "Tryb zwykły": "standard",
+                "Tryb intensywny": "deep",
+            }.get(ids.thinking_mode.text, "standard")
         multi = False
         if "multi_brain" in ids:
-            multi = ids.multi_brain.text == "Wlaczone"
+            multi = ids.multi_brain.text == "Włączone"
         self.settings.update(
             {
                 "assistant_name": ids.assistant_name.text.strip()[:32] or "NEXUS",
@@ -417,9 +423,9 @@ class NexusApp(NexusAppBase):
                 "custom_instructions": ids.custom_instructions.text.strip()[:2000],
                 "preferred_model": self.model_display_to_id.get(ids.model_select.text, "auto"),
                 "response_length": {
-                    "Krotka": "short",
-                    "Standardowa": "balanced",
-                    "Rozwinieta": "detailed",
+                    "Krótka odpowiedź": "short",
+                    "Zwykła długość": "balanced",
+                    "Szczegółowa odpowiedź": "detailed",
                 }.get(ids.response_length.text, "balanced"),
                 "thinking_mode": think,
                 "multi_brain": multi,
@@ -434,20 +440,20 @@ class NexusApp(NexusAppBase):
 
     def refresh_hub_status(self) -> None:
         lines = [
-            "Wersja UI: 0.5.0",
+            "Wersja UI: 0.5.1",
             "Motyw: " + str(self.theme_name).upper(),
             "Model: " + str(self.settings.get("preferred_model", "auto")),
-            "Thinking: " + str(self.settings.get("thinking_mode", "standard")),
-            "Multi-Brain: " + ("on" if self.settings.get("multi_brain") else "off"),
+            "Myślenie: " + str(self.settings.get("thinking_mode", "standard")),
+            "Multi-Brain: " + ("włączone" if self.settings.get("multi_brain") else "wyłączone"),
             "Rozmowy: " + str(len(self.conversations.list_visible())),
-            "Pamiec: " + str(len(self.memory)),
+            "Pamięć: " + str(len(self.memory)),
             "Backend: " + str(self.settings.get("api_url", ""))[:48],
         ]
         report = self.last_model_report or {}
         if report.get("models_used"):
             lines.append("Ostatnie modele: " + ", ".join(map(str, report["models_used"][:4])))
         if report.get("errors"):
-            lines.append("Ostatnie bledy CORE: " + str(report["errors"])[:80])
+            lines.append("Ostatnie błędy CORE: " + str(report["errors"])[:80])
         text = "\n".join(lines)
         self.hub_screen.status_text = text
         if "hub_body" in self.hub_screen.ids:
@@ -460,14 +466,14 @@ class NexusApp(NexusAppBase):
         scroll = ScrollView(do_scroll_x=False)
         scroll.add_widget(rows)
         content.add_widget(scroll)
-        popup = Popup(title="PAMIEC NEXUSA", content=content, size_hint=(0.94, 0.82))
+        popup = Popup(title="Pamięć NEXUS", content=content, size_hint=(0.94, 0.82))
 
         def refresh():
             rows.clear_widgets()
             if not self.memory:
                 rows.add_widget(
                     Label(
-                        text="Pamiec pusta. Dodaj informacje do zapamietania.",
+                        text="Pamięć pusta. Dodaj informacje do zapamiętania.",
                         size_hint_y=None,
                         height=64,
                     )
@@ -476,8 +482,8 @@ class NexusApp(NexusAppBase):
                 line = BoxLayout(size_hint_y=None, height=60, spacing=5)
                 label = Label(text=item, halign="left", valign="middle", size_hint_x=0.62)
                 label.bind(size=lambda w, s: setattr(w, "text_size", (s[0], None)))
-                edit = Button(text="EDYTUJ", size_hint_x=0.2)
-                delete = Button(text="USUN", size_hint_x=0.18)
+                edit = Button(text="Edytuj", size_hint_x=0.2)
+                delete = Button(text="Usuń", size_hint_x=0.18)
                 edit.bind(on_release=lambda _b, i=index: edit_memory(i))
                 delete.bind(on_release=lambda _b, i=index: delete_memory(i))
                 line.add_widget(label)
@@ -489,19 +495,19 @@ class NexusApp(NexusAppBase):
             is_new = index is None
             field = TextInput(
                 text="" if is_new else self.memory[index],
-                hint_text="Co NEXUS ma zapamietac?",
+                hint_text="Co NEXUS ma zapamiętać?",
                 multiline=True,
             )
             form = BoxLayout(orientation="vertical", padding=10, spacing=8)
             form.add_widget(field)
             actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-            save = Button(text="ZAPISZ")
-            cancel = Button(text="ANULUJ")
+            save = Button(text="Zapisz")
+            cancel = Button(text="Anuluj")
             actions.add_widget(save)
             actions.add_widget(cancel)
             form.add_widget(actions)
             editor = Popup(
-                title="NOWA INFORMACJA" if is_new else "EDYTUJ",
+                title="Nowa informacja" if is_new else "Edytuj",
                 content=form,
                 size_hint=(0.9, 0.55),
             )
@@ -511,7 +517,7 @@ class NexusApp(NexusAppBase):
                 if value:
                     if is_new:
                         if len(self.memory) >= 50:
-                            self.popup("Limit", "Maksymalnie 50 pozycji pamieci.")
+                            self.popup("Limit", "Maksymalnie 50 pozycji pamięci.")
                             return
                         self.memory.append(value)
                     else:
@@ -529,8 +535,8 @@ class NexusApp(NexusAppBase):
             self.persist()
             refresh()
 
-        add = Button(text="DODAJ", size_hint_y=None, height=44)
-        close = Button(text="ZAMKNIJ", size_hint_y=None, height=42)
+        add = Button(text="Dodaj", size_hint_y=None, height=44)
+        close = Button(text="Zamknij", size_hint_y=None, height=42)
         add.bind(on_release=lambda *_: edit_memory())
         close.bind(on_release=popup.dismiss)
         content.add_widget(add)
@@ -540,10 +546,10 @@ class NexusApp(NexusAppBase):
 
     def confirm_clear_history(self) -> None:
         content = BoxLayout(orientation="vertical", padding=12, spacing=12)
-        content.add_widget(Label(text="Wyczyscic aktywna rozmowe?"))
+        content.add_widget(Label(text="Wyczyścić aktywną rozmowę?"))
         actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-        popup = Popup(title="Potwierdz", content=content, size_hint=(0.85, 0.3))
-        yes = Button(text="Usun")
+        popup = Popup(title="Potwierdź", content=content, size_hint=(0.85, 0.3))
+        yes = Button(text="Usuń")
         no = Button(text="Anuluj")
         actions.add_widget(yes)
         actions.add_widget(no)
