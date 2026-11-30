@@ -1,4 +1,4 @@
-"""KV language layout for NEXUS UI."""
+"""KV language layout for NEXUS UI 0.5."""
 
 KV = r"""
 #:import dp kivy.metrics.dp
@@ -119,8 +119,8 @@ KV = r"""
     name: "chat"
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14), dp(10)
-        spacing: dp(8)
+        padding: dp(12), dp(8)
+        spacing: dp(6)
         canvas.before:
             Color:
                 rgba: app.c_bg
@@ -129,41 +129,45 @@ KV = r"""
                 size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(56)
-            spacing: dp(8)
+            height: dp(52)
+            spacing: dp(6)
             NexusButton:
-                text: "MENU"
+                text: "ROZMOWY"
                 size_hint_x: None
-                width: dp(72)
-                on_release: app.open_settings_drawer()
-            Image:
-                source: "assets/nexus_icon.png"
-                size_hint_x: None
-                width: dp(42)
-                allow_stretch: True
-                keep_ratio: True
+                width: dp(88)
+                on_release: app.go_history()
             BoxLayout:
                 orientation: "vertical"
                 Label:
-                    text: "NEXUS"
-                    font_size: "20sp"
+                    text: root.chat_title
+                    font_size: "15sp"
                     bold: True
                     color: app.c_text
                     halign: "left"
                     valign: "bottom"
                     text_size: self.size
                 Label:
-                    text: "Asystent AI"
+                    text: "model: " + root.model_label
                     font_size: "10sp"
                     color: app.c_muted
                     halign: "left"
                     valign: "top"
                     text_size: self.size
             NexusButton:
-                text: "MOTYW"
+                text: "+"
                 size_hint_x: None
-                width: dp(78)
-                on_release: app.cycle_theme()
+                width: dp(42)
+                on_release: app.new_conversation()
+            NexusButton:
+                text: "HUB"
+                size_hint_x: None
+                width: dp(52)
+                on_release: app.go_hub()
+            NexusButton:
+                text: "SET"
+                size_hint_x: None
+                width: dp(52)
+                on_release: app.go_settings()
         ScrollView:
             id: scroll
             do_scroll_x: False
@@ -185,10 +189,15 @@ KV = r"""
             halign: "left"
             text_size: self.size
         BoxLayout:
+            id: attach_bar
+            size_hint_y: None
+            height: 0
+            spacing: dp(4)
+        BoxLayout:
             id: composer
             size_hint_y: None
             height: dp(58)
-            spacing: dp(8)
+            spacing: dp(6)
             padding: dp(6), dp(6)
             canvas.before:
                 Color:
@@ -197,6 +206,11 @@ KV = r"""
                     pos: self.pos
                     size: self.size
                     radius: [dp(14)]
+            NexusButton:
+                text: "+"
+                size_hint_x: None
+                width: dp(40)
+                on_release: app.open_plus_menu()
             ChatInput:
                 id: message_input
                 hint_text: "Napisz wiadomosc..."
@@ -212,12 +226,253 @@ KV = r"""
                 cursor_color: app.c_cursor
                 padding: dp(10), dp(10)
             NexusButton:
+                text: "..."
+                size_hint_x: None
+                width: dp(40)
+                on_release: app.open_message_menu()
+            NexusButton:
                 id: send_btn
                 text: "WYSLIJ"
                 accent: True
                 size_hint_x: None
-                width: dp(86)
+                width: dp(78)
                 on_release: app.send_message()
+
+<HistoryScreen>:
+    name: "history"
+    BoxLayout:
+        orientation: "vertical"
+        padding: dp(14)
+        spacing: dp(8)
+        canvas.before:
+            Color:
+                rgba: app.c_bg
+            Rectangle:
+                pos: self.pos
+                size: self.size
+        BoxLayout:
+            size_hint_y: None
+            height: dp(48)
+            Label:
+                text: "ROZMOWY"
+                font_size: "18sp"
+                bold: True
+                color: app.c_text
+                halign: "left"
+                text_size: self.size
+            NexusButton:
+                text: "NOWA"
+                size_hint_x: None
+                width: dp(80)
+                accent: True
+                on_release: app.new_conversation()
+            NexusButton:
+                text: "WROC"
+                size_hint_x: None
+                width: dp(72)
+                on_release: app.go_chat()
+        NexusField:
+            id: search_field
+            hint_text: "Szukaj w rozmowach..."
+            multiline: False
+            size_hint_y: None
+            height: dp(44)
+            on_text: app.refresh_history_list()
+        ScrollView:
+            do_scroll_x: False
+            BoxLayout:
+                id: conversation_list
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                spacing: dp(8)
+
+<SettingsScreen>:
+    name: "settings"
+    BoxLayout:
+        orientation: "vertical"
+        padding: dp(14)
+        spacing: dp(8)
+        canvas.before:
+            Color:
+                rgba: app.c_bg
+            Rectangle:
+                pos: self.pos
+                size: self.size
+        BoxLayout:
+            size_hint_y: None
+            height: dp(48)
+            Label:
+                text: "USTAWIENIA"
+                font_size: "18sp"
+                bold: True
+                color: app.c_text
+                halign: "left"
+                text_size: self.size
+            NexusButton:
+                text: "WROC"
+                size_hint_x: None
+                width: dp(72)
+                on_release: app.go_chat()
+        ScrollView:
+            do_scroll_x: False
+            BoxLayout:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                spacing: dp(8)
+                Label:
+                    text: "PROFIL I MOTYW"
+                    size_hint_y: None
+                    height: dp(20)
+                    color: app.c_accent_line
+                    bold: True
+                NexusField:
+                    id: assistant_name
+                    hint_text: "Nazwa asystenta"
+                    multiline: False
+                    size_hint_y: None
+                    height: dp(46)
+                NexusSpinner:
+                    id: theme_select
+                    text: "MINT"
+                    values: ("MINT", "REACTOR", "OBSIDIAN", "EMBER", "PHANTOM")
+                    size_hint_y: None
+                    height: dp(46)
+                Label:
+                    text: "MODEL I MYSLENIE"
+                    size_hint_y: None
+                    height: dp(20)
+                    color: app.c_accent_line
+                    bold: True
+                NexusSpinner:
+                    id: model_select
+                    text: "Automatyczny (zalecany)"
+                    values: ("Automatyczny (zalecany)",)
+                    size_hint_y: None
+                    height: dp(46)
+                NexusButton:
+                    text: "ODSWIEZ MODELE Z BACKENDU"
+                    size_hint_y: None
+                    height: dp(42)
+                    on_release: app.refresh_available_models()
+                NexusSpinner:
+                    id: response_length
+                    text: "Standardowa"
+                    values: ("Krotka", "Standardowa", "Rozwinieta")
+                    size_hint_y: None
+                    height: dp(46)
+                NexusSpinner:
+                    id: thinking_mode
+                    text: "Standardowy"
+                    values: ("Szybki", "Standardowy", "Intensywny")
+                    size_hint_y: None
+                    height: dp(46)
+                NexusSpinner:
+                    id: multi_brain
+                    text: "Wylaczone"
+                    values: ("Wylaczone", "Wlaczone")
+                    size_hint_y: None
+                    height: dp(46)
+                Label:
+                    text: "INSTRUKCJE I HTTPS"
+                    size_hint_y: None
+                    height: dp(20)
+                    color: app.c_accent_line
+                    bold: True
+                NexusField:
+                    id: custom_instructions
+                    hint_text: "Instrukcje wlasne"
+                    multiline: True
+                    size_hint_y: None
+                    height: dp(90)
+                NexusField:
+                    id: api_url
+                    hint_text: "https://..."
+                    multiline: False
+                    size_hint_y: None
+                    height: dp(46)
+                NexusButton:
+                    text: "SPRAWDZ POLACZENIE"
+                    size_hint_y: None
+                    height: dp(42)
+                    on_release: app.probe_backend()
+                NexusButton:
+                    text: "ZAPISZ"
+                    accent: True
+                    size_hint_y: None
+                    height: dp(48)
+                    on_release: app.save_settings_screen()
+                NexusButton:
+                    text: "PAMIEC"
+                    size_hint_y: None
+                    height: dp(42)
+                    on_release: app.open_memory_manager()
+                NexusButton:
+                    text: "WYCZYSC AKTYWNA ROZMOWE"
+                    size_hint_y: None
+                    height: dp(42)
+                    on_release: app.confirm_clear_history()
+                Widget:
+                    size_hint_y: None
+                    height: dp(24)
+
+<HubScreen>:
+    name: "hub"
+    BoxLayout:
+        orientation: "vertical"
+        padding: dp(14)
+        spacing: dp(10)
+        canvas.before:
+            Color:
+                rgba: app.c_bg
+            Rectangle:
+                pos: self.pos
+                size: self.size
+        BoxLayout:
+            size_hint_y: None
+            height: dp(48)
+            Label:
+                text: "NEXUS HUB"
+                font_size: "18sp"
+                bold: True
+                color: app.c_text
+                halign: "left"
+                text_size: self.size
+            NexusButton:
+                text: "WROC"
+                size_hint_x: None
+                width: dp(72)
+                on_release: app.go_chat()
+        Label:
+            id: hub_body
+            text: root.status_text
+            color: app.c_muted
+            font_size: "13sp"
+            halign: "left"
+            valign: "top"
+            text_size: self.width, None
+            size_hint_y: None
+            height: self.texture_size[1] + dp(12)
+        Label:
+            text: "Integracje zewnetrzne (GitHub, obraz, glos, Code Lab) wymagaja kluczy API / OAuth i osobnych endpointow. Hub pokazuje realny stan lokalny i ostatni raport modeli."
+            color: app.c_hint
+            font_size: "11sp"
+            halign: "left"
+            text_size: self.width, None
+            size_hint_y: None
+            height: self.texture_size[1] + dp(8)
+        NexusButton:
+            text: "ODSWIEZ STATUS"
+            size_hint_y: None
+            height: dp(44)
+            on_release: app.refresh_hub_status()
+        NexusButton:
+            text: "USTAWIENIA"
+            size_hint_y: None
+            height: dp(44)
+            on_release: app.go_settings()
+        Widget:
 
 <SettingsDrawer>:
     orientation: "vertical"
@@ -227,161 +482,7 @@ KV = r"""
         Rectangle:
             pos: self.pos
             size: self.size
-    ScrollView:
-        do_scroll_x: False
-        BoxLayout:
-            orientation: "vertical"
-            size_hint_y: None
-            height: self.minimum_height
-            padding: dp(14), dp(16)
-            spacing: dp(9)
-            BoxLayout:
-                size_hint_y: None
-                height: dp(44)
-                Label:
-                    text: "USTAWIENIA"
-                    font_size: "18sp"
-                    bold: True
-                    color: app.c_text
-                    halign: "left"
-                    text_size: self.size
-                NexusButton:
-                    text: "ZAMKNIJ"
-                    size_hint_x: None
-                    width: dp(92)
-                    on_release: app.close_settings_drawer()
-            Label:
-                text: "PROFIL"
-                size_hint_y: None
-                height: dp(18)
-                font_size: "10sp"
-                bold: True
-                color: app.c_accent_line
-                halign: "left"
-                text_size: self.size
-            NexusField:
-                id: assistant_name
-                hint_text: "Nazwa asystenta"
-                multiline: False
-                size_hint_y: None
-                height: dp(46)
-            NexusSpinner:
-                id: personality
-                text: "Przyjazny i konkretny"
-                values: ("Przyjazny i konkretny", "Profesjonalny", "Luzny i humorystyczny", "Krotko i rzeczowo", "Dociekliwy i analityczny")
-                size_hint_y: None
-                height: dp(46)
-            Label:
-                text: "MOTYW"
-                size_hint_y: None
-                height: dp(18)
-                font_size: "10sp"
-                bold: True
-                color: app.c_accent_line
-                halign: "left"
-                text_size: self.size
-            NexusSpinner:
-                id: theme_select
-                text: "MINT"
-                values: ("MINT", "REACTOR", "OBSIDIAN", "EMBER", "PHANTOM")
-                size_hint_y: None
-                height: dp(46)
-            Label:
-                text: "MODEL"
-                size_hint_y: None
-                height: dp(18)
-                font_size: "10sp"
-                bold: True
-                color: app.c_accent_line
-                halign: "left"
-                text_size: self.size
-            NexusSpinner:
-                id: model_select
-                text: "Automatyczny (zalecany)"
-                values: ("Automatyczny (zalecany)",)
-                size_hint_y: None
-                height: dp(46)
-            NexusButton:
-                text: "ODSWIEZ MODELE"
-                size_hint_y: None
-                height: dp(42)
-                on_release: app.refresh_available_models()
-            NexusSpinner:
-                id: response_length
-                text: "Standardowa"
-                values: ("Krotka", "Standardowa", "Rozwinieta")
-                size_hint_y: None
-                height: dp(46)
-            Label:
-                id: models_hint
-                text: "Lista modeli z serwera HTTPS."
-                size_hint_y: None
-                height: dp(28)
-                font_size: "10sp"
-                color: app.c_muted
-                halign: "left"
-                text_size: self.size
-            Label:
-                text: "INSTRUKCJE"
-                size_hint_y: None
-                height: dp(18)
-                font_size: "10sp"
-                bold: True
-                color: app.c_accent_line
-                halign: "left"
-                text_size: self.size
-            NexusField:
-                id: custom_instructions
-                hint_text: "Jak NEXUS ma sie zachowywac?"
-                multiline: True
-                size_hint_y: None
-                height: dp(96)
-            Label:
-                text: "HTTPS"
-                size_hint_y: None
-                height: dp(18)
-                font_size: "10sp"
-                bold: True
-                color: app.c_accent_line
-                halign: "left"
-                text_size: self.size
-            NexusField:
-                id: api_url
-                hint_text: "https://..."
-                multiline: False
-                size_hint_y: None
-                height: dp(46)
-            NexusButton:
-                text: "SPRAWDZ POLACZENIE"
-                size_hint_y: None
-                height: dp(42)
-                on_release: app.probe_backend()
-            Label:
-                id: connection_hint
-                text: "Klucze API pozostaja na serwerze."
-                size_hint_y: None
-                height: dp(28)
-                font_size: "10sp"
-                color: app.c_muted
-                halign: "left"
-                text_size: self.size
-            NexusButton:
-                text: "ZAPISZ USTAWIENIA"
-                accent: True
-                size_hint_y: None
-                height: dp(46)
-                on_release: app.save_settings_from_drawer()
-            NexusButton:
-                text: "PAMIEC NEXUSA"
-                size_hint_y: None
-                height: dp(42)
-                on_release: app.open_memory_manager()
-            NexusButton:
-                text: "WYCZYSC HISTORIE"
-                size_hint_y: None
-                height: dp(42)
-                on_release: app.confirm_clear_history()
-            Widget:
-                size_hint_y: None
-                height: dp(20)
+    Label:
+        text: "Uzyj ekranu USTAWIENIA (SET)"
+        color: app.c_muted
 """
