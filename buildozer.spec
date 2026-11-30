@@ -5,12 +5,12 @@ package.name = nexusai
 package.domain = org.example
 icon.filename = %(source.dir)s/assets/nexus_icon.png
 source.dir = .
-source.include_exts = py,kv,png,jpg,json
+source.include_exts = py,kv,png,jpg,json,txt
 source.exclude_dirs = backend,nexus_core,tests,scripts,.github,.buildozer,.venv,verified-packages,grok-transfer
 version = 0.3.1
 requirements = python3,kivy==2.3.2,requests,charset-normalizer==3.4.4
 orientation = portrait
-fullscreen = 0
+fullscreen = 1
 android.permissions = INTERNET
 android.api = 35
 android.minapi = 24
