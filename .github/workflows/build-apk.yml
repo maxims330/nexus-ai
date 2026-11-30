@@ -65,16 +65,16 @@ jobs:
 
           root = Path(".")
           part_names = [
-              "nexus_app_p1.py",
-              "n_rest_1.py",
-              "n_rest_2.py",
-              "n_rest_3.py",
-              "n_rest_4.py",
-              "n_rest_5.py",
-              "n_rest_6.py",
-              "n_rest_7.py",
-              "n_rest_8.py",
-              "n_rest_9.py",
+              "nexus_app_p1.txt",
+              "n_rest_1.txt",
+              "n_rest_2.txt",
+              "n_rest_3.txt",
+              "n_rest_4.txt",
+              "n_rest_5.txt",
+              "n_rest_6.txt",
+              "n_rest_7.txt",
+              "n_rest_8.txt",
+              "n_rest_9.txt",
           ]
           if all((root / name).is_file() for name in part_names):
               source = "".join((root / name).read_text(encoding="utf-8") for name in part_names)
