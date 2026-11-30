@@ -1,0 +1,249 @@
+            spinner.text = next(
+                (item["label"] for item in options if item["id"] == selected),
+                options[0]["label"],
+            )
+            self._set_models_hint(
+                "Dostępne modele: {}".format(max(0, len(options) - 1))
+                if len(options) > 1 else "Serwer udostępnia jeden model. Tryb automatyczny wybiera go sam."
+            )
+
+    def _set_models_hint(self, message):
+        if "models_hint" in self.settings_screen.ids:
+            self.settings_screen.ids.models_hint.text = message
+
+    def save_settings(self):
+        ids = self.settings_screen.ids
+        name = ids.assistant_name.text.strip()[:32] or "NEXUS"
+        url = ids.api_url.text.strip().rstrip("/")
+        if not is_valid_backend_url(url):
+            self.popup(
+                "Nieprawidłowy adres",
+                "Wpisz poprawny adres HTTPS serwera. Adres nie może zawierać loginu, hasła ani parametrów URL.",
+            )
+            return
+        self.settings.update({
+            "assistant_name": name,
+            "personality": ids.personality.text,
+            "custom_instructions": ids.custom_instructions.text.strip()[:2000],
+            "api_url": url,
+            "preferred_model": self.model_display_to_id.get(ids.model_select.text, "auto"),
+            "response_length": {
+                "Krótka": "short",
+                "Standardowa": "balanced",
+                "Rozwinięta": "detailed",
+            }.get(ids.response_length.text, "balanced"),
+        })
+        self.persist()
+        self.open_chat()
+        self.chat_screen.status_text = "Ustawienia zapisane"
+
+    def open_chat(self):
+        self.sm.current = "chat"
+
+    def send_message(self):
+        field = self.chat_screen.ids.message_input
+        message = field.text.strip()
+        if not message:
+            return
+        if len(message) > 4000:
+            self.popup("Wiadomość za długa", "Maksymalna długość wiadomości to 4000 znaków.")
+            return
+        field.text = ""
+        self.history.append({"role": "user", "content": message})
+        self.add_bubble(message, "user")
+        self.persist()
+        self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
+        history_snapshot = list(self.history[-20:])
+        settings_snapshot = dict(self.settings)
+        memory_snapshot = list(self.memory[:50])
+        threading.Thread(
+            target=self._request_reply,
+            args=(message, history_snapshot, memory_snapshot, settings_snapshot),
+            daemon=True,
+        ).start()
+
+    def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot):
+        base = settings_snapshot.get("api_url", "").rstrip("/")
+        if not base:
+            Clock.schedule_once(lambda _dt: self._show_error("Najpierw skonfiguruj adres HTTPS serwera NEXUS w ustawieniach."), 0)
+            return
+        payload = {
+            "message": message,
+            "history": history_snapshot,
+            "memory": memory_snapshot,
+            "assistant_name": settings_snapshot.get("assistant_name", "NEXUS"),
+            "personality": settings_snapshot.get("personality", DEFAULT_SETTINGS["personality"]),
+            "custom_instructions": settings_snapshot.get("custom_instructions", ""),
+            "preferred_model": settings_snapshot.get("preferred_model", "auto"),
+            "response_length": settings_snapshot.get("response_length", "balanced"),
+        }
+        try:
+            response = requests.post(base + "/chat", json=payload, timeout=90)
+            response.raise_for_status()
+            data = response.json()
+            answer = str(data.get("reply", "")).strip()
+            if not answer:
+                raise ValueError("Serwer zwrócił pustą odpowiedź.")
+            report = {
+                "models_used": data.get("models_used", []),
+                "model_answers": data.get("model_answers", []),
+                "synthesis_model": data.get("synthesis_model"),
+                "errors": data.get("errors", []),
+            }
+            Clock.schedule_once(lambda _dt: self._show_reply(answer, report), 0)
+        except requests.exceptions.ConnectionError:
+            error = "Brak połączenia z serwerem. Sprawdź adres backendu i połączenie sieciowe."
+            Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+        except requests.exceptions.Timeout:
+            error = "Serwer nie odpowiedział na czas. Spróbuj ponownie."
+            Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+        except (requests.RequestException, ValueError) as exc:
+            error = f"Nie udało się uzyskać odpowiedzi: {exc}"
+            Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+
+    def _show_reply(self, answer, report=None):
+        self.last_model_report = report or self.last_model_report
+        self.history.append({"role": "assistant", "content": answer})
+        self.persist()
+        self.add_bubble(answer, "assistant")
+        self.chat_screen.status_text = "Gotowy do rozmowy"
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.12)
+
+    def _show_error(self, message):
+        self.chat_screen.status_text = message
+
+    def show_model_report(self):
+        report = self.last_model_report
+        models = report.get("models_used") or []
+        lines = ["MODELE UŻYTE W OSTATNIEJ ODPOWIEDZI", ""]
+        if models:
+            lines.extend("• " + str(name) for name in models)
+        else:
+            lines.append("Brak danych. Wyślij pytanie, aby zobaczyć raport.")
+        judge = report.get("synthesis_model")
+        lines.extend(["", "Model syntezy: " + (str(judge) if judge else "brak / synteza niedostępna")])
+        errors = report.get("errors") or []
+        if errors:
+            lines.extend(["", "Problemy modeli:"])
+            lines.extend("• {}: {}".format(item.get("model", "model"), item.get("error", "błąd")) for item in errors)
+        for item in report.get("model_answers") or []:
+            lines.extend(["", "ODPOWIEDŹ: " + str(item.get("model", "model")), str(item.get("answer", ""))[:1800]])
+        content = Label(text="\n".join(lines), halign="left", valign="top")
+        content.bind(size=lambda widget, size: setattr(widget, "text_size", (size[0] - 20, None)))
+        from kivy.uix.scrollview import ScrollView
+        scroll = ScrollView(do_scroll_x=False)
+        scroll.add_widget(content)
+        Popup(title="NEXUS / MODELE", content=scroll, size_hint=(0.92, 0.82)).open()
+
+    def open_memory_manager(self):
+        from kivy.uix.button import Button
+        from kivy.uix.scrollview import ScrollView
+
+        content = BoxLayout(orientation="vertical", padding=12, spacing=10)
+        rows = BoxLayout(orientation="vertical", spacing=7, size_hint_y=None)
+        rows.bind(minimum_height=rows.setter("height"))
+        scroll = ScrollView(do_scroll_x=False)
+        scroll.add_widget(rows)
+        content.add_widget(scroll)
+
+        popup = Popup(title="PAMIĘĆ NEXUSA", content=content, size_hint=(0.94, 0.82))
+
+        def refresh():
+            rows.clear_widgets()
+            if not self.memory:
+                rows.add_widget(Label(
+                    text="Pamięć jest pusta. Dodaj informację, którą NEXUS ma pamiętać.",
+                    size_hint_y=None, height=72
+                ))
+            for index, item in enumerate(list(self.memory)):
+                line = BoxLayout(size_hint_y=None, height=64, spacing=5)
+                label = Label(text=item, halign="left", valign="middle", size_hint_x=0.62)
+                label.bind(size=lambda widget, size: setattr(widget, "text_size", (size[0], None)))
+                edit = Button(text="EDYTUJ", size_hint_x=0.2)
+                delete = Button(text="USUŃ", size_hint_x=0.18)
+                edit.bind(on_release=lambda _btn, i=index: edit_memory(i))
+                delete.bind(on_release=lambda _btn, i=index: delete_memory(i))
+                line.add_widget(label)
+                line.add_widget(edit)
+                line.add_widget(delete)
+                rows.add_widget(line)
+
+        def edit_memory(index=None):
+            from kivy.uix.textinput import TextInput
+            is_new = index is None
+            field = TextInput(
+                text="" if is_new else self.memory[index],
+                hint_text="Co NEXUS ma zapamiętać?",
+                multiline=True,
+                size_hint_y=1,
+            )
+            form = BoxLayout(orientation="vertical", padding=10, spacing=8)
+            form.add_widget(field)
+            actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
+            save = Button(text="ZAPISZ")
+            cancel = Button(text="ANULUJ")
+            actions.add_widget(save)
+            actions.add_widget(cancel)
+            form.add_widget(actions)
+            editor = Popup(title="NOWA INFORMACJA" if is_new else "EDYTUJ PAMIĘĆ",
+                           content=form, size_hint=(0.9, 0.55))
+
+            def save_item(*_):
+                value = field.text.strip()[:500]
+                if value:
+                    if is_new:
+                        if len(self.memory) >= 50:
+                            self.popup("Limit pamięci", "Możesz zapisać maksymalnie 50 informacji.")
+                            return
+                        self.memory.append(value)
+                    else:
+                        self.memory[index] = value
+                    self.persist()
+                    refresh()
+                editor.dismiss()
+
+            save.bind(on_release=save_item)
+            cancel.bind(on_release=editor.dismiss)
+            editor.open()
+
+        def delete_memory(index):
+            del self.memory[index]
+            self.persist()
+            refresh()
+
+        add = Button(text="DODAJ INFORMACJĘ", size_hint_y=None, height=46)
+        close = Button(text="ZAMKNIJ", size_hint_y=None, height=42)
+        add.bind(on_release=lambda *_: edit_memory())
+        close.bind(on_release=popup.dismiss)
+        content.add_widget(add)
+        content.add_widget(close)
+        refresh()
+        popup.open()
+
+    def confirm_clear_history(self):
+        content = BoxLayout(orientation="vertical", padding=12, spacing=12)
+        content.add_widget(Label(text="Usunąć całą lokalną historię rozmów?"))
+        actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
+        popup = Popup(title="Potwierdź", content=content, size_hint=(0.85, 0.3))
+        yes = __import__("kivy.uix.button", fromlist=["Button"]).Button(text="Usuń")
+        no = __import__("kivy.uix.button", fromlist=["Button"]).Button(text="Anuluj")
+        actions.add_widget(yes)
+        actions.add_widget(no)
+        content.add_widget(actions)
+        yes.bind(on_release=lambda *_: self._clear_history(popup))
+        no.bind(on_release=popup.dismiss)
+        popup.open()
+
+    def _clear_history(self, popup):
+        self.history = []
+        self.persist()
+        self.render_history()
+        popup.dismiss()
+        self.chat_screen.status_text = "Historia wyczyszczona"
+
+    def popup(self, title, message):
+        Popup(title=title, content=Label(text=message), size_hint=(0.85, 0.3)).open()
+
+
+if __name__ == "__main__":
+    NexusApp().run()
