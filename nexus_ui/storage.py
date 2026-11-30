@@ -13,6 +13,8 @@ DEFAULT_SETTINGS = {
     "api_url": "https://nexus-ai-backend-4z66.onrender.com",
     "preferred_model": "auto",
     "response_length": "balanced",
+    "thinking_mode": "standard",
+    "multi_brain": False,
     "theme": "mint",
 }
 
