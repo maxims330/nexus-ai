@@ -1,0 +1,192 @@
+"""NEXUS AI Kivy application base — themes, splash, layout shell."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from kivy.app import App
+from kivy.clock import Clock
+from kivy.core.window import Window
+from kivy.lang import Builder
+from kivy.metrics import dp
+from kivy.properties import BooleanProperty, ListProperty, StringProperty
+from kivy.uix.floatlayout import FloatLayout
+from kivy.uix.screenmanager import ScreenManager
+from kivy.uix.widget import Widget
+
+from nexus_ui.kv_layout import KV
+from nexus_ui.settings_mixin import SettingsMixin
+from nexus_ui.storage import (
+    DEFAULT_SETTINGS,
+    is_valid_backend_url,
+    load_json,
+    sanitize_history,
+    sanitize_memory,
+    save_json,
+)
+from nexus_ui.themes import (
+    DEFAULT_THEME,
+    THEME_ORDER,
+    THEMES,
+    normalize_theme,
+)
+from nexus_ui.widgets import ChatEntry, ChatScreen, SettingsDrawer, SplashScreen
+
+
+class NexusAppBase(SettingsMixin, App):
+    title = "NEXUS AI"
+
+    c_bg = ListProperty([0.04, 0.055, 0.065, 1])
+    c_panel = ListProperty([0.045, 0.065, 0.078, 1])
+    c_card = ListProperty([0.075, 0.105, 0.125, 1])
+    c_card_press = ListProperty([0.11, 0.16, 0.18, 1])
+    c_accent = ListProperty([0.09, 0.42, 0.39, 1])
+    c_accent_press = ListProperty([0.12, 0.53, 0.48, 1])
+    c_accent_line = ListProperty([0.36, 0.86, 0.76, 0.9])
+    c_text = ListProperty([0.91, 0.96, 0.96, 1])
+    c_muted = ListProperty([0.48, 0.72, 0.70, 1])
+    c_hint = ListProperty([0.39, 0.49, 0.52, 1])
+    c_cursor = ListProperty([0.42, 0.88, 0.78, 1])
+    c_user_bar = ListProperty([0.34, 0.48, 0.51, 0.75])
+    c_assistant_bar = ListProperty([0.34, 0.83, 0.73, 0.88])
+    c_divider = ListProperty([0.20, 0.43, 0.43, 0.75])
+    c_overlay = ListProperty([0, 0, 0, 0.45])
+    c_splash_tint = ListProperty([1, 1, 1, 0.82])
+    c_chat_tint = ListProperty([1, 1, 1, 0.55])
+
+    theme_name = StringProperty(DEFAULT_THEME)
+    drawer_open = BooleanProperty(False)
+
+    def build(self):
+        Window.clearcolor = THEMES[DEFAULT_THEME]["bg"]
+        Window.softinput_mode = "below_target"
+
+        data_dir = Path(self.user_data_dir)
+        data_dir.mkdir(parents=True, exist_ok=True)
+        self.settings_path = data_dir / "settings.json"
+        self.history_path = data_dir / "history.json"
+        self.memory_path = data_dir / "memory.json"
+
+        icon = Path(__file__).resolve().parent.parent / "assets" / "nexus_icon.png"
+        if icon.is_file():
+            self.icon = str(icon)
+
+        self.settings = load_json(self.settings_path, DEFAULT_SETTINGS)
+        url = str(self.settings.get("api_url") or "").strip()
+        if not is_valid_backend_url(url):
+            self.settings["api_url"] = DEFAULT_SETTINGS["api_url"]
+            save_json(self.settings_path, self.settings)
+        else:
+            self.settings["api_url"] = url.rstrip("/")
+
+        self.history = sanitize_history(load_json(self.history_path, []))
+        self.memory = sanitize_memory(load_json(self.memory_path, []))
+        self.model_options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
+        self.model_display_to_id = {self.model_options[0]["label"]: "auto"}
+        self.request_in_progress = False
+        self.last_model_report = {
+            "models_used": [],
+            "model_answers": [],
+            "synthesis_model": None,
+            "errors": [],
+        }
+
+        theme = normalize_theme(self.settings.get("theme"))
+        self.settings["theme"] = theme
+        self._apply_theme_colors(theme)
+
+        Builder.load_string(KV)
+
+        self.root_layout = FloatLayout()
+        self.sm = ScreenManager(size_hint=(1, 1), pos_hint={"x": 0, "y": 0})
+        self.splash_screen = SplashScreen()
+        self.chat_screen = ChatScreen()
+        self.sm.add_widget(self.splash_screen)
+        self.sm.add_widget(self.chat_screen)
+        self.sm.current = "splash"
+        self.root_layout.add_widget(self.sm)
+
+        self.scrim = Widget(size_hint=(1, 1), opacity=0)
+        self.scrim.bind(on_touch_down=self._on_scrim_touch)
+        self.root_layout.add_widget(self.scrim)
+
+        self.drawer = SettingsDrawer(size_hint=(None, 1), width=dp(300), x=-dp(300), y=0)
+        self.root_layout.add_widget(self.drawer)
+
+        Clock.schedule_once(lambda _dt: self.render_history(), 0)
+        Clock.schedule_once(self._finish_splash, 1.5)
+        Clock.schedule_once(lambda _dt: self.refresh_available_models(), 0.6)
+        Clock.schedule_once(lambda _dt: self.probe_backend(silent=True), 1.0)
+        return self.root_layout
+
+    def _apply_theme_colors(self, key: str) -> None:
+        key = normalize_theme(key)
+        palette = THEMES[key]
+        self.theme_name = key
+        self.c_bg = list(palette["bg"])
+        self.c_panel = list(palette["panel"])
+        self.c_card = list(palette["card"])
+        self.c_card_press = list(palette["card_press"])
+        self.c_accent = list(palette["accent"])
+        self.c_accent_press = list(palette["accent_press"])
+        self.c_accent_line = list(palette["accent_line"])
+        self.c_text = list(palette["text"])
+        self.c_muted = list(palette["muted"])
+        self.c_hint = list(palette["hint"])
+        self.c_cursor = list(palette["cursor"])
+        self.c_user_bar = list(palette["user_bar"])
+        self.c_assistant_bar = list(palette["assistant_bar"])
+        self.c_divider = list(palette["divider"])
+        self.c_overlay = list(palette["overlay"])
+        self.c_splash_tint = list(palette["splash_tint"])
+        self.c_chat_tint = list(palette["chat_tint"])
+        Window.clearcolor = palette["bg"]
+
+    def apply_theme(self, key: str, persist: bool = True) -> None:
+        key = normalize_theme(key)
+        self._apply_theme_colors(key)
+        self.settings["theme"] = key
+        if persist:
+            self.persist()
+        self.render_history()
+
+    def cycle_theme(self) -> None:
+        try:
+            idx = THEME_ORDER.index(self.theme_name)
+        except ValueError:
+            idx = 0
+        self.apply_theme(THEME_ORDER[(idx + 1) % len(THEME_ORDER)])
+        self.chat_screen.status_text = "Motyw: " + THEMES[self.theme_name]["label"]
+
+    def persist(self) -> None:
+        save_json(self.settings_path, self.settings)
+        save_json(self.history_path, self.history[-100:])
+        save_json(self.memory_path, self.memory)
+
+    def _finish_splash(self, _dt=0) -> None:
+        if self.sm.current == "splash":
+            self.sm.current = "chat"
+
+    def _on_scrim_touch(self, _widget, touch):
+        if self.drawer_open and self.scrim.collide_point(*touch.pos):
+            if not self.drawer.collide_point(*touch.pos):
+                self.close_settings_drawer()
+                return True
+        return False
+
+    def render_history(self) -> None:
+        if not hasattr(self, "chat_screen"):
+            return
+        container = self.chat_screen.ids.messages
+        container.clear_widgets()
+        if not self.history:
+            self.add_bubble("Czesc! Jestem NEXUS. Napisz, w czym moge pomoc.", "assistant")
+        else:
+            for item in self.history[-100:]:
+                self.add_bubble(item["content"], item["role"])
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
+
+    def add_bubble(self, text: str, role: str) -> None:
+        self.chat_screen.ids.messages.add_widget(
+            ChatEntry(content=str(text), role=role, size_hint_x=1)
+        )
