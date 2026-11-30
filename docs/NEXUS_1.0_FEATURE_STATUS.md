@@ -1,46 +1,23 @@
-# NEXUS AI — Feature status (honest)
+# NEXUS AI — Feature status (0.5.0)
 
-Branch: `fix/nexus-complete-overhaul`  
-Baseline commit for this matrix wave: after multi-conversation store.
+Branch: `fix/nexus-complete-overhaul`
 
-Legend:
+Legend: **A** tested unit/CI · **B** implemented partial / needs external config · **C** not implemented
 
-- **A** = DZIALA I ZOSTALA PRZETESTOWANA (unit/CI)
-- **B** = ZAIMPLEMENTOWANA CZESCIOWO / WYMAGA KONFIGURACJI LUB UI WIRE-UP
-- **C** = NIEZREALIZOWANA (brak dzialajacej implementacji)
+| Funkcja | Status | Uwaga |
+|---------|--------|-------|
+| Multi-conversation store | A | conversations.py |
+| Multi-chat UI (lista, nowy czat, pin, delete, search) | B | UI + store podpiete; brak testu na urzadzeniu |
+| Pelnoekranowe ustawienia | B | SettingsScreen |
+| Hub status | B | lokalny status, bez atrap integracji |
+| Copy / retry odpowiedzi | B | Clipboard + ponowienie |
+| Plus / zalaczniki | B | etykiety lokalne; backend /chat to tekst |
+| Motywy x5 | A | |
+| Thinking mode (fast/standard/deep) | B | mapowane na response_length + pole w payload |
+| Multi-Brain flag | B | flaga w settings/payload; wymaga CORE |
+| Dynamiczna lista modeli | B | UI gotowe; produkcja `/models` = 404 |
+| Image gen / Code Lab / GitHub / Agent / Voice / Offline | C | wymagaja API/OAuth/sandbox |
+| Zrzuty z emulatora | C | brak emulatora w srodowisku |
+| APK 0.5.0 | B | po zielonym Actions |
 
-| Funkcja | Status | Dowod / uwaga |
-|---------|--------|----------------|
-| Modularny pakiet `nexus_ui` | A | test_overhaul_core, CI validate |
-| 5 motywow (MINT default) | A | themes.py + tests |
-| HTTPS-only URL validation | A | storage tests |
-| Send guard / unlock | A | app.py + tests |
-| Probe backend /models 404 safe | A | settings_mixin |
-| Multi-conversation store (create/rename/pin/archive/search/persist) | A | conversations.py + test_conversations |
-| Multi-conversation UI (lista rozmow w aplikacji) | B | store gotowy; ekran listy nie jest jeszcze podpiety pod KV |
-| ChatGPT-like message actions (copy/retry/edit) | C | |
-| Zalaczniki zdjec/plikow | C | wymaga uprawnien i pickerow Android |
-| Pelnoekranowe ustawienia per kategoria | C | nadal drawer |
-| Dynamiczna lista free/paid modeli z OpenRouter | C | produkcja `/models` = 404 |
-| Multi-Brain UI | C | backend CORE ma czesciowa synteze |
-| Image generation | C | brak klucza i integracji |
-| Code Lab + sandbox | C | wymaga izolacji |
-| GitHub OAuth / self-repair | C | wymaga App/OAuth |
-| Agent wieloetapowy | C | |
-| Glos | C | |
-| Offline / Ollama | C | |
-| Command Center / Black Box UI | C | |
-| Zrzuty ekranu z emulatora | C | brak emulatora w srodowisku agenta |
-| APK build | B | CI workflow; artefakt tylko po zielonym run |
-
-## Backend production (verified probe)
-
-- `GET /health` → 200, stary kontrakt (bez `core_ready` w typowej odpowiedzi)
-- `GET /models` → **404**
-
-Redeploy backendu z repo + sekrety providerow jest **wymagany** do pelnej listy modeli i stabilnego `/chat`.
-
-## Zasada anty-atrapa
-
-Nie dodano przyciskow GitHub / Code Lab / Multi-Brain / Image / Voice, ktore tylko pokazuja "wkrótce".  
-Najpierw store i testy multi-chat; UI listy rozmow to nastepny konkretny krok wire-up.
+Honest note: attachments are local labels until a file-upload endpoint exists.
