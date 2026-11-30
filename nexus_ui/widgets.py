@@ -1,4 +1,4 @@
-"""UI widget classes for NEXUS."""
+"""UI widget classes for NEXUS 0.5."""
 
 from kivy.clock import Clock
 from kivy.metrics import dp
@@ -40,7 +40,23 @@ class SplashScreen(Screen):
 
 class ChatScreen(Screen):
     status_text = StringProperty("")
+    model_label = StringProperty("auto")
+    chat_title = StringProperty("Nowa rozmowa")
+
+
+class HistoryScreen(Screen):
+    pass
+
+
+class SettingsScreen(Screen):
+    pass
+
+
+class HubScreen(Screen):
+    status_text = StringProperty("")
 
 
 class SettingsDrawer(BoxLayout):
+    """Legacy side drawer kept for compatibility during transition."""
+
     pass
