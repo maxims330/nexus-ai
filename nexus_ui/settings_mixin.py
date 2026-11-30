@@ -1,4 +1,4 @@
-"""Drawer, models, backend probe mixin."""
+"""Models, backend probe, and settings navigation mixin."""
 
 import requests
 from kivy.animation import Animation
@@ -12,7 +12,10 @@ from nexus_ui.themes import THEMES, label_to_key, normalize_theme, theme_labels
 
 class SettingsMixin:
     def open_settings_drawer(self) -> None:
-        self._fill_drawer_fields()
+        # Prefer full-screen settings in 0.5.0; keep drawer API for older callbacks.
+        if hasattr(self, "go_settings"):
+            self.go_settings()
+            return
         self.drawer_open = True
         self.scrim.opacity = 1
         self.drawer.width = min(dp(320), max(dp(260), Window.width * 0.88))
@@ -24,54 +27,11 @@ class SettingsMixin:
         Animation(x=-self.drawer.width, duration=0.18, t="in_cubic").start(self.drawer)
 
     def _fill_drawer_fields(self) -> None:
-        ids = self.drawer.ids
-        ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
-        ids.personality.text = self.settings.get("personality", DEFAULT_SETTINGS["personality"])
-        ids.custom_instructions.text = self.settings.get("custom_instructions", "")
-        ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
-        ids.theme_select.values = theme_labels()
-        ids.theme_select.text = THEMES[normalize_theme(self.settings.get("theme"))]["label"]
-        ids.model_select.values = tuple(item["label"] for item in self.model_options)
-        selected = self.settings.get("preferred_model", "auto")
-        ids.model_select.text = next(
-            (item["label"] for item in self.model_options if item["id"] == selected),
-            self.model_options[0]["label"],
-        )
-        length_map = {"short": "Krotka", "balanced": "Standardowa", "detailed": "Rozwinieta"}
-        ids.response_length.text = length_map.get(
-            self.settings.get("response_length", "balanced"), "Standardowa"
-        )
+        return
 
     def save_settings_from_drawer(self) -> None:
-        ids = self.drawer.ids
-        name = ids.assistant_name.text.strip()[:32] or "NEXUS"
-        url = ids.api_url.text.strip().rstrip("/")
-        if not is_valid_backend_url(url):
-            self.popup(
-                "Nieprawidlowy adres",
-                "Podaj poprawny adres HTTPS bez loginu, hasla i parametrow URL.",
-            )
-            return
-        theme_key = label_to_key(ids.theme_select.text)
-        self.settings.update(
-            {
-                "assistant_name": name,
-                "personality": ids.personality.text,
-                "custom_instructions": ids.custom_instructions.text.strip()[:2000],
-                "api_url": url,
-                "preferred_model": self.model_display_to_id.get(ids.model_select.text, "auto"),
-                "response_length": {
-                    "Krotka": "short",
-                    "Standardowa": "balanced",
-                    "Rozwinieta": "detailed",
-                }.get(ids.response_length.text, "balanced"),
-                "theme": theme_key,
-            }
-        )
-        self.apply_theme(theme_key, persist=True)
-        self.close_settings_drawer()
-        self.chat_screen.status_text = "Ustawienia zapisane"
-        self.refresh_available_models()
+        if hasattr(self, "save_settings_screen"):
+            self.save_settings_screen()
 
     def probe_backend(self, silent: bool = False) -> None:
         import threading
@@ -99,7 +59,7 @@ class SettingsMixin:
                 elif ready is True:
                     msg = "Serwer HTTPS i NEXUS CORE gotowe."
                 Clock.schedule_once(lambda _dt, m=msg: self._set_connection_hint(m), 0)
-                if not silent:
+                if not silent and hasattr(self, "chat_screen"):
                     Clock.schedule_once(
                         lambda _dt, m=msg: setattr(self.chat_screen, "status_text", m), 0
                     )
@@ -132,8 +92,10 @@ class SettingsMixin:
             )
 
     def _set_connection_hint(self, message: str) -> None:
-        if "connection_hint" in self.drawer.ids:
-            self.drawer.ids.connection_hint.text = message
+        if hasattr(self, "chat_screen"):
+            self.chat_screen.status_text = message
+        if hasattr(self, "hub_screen"):
+            self.hub_screen.status_text = message
 
     def refresh_available_models(self) -> None:
         import threading
@@ -180,19 +142,22 @@ class SettingsMixin:
     def _apply_model_options(self, options) -> None:
         self.model_options = options
         self.model_display_to_id = {item["label"]: item["id"] for item in options}
-        if "model_select" in self.drawer.ids:
-            spinner = self.drawer.ids.model_select
-            spinner.values = tuple(item["label"] for item in options)
-            selected = self.settings.get("preferred_model", "auto")
-            spinner.text = next(
-                (item["label"] for item in options if item["id"] == selected),
-                options[0]["label"],
-            )
+        for screen in (getattr(self, "settings_screen", None), getattr(self, "drawer", None)):
+            if screen is None:
+                continue
+            if "model_select" in getattr(screen, "ids", {}):
+                spinner = screen.ids.model_select
+                spinner.values = tuple(item["label"] for item in options)
+                selected = self.settings.get("preferred_model", "auto")
+                spinner.text = next(
+                    (item["label"] for item in options if item["id"] == selected),
+                    options[0]["label"],
+                )
         count = max(0, len(options) - 1)
         self._set_models_hint(
             "Dostepne modele: {}".format(count) if count else "Tryb automatyczny (brak listy)."
         )
 
     def _set_models_hint(self, message: str) -> None:
-        if "models_hint" in self.drawer.ids:
-            self.drawer.ids.models_hint.text = message
+        if hasattr(self, "chat_screen"):
+            self.chat_screen.status_text = message
