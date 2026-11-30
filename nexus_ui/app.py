@@ -50,7 +50,7 @@ class NexusApp(NexusAppBase):
         send_btn = self.chat_screen.ids.get("send_btn")
         if send_btn is not None:
             send_btn.disabled = False
-            send_btn.text = "WYSLij".upper().replace("WSLIJ", "WYSLIJ") if False else "WYSLIJ"
+            send_btn.text = "WYSLIJ"
 
     def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot):
         base = str(settings_snapshot.get("api_url", "")).rstrip("/")
