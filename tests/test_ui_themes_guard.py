@@ -9,6 +9,7 @@ UI_MODULES = (
     "nexus_ui/__init__.py",
     "nexus_ui/themes.py",
     "nexus_ui/storage.py",
+    "nexus_ui/conversations.py",
     "nexus_ui/widgets.py",
     "nexus_ui/kv_layout.py",
     "nexus_ui/settings_mixin.py",
@@ -19,7 +20,6 @@ UI_MODULES = (
 
 
 def load_app_source() -> str:
-    """Load modular nexus_ui sources used by the Android entry point."""
     parts = []
     for name in UI_MODULES:
         path = ROOT / name
@@ -62,11 +62,20 @@ class TestMainPyStructure(unittest.TestCase):
             "is_valid_backend_url",
             "softinput_mode",
             "probe_backend",
+            "ConversationStore",
+            "new_conversation",
+            "go_history",
+            "go_settings",
+            "go_hub",
+            "copy_last_assistant",
+            "retry_last",
+            "open_plus_menu",
+            "thinking_mode",
         ):
             self.assertIn(name, self.source)
 
     def test_version_bumped(self):
-        self.assertIn('__version__ = "0.4.0"', self.source)
+        self.assertIn('__version__ = "0.5.0"', self.source)
 
 
 if __name__ == "__main__":
