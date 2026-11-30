@@ -1,3 +1,5 @@
+# .github/workflows/build-apk.yml
+
 name: Build NEXUS AI APK
 
 on:
@@ -6,6 +8,7 @@ on:
     branches:
       - feature/nexus-mobile-integration
       - feature/chat-ux-refresh
+      - fix/nexus-crash-ui-refresh
 
 jobs:
   build:
