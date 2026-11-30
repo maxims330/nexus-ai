@@ -10,6 +10,7 @@ UI_MODULES = (
     "nexus_ui/themes.py",
     "nexus_ui/storage.py",
     "nexus_ui/conversations.py",
+    "nexus_ui/reply_quality.py",
     "nexus_ui/widgets.py",
     "nexus_ui/kv_layout.py",
     "nexus_ui/settings_mixin.py",
@@ -71,11 +72,12 @@ class TestMainPyStructure(unittest.TestCase):
             "retry_last",
             "open_plus_menu",
             "thinking_mode",
+            "is_usable_reply",
         ):
             self.assertIn(name, self.source)
 
     def test_version_bumped(self):
-        self.assertIn('__version__ = "0.5.0"', self.source)
+        self.assertIn('__version__ = "0.5.1"', self.source)
 
 
 if __name__ == "__main__":
