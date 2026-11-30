@@ -1,0 +1,62 @@
+"""UI widget classes for NEXUS 0.5.2 — visual overhaul."""
+
+from kivy.clock import Clock
+from kivy.metrics import dp
+from kivy.properties import StringProperty
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.screenmanager import Screen
+from kivy.uix.textinput import TextInput
+
+
+class ChatInput(TextInput):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.bind(text=self._schedule_height, width=self._schedule_height)
+        Clock.schedule_once(self._update_height, 0)
+
+    def _schedule_height(self, *_args):
+        Clock.schedule_once(self._update_height, 0)
+
+    def _update_height(self, _dt=0):
+        available = max(self.width - dp(24), dp(40))
+        cpl = max(8, int(available / max(self.font_size * 0.55, 1)))
+        lines = 0
+        for line in (self.text or "").splitlines() or [""]:
+            lines += max(1, (len(line) + cpl - 1) // cpl)
+        line_h = max(self.line_height, self.font_size * 1.2)
+        self.height = min(dp(128), max(dp(44), lines * line_h + dp(16)))
+        if self.parent is not None:
+            self.parent.height = max(dp(60), self.height + dp(16))
+
+
+class ChatEntry(BoxLayout):
+    role = StringProperty("assistant")
+    content = StringProperty("")
+
+
+class SplashScreen(Screen):
+    pass
+
+
+class ChatScreen(Screen):
+    status_text = StringProperty("")
+    model_label = StringProperty("auto")
+    chat_title = StringProperty("Nowa rozmowa")
+
+
+class HistoryScreen(Screen):
+    pass
+
+
+class SettingsScreen(Screen):
+    pass
+
+
+class HubScreen(Screen):
+    status_text = StringProperty("")
+
+
+class SettingsDrawer(BoxLayout):
+    """Legacy side drawer kept for compatibility during transition."""
+
+    pass
