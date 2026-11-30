@@ -1,4 +1,4 @@
-"""NEXUS AI Kivy application base — themes, splash, layout shell."""
+"""NEXUS AI Kivy application base — multi-chat, themes, screens."""
 
 from __future__ import annotations
 
@@ -11,9 +11,10 @@ from kivy.lang import Builder
 from kivy.metrics import dp
 from kivy.properties import BooleanProperty, ListProperty, StringProperty
 from kivy.uix.floatlayout import FloatLayout
-from kivy.uix.screenmanager import ScreenManager
+from kivy.uix.screenmanager import ScreenManager, SlideTransition
 from kivy.uix.widget import Widget
 
+from nexus_ui.conversations import ConversationStore
 from nexus_ui.kv_layout import KV
 from nexus_ui.settings_mixin import SettingsMixin
 from nexus_ui.storage import (
@@ -30,7 +31,15 @@ from nexus_ui.themes import (
     THEMES,
     normalize_theme,
 )
-from nexus_ui.widgets import ChatEntry, ChatScreen, SettingsDrawer, SplashScreen
+from nexus_ui.widgets import (
+    ChatEntry,
+    ChatScreen,
+    HistoryScreen,
+    HubScreen,
+    SettingsDrawer,
+    SettingsScreen,
+    SplashScreen,
+)
 
 
 class NexusAppBase(SettingsMixin, App):
@@ -66,6 +75,7 @@ class NexusAppBase(SettingsMixin, App):
         self.settings_path = data_dir / "settings.json"
         self.history_path = data_dir / "history.json"
         self.memory_path = data_dir / "memory.json"
+        self.conversations_path = data_dir / "conversations.json"
 
         icon = Path(__file__).resolve().parent.parent / "assets" / "nexus_icon.png"
         if icon.is_file():
@@ -79,8 +89,17 @@ class NexusAppBase(SettingsMixin, App):
         else:
             self.settings["api_url"] = url.rstrip("/")
 
-        self.history = sanitize_history(load_json(self.history_path, []))
+        self.conversations = ConversationStore(self.conversations_path)
+        # Migrate legacy single history once into active conversation if empty.
+        legacy = sanitize_history(load_json(self.history_path, []))
+        active = self.conversations.active()
+        if legacy and not active.get("messages"):
+            self.conversations.set_messages(active["id"], legacy)
+            active = self.conversations.active()
+
+        self.history = list(active.get("messages") or [])
         self.memory = sanitize_memory(load_json(self.memory_path, []))
+        self.pending_attachments: list[dict] = []
         self.model_options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
         self.model_display_to_id = {self.model_options[0]["label"]: "auto"}
         self.request_in_progress = False
@@ -98,11 +117,24 @@ class NexusAppBase(SettingsMixin, App):
         Builder.load_string(KV)
 
         self.root_layout = FloatLayout()
-        self.sm = ScreenManager(size_hint=(1, 1), pos_hint={"x": 0, "y": 0})
+        self.sm = ScreenManager(
+            size_hint=(1, 1),
+            pos_hint={"x": 0, "y": 0},
+            transition=SlideTransition(duration=0.18),
+        )
         self.splash_screen = SplashScreen()
         self.chat_screen = ChatScreen()
-        self.sm.add_widget(self.splash_screen)
-        self.sm.add_widget(self.chat_screen)
+        self.history_screen = HistoryScreen()
+        self.settings_screen = SettingsScreen()
+        self.hub_screen = HubScreen()
+        for screen in (
+            self.splash_screen,
+            self.chat_screen,
+            self.history_screen,
+            self.settings_screen,
+            self.hub_screen,
+        ):
+            self.sm.add_widget(screen)
         self.sm.current = "splash"
         self.root_layout.add_widget(self.sm)
 
@@ -113,11 +145,18 @@ class NexusAppBase(SettingsMixin, App):
         self.drawer = SettingsDrawer(size_hint=(None, 1), width=dp(300), x=-dp(300), y=0)
         self.root_layout.add_widget(self.drawer)
 
+        self._sync_chat_header()
         Clock.schedule_once(lambda _dt: self.render_history(), 0)
-        Clock.schedule_once(self._finish_splash, 1.5)
+        Clock.schedule_once(self._finish_splash, 1.35)
         Clock.schedule_once(lambda _dt: self.refresh_available_models(), 0.6)
         Clock.schedule_once(lambda _dt: self.probe_backend(silent=True), 1.0)
         return self.root_layout
+
+    def _sync_chat_header(self) -> None:
+        active = self.conversations.active()
+        self.chat_screen.chat_title = str(active.get("title") or "Nowa rozmowa")
+        model = self.settings.get("preferred_model", "auto")
+        self.chat_screen.model_label = str(model)
 
     def _apply_theme_colors(self, key: str) -> None:
         key = normalize_theme(key)
@@ -160,8 +199,12 @@ class NexusAppBase(SettingsMixin, App):
 
     def persist(self) -> None:
         save_json(self.settings_path, self.settings)
-        save_json(self.history_path, self.history[-100:])
         save_json(self.memory_path, self.memory)
+        # Keep conversations as source of truth; mirror active history for compatibility.
+        active_id = self.conversations.active_id
+        if active_id:
+            self.conversations.set_messages(active_id, self.history)
+        save_json(self.history_path, self.history[-100:])
 
     def _finish_splash(self, _dt=0) -> None:
         if self.sm.current == "splash":
@@ -174,9 +217,25 @@ class NexusAppBase(SettingsMixin, App):
                 return True
         return False
 
+    def go_chat(self) -> None:
+        self.sm.current = "chat"
+
+    def go_history(self) -> None:
+        self.refresh_history_list()
+        self.sm.current = "history"
+
+    def go_settings(self) -> None:
+        self._fill_settings_screen()
+        self.sm.current = "settings"
+
+    def go_hub(self) -> None:
+        self.refresh_hub_status()
+        self.sm.current = "hub"
+
     def render_history(self) -> None:
         if not hasattr(self, "chat_screen"):
             return
+        self._sync_chat_header()
         container = self.chat_screen.ids.messages
         container.clear_widgets()
         if not self.history:
