@@ -1,0 +1,287 @@
+                size_hint_y: None
+                height: dp(20)
+                font_size: "11sp"
+                color: (0.72, 0.81, 0.82, 1)
+                halign: "left"
+                text_size: self.size
+            NexusSpinner:
+                id: response_length
+                text: "Standardowa"
+                values: ("Krótka", "Standardowa", "Rozwinięta")
+                size_hint_y: None
+                height: dp(48)
+            Label:
+                id: models_hint
+                text: "Lista modeli pobierana z serwera."
+                size_hint_y: None
+                height: dp(30)
+                font_size: "10sp"
+                color: (0.52, 0.65, 0.66, 1)
+                halign: "left"
+                text_size: self.size
+            Label:
+                text: "WŁASNE INSTRUKCJE"
+                size_hint_y: None
+                height: dp(22)
+                font_size: "10sp"
+                color: (0.43, 0.86, 0.76, 1)
+                bold: True
+                halign: "left"
+                text_size: self.size
+            NexusField:
+                id: custom_instructions
+                hint_text: "Jak NEXUS ma się zachowywać?"
+                multiline: True
+                size_hint_y: None
+                height: dp(112)
+            Label:
+                text: "POŁĄCZENIE"
+                size_hint_y: None
+                height: dp(22)
+                font_size: "10sp"
+                color: (0.43, 0.86, 0.76, 1)
+                bold: True
+                halign: "left"
+                text_size: self.size
+            NexusField:
+                id: api_url
+                hint_text: "Adres HTTPS serwera"
+                multiline: False
+                size_hint_y: None
+                height: dp(48)
+            Label:
+                text: "Klucze API pozostają na serwerze. Połączenie jest szyfrowane HTTPS."
+                size_hint_y: None
+                height: dp(30)
+                font_size: "10sp"
+                color: (0.52, 0.65, 0.66, 1)
+                halign: "left"
+                text_size: self.size
+            BoxLayout:
+                size_hint_y: None
+                height: dp(48)
+                spacing: dp(9)
+                NexusButton:
+                    text: "ZAPISZ"
+                    accent: True
+                    on_release: app.save_settings()
+                NexusButton:
+                    text: "WRÓĆ DO CZATU"
+                    on_release: app.open_chat()
+            NexusButton:
+                text: "PAMIĘĆ NEXUSA"
+                size_hint_y: None
+                height: dp(44)
+                on_release: app.open_memory_manager()
+            NexusButton:
+                text: "WYCZYŚĆ HISTORIĘ"
+                size_hint_y: None
+                height: dp(44)
+                on_release: app.confirm_clear_history()
+"""
+
+class ChatInput(TextInput):
+    """Chat input with a growing text area; leave Android IME focus to Kivy."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.bind(text=self._schedule_height_update, width=self._schedule_height_update)
+        Clock.schedule_once(self._update_height, 0)
+
+    def _schedule_height_update(self, *_args):
+        Clock.schedule_once(self._update_height, 0)
+
+    def _update_height(self, _dt=0):
+        # Estimate wrapped lines from the available width. The input grows
+        # with the text, then becomes internally scrollable at the cap.
+        available_width = max(self.width - dp(24), dp(40))
+        chars_per_line = max(8, int(available_width / max(self.font_size * 0.55, 1)))
+        lines = 0
+        for line in (self.text or "").splitlines():
+            lines += max(1, (len(line) + chars_per_line - 1) // chars_per_line)
+        line_height = max(self.line_height, self.font_size * 1.2)
+        self.height = min(dp(132), max(dp(44), lines * line_height + dp(18)))
+        if self.parent is not None:
+            self.parent.height = max(dp(58), self.height + dp(12))
+
+
+class ChatEntry(BoxLayout):
+    role = StringProperty("assistant")
+    content = StringProperty("")
+
+
+class SplashScreen(Screen):
+    pass
+
+
+class ChatScreen(Screen):
+    status_text = StringProperty("")
+
+
+class SettingsScreen(Screen):
+    pass
+
+
+def load_json(path, default):
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, type(default)) else default.copy()
+    except (OSError, ValueError):
+        return default.copy()
+
+
+def is_valid_backend_url(value):
+    try:
+        parsed = urlsplit((value or "").strip())
+        return (
+            parsed.scheme == "https"
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and parsed.port in (None, 443)
+            and not parsed.query
+            and not parsed.fragment
+        )
+    except ValueError:
+        return False
+
+
+class NexusApp(App):
+    title = "NEXUS AI"
+
+    def build(self):
+        # Android: pan the window to keep the focused chat input above
+        # the soft keyboard. Some Android devices do not resize Kivy windows
+        # reliably when the IME opens, which can hide the entire composer.
+        Window.softinput_mode = "below_target"
+        global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE
+        APP_DIR = Path(self.user_data_dir)
+        icon_path = Path(__file__).resolve().parent / "assets" / "nexus_icon.png"
+        if icon_path.is_file():
+            self.icon = str(icon_path)
+        APP_DIR.mkdir(parents=True, exist_ok=True)
+        SETTINGS_FILE = APP_DIR / "settings.json"
+        HISTORY_FILE = APP_DIR / "history.json"
+        MEMORY_FILE = APP_DIR / "memory.json"
+
+        self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
+        # Keep the backend URL in the app's private settings file. If an older
+        # installation has no URL (or an empty/invalid value), restore the
+        # deployed HTTPS endpoint and persist it immediately.
+        saved_api_url = str(self.settings.get("api_url") or "").strip()
+        if not is_valid_backend_url(saved_api_url):
+            self.settings["api_url"] = DEFAULT_SETTINGS["api_url"]
+            SETTINGS_FILE.write_text(
+                json.dumps(self.settings, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        else:
+            self.settings["api_url"] = saved_api_url.rstrip("/")
+        self.history = load_json(HISTORY_FILE, [])
+        self.memory = load_json(MEMORY_FILE, [])
+        self.memory = [item[:500] for item in self.memory if isinstance(item, str) and item.strip()][:50]
+        self.history = [m for m in self.history if isinstance(m, dict)
+                        and m.get("role") in ("user", "assistant")
+                        and isinstance(m.get("content"), str)]
+        self.last_model_report = {"models_used": [], "model_answers": [], "synthesis_model": None, "errors": []}
+        self.model_options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
+        self.model_display_to_id = {self.model_options[0]["label"]: "auto"}
+        Builder.load_string(KV)
+        self.sm = ScreenManager()
+        self.splash_screen = SplashScreen()
+        self.chat_screen = ChatScreen()
+        self.settings_screen = SettingsScreen()
+        self.sm.add_widget(self.splash_screen)
+        self.sm.add_widget(self.chat_screen)
+        self.sm.add_widget(self.settings_screen)
+        self.sm.current = "splash"
+        Clock.schedule_once(lambda _dt: self.render_history(), 0)
+        Clock.schedule_once(self._finish_splash, 1.6)
+        Clock.schedule_once(lambda _dt: self.refresh_available_models(), 0.8)
+        return self.sm
+
+    def _finish_splash(self, _dt=0):
+        if self.sm and self.sm.current == "splash":
+            self.sm.current = "chat"
+
+    def persist(self):
+        SETTINGS_FILE.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8")
+        HISTORY_FILE.write_text(json.dumps(self.history[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
+        MEMORY_FILE.write_text(json.dumps(self.memory, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def render_history(self):
+        container = self.chat_screen.ids.messages
+        container.clear_widgets()
+        if not self.history:
+            self.add_bubble("Cześć! Jestem NEXUS. Napisz, w czym mogę pomóc.", "assistant")
+        else:
+            for item in self.history[-100:]:
+                self.add_bubble(item["content"], item["role"])
+        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.1)
+
+    def add_bubble(self, text, role):
+        entry = ChatEntry(content=str(text), role=role, size_hint_x=1)
+        self.chat_screen.ids.messages.add_widget(entry)
+
+    def open_settings(self):
+        ids = self.settings_screen.ids
+        ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
+        ids.personality.text = self.settings.get("personality", DEFAULT_SETTINGS["personality"])
+        ids.custom_instructions.text = self.settings.get("custom_instructions", "")
+        ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
+        ids.model_select.values = tuple(item["label"] for item in self.model_options)
+        selected_model = self.settings.get("preferred_model", "auto")
+        ids.model_select.text = next(
+            (item["label"] for item in self.model_options if item["id"] == selected_model),
+            self.model_options[0]["label"],
+        )
+        length_labels = {"short": "Krótka", "balanced": "Standardowa", "detailed": "Rozwinięta"}
+        ids.response_length.text = length_labels.get(
+            self.settings.get("response_length", "balanced"), "Standardowa"
+        )
+        self.sm.current = "settings"
+
+    def refresh_available_models(self):
+        """Fetch the model list from the configured backend without blocking the UI."""
+        threading.Thread(target=self._load_available_models, daemon=True).start()
+
+    def _load_available_models(self):
+        base = str(self.settings.get("api_url", "")).rstrip("/")
+        if not base:
+            Clock.schedule_once(
+                lambda _dt: self._set_models_hint("Brak adresu serwera. Ustaw go w sekcji połączenia."),
+                0,
+            )
+            return
+        try:
+            response = requests.get(base + "/models", timeout=15)
+            response.raise_for_status()
+            payload = response.json()
+            discovered = payload.get("models", [])
+            options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
+            for item in discovered:
+                if not isinstance(item, dict):
+                    continue
+                model_id = str(item.get("id") or "").strip()
+                model_name = str(item.get("model") or item.get("name") or model_id).strip()
+                provider = str(item.get("provider") or "").strip()
+                if model_id:
+                    label = "{}  ·  {}".format(model_name, provider) if provider else model_name
+                    options.append({"id": model_id, "label": label})
+            Clock.schedule_once(lambda _dt: self._apply_model_options(options), 0)
+        except (requests.RequestException, ValueError, TypeError):
+            Clock.schedule_once(
+                lambda _dt: self._set_models_hint(
+                    "Nie udało się pobrać listy. Sprawdź połączenie lub aktualizację backendu."
+                ),
+                0,
+            )
+
+    def _apply_model_options(self, options):
+        self.model_options = options
+        self.model_display_to_id = {item["label"]: item["id"] for item in options}
+        if "model_select" in self.settings_screen.ids:
+            spinner = self.settings_screen.ids.model_select
+            spinner.values = tuple(item["label"] for item in options)
+            selected = self.settings.get("preferred_model", "auto")
