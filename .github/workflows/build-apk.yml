@@ -55,6 +55,10 @@ jobs:
         run: |
           test -f main.py
           test -f buildozer.spec
+          test -d nexus_ui
+          test -f nexus_ui/app.py
+          test -f nexus_ui/app_base.py
+          test -f nexus_ui/kv_layout.py
           echo "Building the tracked repository source: $(git rev-parse --short HEAD)"
 
       - name: Validate mobile app source
@@ -64,47 +68,43 @@ jobs:
           import py_compile
 
           root = Path(".")
-          part_names = [
-              "nexus_app_p1.txt",
-              "n_rest_1.txt",
-              "n_rest_2.txt",
-              "n_rest_3.txt",
-              "n_rest_4.txt",
-              "n_rest_5.txt",
-              "n_rest_6.txt",
-              "n_rest_7.txt",
-              "n_rest_8.txt",
-              "n_rest_9.txt",
-          ]
-          if all((root / name).is_file() for name in part_names):
-              source = "".join((root / name).read_text(encoding="utf-8") for name in part_names)
-              assembled = root / "_assembled_main.py"
-              assembled.write_text(source, encoding="utf-8")
-              py_compile.compile(str(assembled), doraise=True)
-              print("Assembled split modules and compiled successfully.")
-          else:
-              source = (root / "main.py").read_text(encoding="utf-8")
-              py_compile.compile("main.py", doraise=True)
+          ui_dir = root / "nexus_ui"
+          if not ui_dir.is_dir():
+              raise SystemExit("Missing nexus_ui package")
+
+          modules = sorted(ui_dir.glob("*.py"))
+          if not modules:
+              raise SystemExit("nexus_ui has no Python modules")
+
+          for path in modules:
+              py_compile.compile(str(path), doraise=True)
+          py_compile.compile("main.py", doraise=True)
+
+          source = "\n".join(path.read_text(encoding="utf-8") for path in modules)
+          source += "\n" + (root / "main.py").read_text(encoding="utf-8")
 
           required = [
               '"api_url": "https://nexus-ai-backend-4z66.onrender.com"',
-              "class ChatInput(TextInput):",
+              "class ChatInput",
               "multiline: True",
               "do_wrap: True",
-              "def is_valid_backend_url(value):",
+              "def is_valid_backend_url",
               "memory_snapshot = list(self.memory[:50])",
               'data.get("models_used", [])',
               'data.get("model_answers", [])',
-              "def show_model_report(self):",
               'requests.post(base + "/chat"',
               "request_in_progress",
               "SettingsDrawer",
               '"theme": "mint"',
+              "probe_backend",
+              "c_accent",
           ]
           missing = [item for item in required if item not in source]
           if missing:
               raise SystemExit("Brak wymaganych elementow integracji: " + ", ".join(missing))
-          print("Mobile/backend contract checks passed.")
+          if "verify=False" in source:
+              raise SystemExit("SSL verification must not be disabled")
+          print("Mobile/backend contract checks passed for modular nexus_ui.")
           PY
 
       - name: Run backend regression tests
@@ -169,6 +169,7 @@ jobs:
                   "Server/test tooling leaked into APK: " + ", ".join(leaked[:20])
               )
           print("APK contains no backend, NEXUS CORE, test, or script packages.")
+          print("APK path:", apks[0], "size:", apks[0].stat().st_size)
           PY
 
       - name: Upload APK
