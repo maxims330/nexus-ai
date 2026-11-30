@@ -59,25 +59,51 @@ jobs:
 
       - name: Validate mobile app source
         run: |
-          python -m py_compile main.py
           python - <<'PY'
           from pathlib import Path
-          source = Path("main.py").read_text(encoding="utf-8")
+          import py_compile
+
+          root = Path(".")
+          part_names = [
+              "nexus_app_p1.py",
+              "n_rest_1.py",
+              "n_rest_2.py",
+              "n_rest_3.py",
+              "n_rest_4.py",
+              "n_rest_5.py",
+              "n_rest_6.py",
+              "n_rest_7.py",
+              "n_rest_8.py",
+              "n_rest_9.py",
+          ]
+          if all((root / name).is_file() for name in part_names):
+              source = "".join((root / name).read_text(encoding="utf-8") for name in part_names)
+              assembled = root / "_assembled_main.py"
+              assembled.write_text(source, encoding="utf-8")
+              py_compile.compile(str(assembled), doraise=True)
+              print("Assembled split modules and compiled successfully.")
+          else:
+              source = (root / "main.py").read_text(encoding="utf-8")
+              py_compile.compile("main.py", doraise=True)
+
           required = [
               '"api_url": "https://nexus-ai-backend-4z66.onrender.com"',
-              'class ChatInput(TextInput):',
-              'multiline: True',
-              'do_wrap: True',
-              'def is_valid_backend_url(value):',
-              'memory_snapshot = list(self.memory[:50])',
+              "class ChatInput(TextInput):",
+              "multiline: True",
+              "do_wrap: True",
+              "def is_valid_backend_url(value):",
+              "memory_snapshot = list(self.memory[:50])",
               'data.get("models_used", [])',
               'data.get("model_answers", [])',
-              'def show_model_report(self):',
+              "def show_model_report(self):",
               'requests.post(base + "/chat"',
+              "request_in_progress",
+              "SettingsDrawer",
+              '"theme": "mint"',
           ]
           missing = [item for item in required if item not in source]
           if missing:
-              raise SystemExit("Brak wymaganych elementów integracji: " + ", ".join(missing))
+              raise SystemExit("Brak wymaganych elementow integracji: " + ", ".join(missing))
           print("Mobile/backend contract checks passed.")
           PY
 
