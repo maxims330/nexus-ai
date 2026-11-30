@@ -6,27 +6,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PART_NAMES = (
-    "nexus_app_p1.py",
-    "n_rest_1.py",
-    "n_rest_2.py",
-    "n_rest_3.py",
-    "n_rest_4.py",
-    "n_rest_5.py",
-    "n_rest_6.py",
-    "n_rest_7.py",
-    "n_rest_8.py",
-    "n_rest_9.py",
+    "nexus_app_p1.txt",
+    "n_rest_1.txt",
+    "n_rest_2.txt",
+    "n_rest_3.txt",
+    "n_rest_4.txt",
+    "n_rest_5.txt",
+    "n_rest_6.txt",
+    "n_rest_7.txt",
+    "n_rest_8.txt",
+    "n_rest_9.txt",
 )
 
 
 def load_app_source() -> str:
-    """Prefer assembled split modules; fall back to monolithic main.py."""
+    """Load the exact text fragments assembled by the Android entry point."""
     parts = []
     for name in PART_NAMES:
         path = ROOT / name
         if not path.is_file():
-            monolithic = ROOT / "main.py"
-            return monolithic.read_text(encoding="utf-8")
+            raise FileNotFoundError(f"Missing NEXUS source fragment: {name}")
         parts.append(path.read_text(encoding="utf-8"))
     return "".join(parts)
 
