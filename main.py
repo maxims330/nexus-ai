@@ -1,4 +1,5 @@
-__version__ = "0.2.0"
+
+__version__ = "0.2.1"
 
 import json
 import os
@@ -10,7 +11,7 @@ from kivy.app import App
 from kivy.core.window import Window
 from kivy.clock import Clock
 from kivy.lang import Builder
-from kivy.properties import StringProperty
+from kivy.properties import ListProperty, StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.popup import Popup
@@ -30,10 +31,30 @@ DEFAULT_SETTINGS = {
     "custom_instructions": "",
     # Adres HTTPS zostanie ustawiony po wdrożeniu backendu.
     "api_url": "",
+    "theme": "OBSIDIAN",
 }
 
 KV = r"""
 #:import dp kivy.metrics.dp
+
+<NexusButton@Button>:
+    background_normal: ""
+    background_down: ""
+    background_color: (0, 0, 0, 0)
+    color: app.theme_text
+    bold: True
+    canvas.before:
+        Color:
+            rgba: app.theme_button
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(11)]
+        Color:
+            rgba: app.theme_border
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(11))
+            width: 1.05
 
 <ChatBubble>:
     size_hint_y: None
@@ -45,7 +66,7 @@ KV = r"""
     color: (0.94, 0.94, 0.97, 1)
     canvas.before:
         Color:
-            rgba: (0.19, 0.045, 0.065, 1) if self.role == "assistant" else (0.105, 0.12, 0.16, 1)
+            rgba: app.bubble_assistant if self.role == "assistant" else app.bubble_user
         RoundedRectangle:
             pos: self.pos
             size: self.size
@@ -59,7 +80,7 @@ KV = r"""
         spacing: dp(10)
         canvas.before:
             Color:
-                rgba: (0.018, 0.02, 0.028, 1)
+                rgba: app.theme_bg
             Rectangle:
                 pos: self.pos
                 size: self.size
@@ -74,7 +95,7 @@ KV = r"""
                     text: "[b]N E X U S[/b]"
                     markup: True
                     font_size: "23sp"
-                    color: (0.96, 0.19, 0.25, 1)
+                    color: app.theme_accent
                     halign: "left"
                     valign: "bottom"
                     text_size: self.size
@@ -85,25 +106,25 @@ KV = r"""
                     halign: "left"
                     valign: "top"
                     text_size: self.size
-            Button:
+            NexusButton:
                 text: "+"
                 size_hint_x: None
                 width: dp(42)
                 background_normal: ""
-                background_color: (0.12, 0.12, 0.15, 1)
+                background_color: app.theme_button_alt
                 color: (0.95, 0.95, 0.97, 1)
                 font_size: "22sp"
                 on_release: app.confirm_new_chat()
-            Button:
+            NexusButton:
                 text: "MODELE"
                 size_hint_x: None
                 width: dp(78)
                 background_normal: ""
-                background_color: (0.09, 0.095, 0.12, 1)
+                background_color: app.theme_button_alt
                 color: (0.83, 0.84, 0.88, 1)
                 font_size: "10sp"
                 on_release: app.show_model_report()
-            Button:
+            NexusButton:
                 text: "⚙"
                 size_hint_x: None
                 width: dp(46)
@@ -128,7 +149,7 @@ KV = r"""
             spacing: dp(3)
             canvas.before:
                 Color:
-                    rgba: (0.055, 0.045, 0.06, 1)
+                    rgba: app.theme_panel
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
@@ -194,19 +215,20 @@ KV = r"""
                 multiline: False
                 background_normal: ""
                 background_active: ""
-                background_color: (0.065, 0.07, 0.09, 1)
+                background_color: app.theme_button_alt
                 foreground_color: (0.95, 0.95, 0.97, 1)
                 hint_text_color: (0.43, 0.44, 0.49, 1)
                 cursor_color: (0.96, 0.20, 0.27, 1)
                 padding: dp(10), dp(17)
                 on_text_validate: app.send_message()
-            Button:
-                text: "➤"
+            NexusButton:
+                text: "WYŚLIJ"
                 size_hint_x: None
-                width: dp(48)
+                width: dp(82)
                 background_normal: ""
-                background_color: (0.68, 0.055, 0.12, 1)
-                font_size: "20sp"
+                background_color: app.theme_button
+                font_size: "12sp"
+                id: send_button
                 on_release: app.send_message()
 
 <SettingsScreen>:
@@ -217,7 +239,7 @@ KV = r"""
         spacing: dp(11)
         canvas.before:
             Color:
-                rgba: (0.018, 0.02, 0.028, 1)
+                rgba: app.theme_bg
             Rectangle:
                 pos: self.pos
                 size: self.size
@@ -229,7 +251,7 @@ KV = r"""
                 text: "[b]SYSTEM SETTINGS[/b]"
                 markup: True
                 font_size: "21sp"
-                color: (0.96, 0.19, 0.25, 1)
+                color: app.theme_accent
                 halign: "left"
                 text_size: self.size
             Label:
@@ -243,7 +265,7 @@ KV = r"""
             size_hint_y: None
             height: dp(22)
             font_size: "10sp"
-            color: (0.86, 0.25, 0.31, 1)
+            color: app.theme_accent
             halign: "left"
             text_size: self.size
         TextInput:
@@ -254,7 +276,7 @@ KV = r"""
             height: dp(46)
             background_normal: ""
             background_active: ""
-            background_color: (0.075, 0.08, 0.10, 1)
+            background_color: app.theme_button_alt
             foreground_color: (0.95, 0.95, 0.97, 1)
             cursor_color: (0.96, 0.20, 0.27, 1)
             padding: dp(12), dp(13)
@@ -265,24 +287,41 @@ KV = r"""
             size_hint_y: None
             height: dp(46)
             background_normal: ""
-            background_color: (0.13, 0.075, 0.09, 1)
-            color: (0.95, 0.93, 0.95, 1)
+            background_color: app.theme_button_alt
+            color: app.theme_text
+        Label:
+            text: "MOTYW INTERFEJSU"
+            size_hint_y: None
+            height: dp(22)
+            font_size: "10sp"
+            color: app.theme_accent
+            halign: "left"
+            text_size: self.size
+        Spinner:
+            id: theme
+            text: "OBSIDIAN"
+            values: ("OBSIDIAN", "PHANTOM", "REACTOR", "EMBER", "BLOODLINE")
+            size_hint_y: None
+            height: dp(44)
+            background_normal: ""
+            background_color: app.theme_button_alt
+            color: app.theme_text
         Label:
             text: "WŁASNE INSTRUKCJE"
             size_hint_y: None
             height: dp(22)
             font_size: "10sp"
-            color: (0.86, 0.25, 0.31, 1)
+            color: app.theme_accent
             halign: "left"
             text_size: self.size
         TextInput:
             id: custom_instructions
             hint_text: "Jak NEXUS ma się zachowywać?"
             multiline: True
-            size_hint_y: 0.28
+            size_hint_y: 0.22
             background_normal: ""
             background_active: ""
-            background_color: (0.075, 0.08, 0.10, 1)
+            background_color: app.theme_button_alt
             foreground_color: (0.95, 0.95, 0.97, 1)
             cursor_color: (0.96, 0.20, 0.27, 1)
             padding: dp(12), dp(12)
@@ -291,7 +330,7 @@ KV = r"""
             size_hint_y: None
             height: dp(22)
             font_size: "10sp"
-            color: (0.86, 0.25, 0.31, 1)
+            color: app.theme_accent
             halign: "left"
             text_size: self.size
         TextInput:
@@ -302,7 +341,7 @@ KV = r"""
             height: dp(46)
             background_normal: ""
             background_active: ""
-            background_color: (0.075, 0.08, 0.10, 1)
+            background_color: app.theme_button_alt
             foreground_color: (0.95, 0.95, 0.97, 1)
             cursor_color: (0.96, 0.20, 0.27, 1)
             padding: dp(12), dp(13)
@@ -318,36 +357,36 @@ KV = r"""
             size_hint_y: None
             height: dp(48)
             spacing: dp(8)
-            Button:
+            NexusButton:
                 text: "ZAPISZ"
                 background_normal: ""
-                background_color: (0.68, 0.055, 0.12, 1)
+                background_color: app.theme_button
                 on_release: app.save_settings()
-            Button:
+            NexusButton:
                 text: "WRÓĆ"
                 background_normal: ""
-                background_color: (0.12, 0.12, 0.15, 1)
+                background_color: app.theme_button_alt
                 on_release: app.open_chat()
-        Button:
+        NexusButton:
             text: "ARCHIWUM ROZMÓW"
             size_hint_y: None
             height: dp(42)
             background_normal: ""
-            background_color: (0.12, 0.10, 0.14, 1)
+            background_color: app.theme_button_alt
             on_release: app.open_conversations()
-        Button:
+        NexusButton:
             text: "PAMIĘĆ NEXUSA"
             size_hint_y: None
             height: dp(42)
             background_normal: ""
-            background_color: (0.24, 0.055, 0.09, 1)
+            background_color: app.theme_button
             on_release: app.open_memory_manager()
-        Button:
+        NexusButton:
             text: "WYCZYŚĆ HISTORIĘ"
             size_hint_y: None
             height: dp(42)
             background_normal: ""
-            background_color: (0.10, 0.075, 0.09, 1)
+            background_color: app.theme_button_alt
             on_release: app.confirm_clear_history()
 """
 
@@ -374,6 +413,37 @@ def load_json(path, default):
 
 class NexusApp(App):
     title = "NEXUS AI"
+    theme_bg = ListProperty([0.018, 0.02, 0.028, 1])
+    theme_panel = ListProperty([0.055, 0.045, 0.06, 1])
+    theme_accent = ListProperty([0.96, 0.19, 0.25, 1])
+    theme_button = ListProperty([0.35, 0.045, 0.085, 1])
+    theme_button_alt = ListProperty([0.11, 0.11, 0.15, 1])
+    theme_text = ListProperty([0.95, 0.95, 0.97, 1])
+    theme_muted = ListProperty([0.52, 0.53, 0.58, 1])
+    theme_border = ListProperty([0.55, 0.08, 0.14, 1])
+    bubble_assistant = ListProperty([0.19, 0.045, 0.065, 1])
+    bubble_user = ListProperty([0.105, 0.12, 0.16, 1])
+
+    def apply_theme(self, name=None):
+        name = (name or self.settings.get("theme") or "OBSIDIAN").upper()
+        palettes = {
+            "OBSIDIAN": {"bg": (0.018,0.02,0.028,1), "panel": (0.055,0.045,0.06,1), "accent": (0.96,0.19,0.25,1), "button": (0.35,0.045,0.085,1), "alt": (0.11,0.11,0.15,1), "border": (0.55,0.08,0.14,1)},
+            "PHANTOM": {"bg": (0.025,0.018,0.052,1), "panel": (0.065,0.045,0.105,1), "accent": (0.67,0.43,1,1), "button": (0.25,0.105,0.43,1), "alt": (0.12,0.09,0.19,1), "border": (0.42,0.25,0.72,1)},
+            "REACTOR": {"bg": (0.012,0.035,0.042,1), "panel": (0.035,0.075,0.085,1), "accent": (0.16,0.91,0.88,1), "button": (0.035,0.34,0.35,1), "alt": (0.07,0.16,0.18,1), "border": (0.12,0.57,0.58,1)},
+            "EMBER": {"bg": (0.04,0.025,0.018,1), "panel": (0.09,0.055,0.035,1), "accent": (1,0.61,0.22,1), "button": (0.43,0.19,0.045,1), "alt": (0.17,0.11,0.075,1), "border": (0.68,0.34,0.09,1)},
+            "BLOODLINE": {"bg": (0.025,0.012,0.018,1), "panel": (0.075,0.025,0.04,1), "accent": (1,0.12,0.22,1), "button": (0.43,0.025,0.075,1), "alt": (0.16,0.055,0.08,1), "border": (0.72,0.06,0.14,1)},
+        }
+        palette = palettes.get(name, palettes["OBSIDIAN"])
+        self.theme_bg = palette["bg"]
+        self.theme_panel = palette["panel"]
+        self.theme_accent = palette["accent"]
+        self.theme_button = palette["button"]
+        self.theme_button_alt = palette["alt"]
+        self.theme_border = palette["border"]
+        self.bubble_assistant = palette["panel"]
+        self.bubble_user = palette["alt"]
+        self.settings["theme"] = name if name in palettes else "OBSIDIAN"
+        Window.clearcolor = self.theme_bg
 
     def build(self):
         global APP_DIR, SETTINGS_FILE, HISTORY_FILE, MEMORY_FILE, CONVERSATIONS_FILE
@@ -386,6 +456,9 @@ class NexusApp(App):
         Window.softinput_mode = "resize"
 
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
+        self.settings.setdefault("theme", "OBSIDIAN")
+        self.apply_theme(self.settings.get("theme"))
+        self.request_in_progress = False
         self.history = load_json(HISTORY_FILE, [])
         self.memory = load_json(MEMORY_FILE, [])
         self.conversations = load_json(CONVERSATIONS_FILE, [])
@@ -428,6 +501,7 @@ class NexusApp(App):
         ids = self.settings_screen.ids
         ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
         ids.personality.text = self.settings.get("personality", DEFAULT_SETTINGS["personality"])
+        ids.theme.text = self.settings.get("theme", "OBSIDIAN")
         ids.custom_instructions.text = self.settings.get("custom_instructions", "")
         ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
         self.sm.current = "settings"
@@ -442,9 +516,11 @@ class NexusApp(App):
         self.settings.update({
             "assistant_name": name,
             "personality": ids.personality.text,
+            "theme": ids.theme.text,
             "custom_instructions": ids.custom_instructions.text.strip()[:2000],
             "api_url": url,
         })
+        self.apply_theme(ids.theme.text)
         self.persist()
         self.open_chat()
         self.chat_screen.status_text = "Ustawienia zapisane"
@@ -517,9 +593,15 @@ class NexusApp(App):
         message = field.text.strip()
         if not message:
             return
+        if self.request_in_progress:
+            self.chat_screen.status_text = "NEXUS nadal przygotowuje odpowiedź. Chwilka..."
+            return
         if len(message) > 4000:
             self.popup("Wiadomość za długa", "Maksymalna długość wiadomości to 4000 znaków.")
             return
+        self.request_in_progress = True
+        self.chat_screen.ids.send_button.disabled = True
+        self.chat_screen.ids.send_button.opacity = 0.55
         field.text = ""
         field.focus = True
         self.history.append({"role": "user", "content": message})
@@ -530,9 +612,14 @@ class NexusApp(App):
         self.chat_screen.status_text = "NEXUS analizuje pytanie w kilku modelach..."
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
-        threading.Thread(target=self._request_reply, args=(message, history_snapshot, settings_snapshot), daemon=True).start()
+        memory_snapshot = list(self.memory[:50])
+        try:
+            worker = threading.Thread(target=self._request_reply, args=(message, history_snapshot, settings_snapshot, memory_snapshot), daemon=True)
+            worker.start()
+        except Exception as exc:
+            self._show_error("Nie udało się uruchomić zapytania: " + str(exc))
 
-    def _request_reply(self, message, history_snapshot, settings_snapshot):
+    def _request_reply(self, message, history_snapshot, settings_snapshot, memory_snapshot):
         base = settings_snapshot.get("api_url", "").rstrip("/")
         if not base:
             Clock.schedule_once(lambda _dt: self._show_error("Najpierw skonfiguruj adres HTTPS serwera NEXUS w ustawieniach."), 0)
@@ -540,7 +627,7 @@ class NexusApp(App):
         payload = {
             "message": message,
             "history": history_snapshot,
-            "memory": list(self.memory[:50]),
+            "memory": memory_snapshot,
             "assistant_name": settings_snapshot.get("assistant_name", "NEXUS"),
             "personality": settings_snapshot.get("personality", DEFAULT_SETTINGS["personality"]),
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
@@ -568,8 +655,14 @@ class NexusApp(App):
         except (requests.RequestException, ValueError) as exc:
             error = f"Nie udało się uzyskać odpowiedzi: {exc}"
             Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+        except Exception as exc:
+            error = f"Wystąpił nieoczekiwany błąd zapytania: {exc}"
+            Clock.schedule_once(lambda _dt: self._show_error(error), 0)
 
     def _show_reply(self, answer, report=None):
+        self.request_in_progress = False
+        self.chat_screen.ids.send_button.disabled = False
+        self.chat_screen.ids.send_button.opacity = 1
         self.last_model_report = report or self.last_model_report
         self.history.append({"role": "assistant", "content": answer})
         self.persist()
@@ -579,6 +672,9 @@ class NexusApp(App):
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.message_input, "focus", True), 0.15)
 
     def _show_error(self, message):
+        self.request_in_progress = False
+        self.chat_screen.ids.send_button.disabled = False
+        self.chat_screen.ids.send_button.opacity = 1
         self.chat_screen.status_text = message
 
     def show_model_report(self):
