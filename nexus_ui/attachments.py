@@ -1,8 +1,8 @@
 """Attachment picking for NEXUS mobile.
 
-On Android uses system ACTION_GET_CONTENT via pyjnius when available.
-On desktop uses Kivy filechooser. Never claims a file was uploaded to the
-model unless the backend accepts binary content.
+Android: ACTION_GET_CONTENT + ContentResolver metadata (name, MIME).
+Never stores filter strings like image/* as the file MIME.
+Desktop: Kivy filechooser.
 """
 
 from __future__ import annotations
@@ -11,37 +11,73 @@ import mimetypes
 from pathlib import Path
 from typing import Callable
 
+from nexus_ui.mimeutil import kind_from_mime, sniff_mime
 
 AttachmentCallback = Callable[[list[dict]], None]
 
 
-def _meta_from_path(path: str, kind_hint: str = "file") -> dict:
+def _meta_from_path(path: str) -> dict:
     p = Path(path)
-    mime, _ = mimetypes.guess_type(str(p))
-    mime = mime or "application/octet-stream"
-    kind = kind_hint
-    if mime.startswith("image/"):
-        kind = "image"
-    elif mime.startswith("text/") or p.suffix.lower() in {".txt", ".md", ".py", ".json", ".csv"}:
-        kind = "document"
+    raw = b""
+    try:
+        if p.is_file() and p.stat().st_size <= 3 * 1024 * 1024:
+            raw = p.read_bytes()[:64]
+    except OSError:
+        raw = b""
+    mime = sniff_mime(raw, p.name, mimetypes.guess_type(str(p))[0] or "")
     size = 0
     try:
         size = p.stat().st_size if p.is_file() else 0
     except OSError:
         size = 0
     return {
-        "name": p.name[:120] or "plik",
+        "name": (p.name or "plik")[:120],
         "path": str(p)[:800],
-        "kind": kind,
+        "uri": str(p)[:800],
+        "kind": kind_from_mime(mime),
         "mime": mime,
         "size": int(size),
     }
 
 
-def pick_with_android_intent(on_result: AttachmentCallback, mime: str = "*/*") -> bool:
-    """Launch Android document picker. Returns True if intent was started."""
+def _resolve_android_meta(activity, uri) -> dict:
+    """Read display name and MIME from ContentResolver — not from Intent filter."""
+    name = "zalacznik"
+    mime = "application/octet-stream"
     try:
-        from jnius import autoclass, cast  # type: ignore
+        resolver = activity.getContentResolver()
+        try:
+            detected = resolver.getType(uri)
+            if detected:
+                mime = str(detected)
+        except Exception:
+            pass
+        cursor = resolver.query(uri, None, None, None, None)
+        if cursor is not None:
+            try:
+                name_index = cursor.getColumnIndex("_display_name")
+                if cursor.moveToFirst() and name_index >= 0:
+                    name = str(cursor.getString(name_index) or name)
+            finally:
+                cursor.close()
+    except Exception:
+        pass
+    if mime in {"*/*", "image/*", "application/*", "text/*", ""}:
+        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    uri_s = str(uri.toString())
+    return {
+        "name": name[:120],
+        "path": uri_s[:800],
+        "uri": uri_s[:800],
+        "kind": kind_from_mime(mime),
+        "mime": mime,
+        "size": 0,
+    }
+
+
+def pick_with_android_intent(on_result: AttachmentCallback, images_only: bool = False) -> bool:
+    try:
+        from jnius import autoclass  # type: ignore
         from android import activity  # type: ignore
         from android.permissions import Permission, request_permissions  # type: ignore
     except Exception:
@@ -61,7 +97,8 @@ def pick_with_android_intent(on_result: AttachmentCallback, mime: str = "*/*") -
     PythonActivity = autoclass("org.kivy.android.PythonActivity")
     current = PythonActivity.mActivity
     intent = Intent(Intent.ACTION_GET_CONTENT)
-    intent.setType(mime or "*/*")
+    # Filter only for the picker UI; final MIME comes from ContentResolver.
+    intent.setType("image/*" if images_only else "*/*")
     intent.addCategory(Intent.CATEGORY_OPENABLE)
     REQUEST = 9101
 
@@ -74,34 +111,8 @@ def pick_with_android_intent(on_result: AttachmentCallback, mime: str = "*/*") -
         uri = intent_data.getData()
         if uri is None:
             return
-        # Resolve display name; path may be content://
-        name = "zalacznik"
-        try:
-            resolver = current.getContentResolver()
-            cursor = resolver.query(uri, None, None, None, None)
-            if cursor is not None:
-                try:
-                    name_index = cursor.getColumnIndex("_display_name")
-                    if cursor.moveToFirst() and name_index >= 0:
-                        name = str(cursor.getString(name_index) or name)
-                finally:
-                    cursor.close()
-        except Exception:
-            pass
-        uri_s = str(uri.toString())
-        kind = "image" if (mime or "").startswith("image") else "file"
-        on_result(
-            [
-                {
-                    "name": name[:120],
-                    "path": uri_s[:800],
-                    "kind": kind,
-                    "mime": mime or "application/octet-stream",
-                    "size": 0,
-                    "uri": uri_s[:800],
-                }
-            ]
-        )
+        meta = _resolve_android_meta(current, uri)
+        on_result([meta])
 
     activity.bind(on_activity_result=_on_activity_result)
     current.startActivityForResult(intent, REQUEST)
@@ -133,7 +144,7 @@ def pick_with_kivy_filechooser(on_result: AttachmentCallback, filters=None) -> b
         popup.dismiss()
         if not selected:
             return
-        on_result([_meta_from_path(p) for p in selected[:5]])
+        on_result([_meta_from_path(p) for p in selected[:3]])
 
     ok.bind(on_release=_ok)
     cancel.bind(on_release=popup.dismiss)
@@ -142,38 +153,9 @@ def pick_with_kivy_filechooser(on_result: AttachmentCallback, filters=None) -> b
 
 
 def pick_files(on_result: AttachmentCallback, images_only: bool = False) -> str:
-    """Try native Android, then desktop chooser.
-
-    Returns mode used: 'android', 'desktop', or 'failed'.
-    """
-    mime = "image/*" if images_only else "*/*"
-    if pick_with_android_intent(on_result, mime=mime):
+    if pick_with_android_intent(on_result, images_only=images_only):
         return "android"
     filters = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] if images_only else ["*"]
     if pick_with_kivy_filechooser(on_result, filters=filters):
         return "desktop"
     return "failed"
-
-
-def format_attachment_note(items: list[dict]) -> str:
-    if not items:
-        return ""
-    parts = []
-    for item in items[:8]:
-        parts.append(
-            "{name} ({kind}, {mime})".format(
-                name=item.get("name", "plik"),
-                kind=item.get("kind", "file"),
-                mime=item.get("mime", "?"),
-            )
-        )
-    return "[Załączniki lokalne — backend /chat przyjmuje tekst: " + "; ".join(parts) + "]"
-
-
-def read_text_preview(path: str, limit: int = 4000) -> str:
-    """Read a small text file for inclusion in the chat message body."""
-    try:
-        data = Path(path).read_text(encoding="utf-8", errors="replace")
-        return data[:limit]
-    except OSError:
-        return ""
