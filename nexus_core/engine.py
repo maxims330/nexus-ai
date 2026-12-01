@@ -211,12 +211,14 @@ class NexusCore:
                 "{} has an empty API key in the server environment".format(provider.name)
             )
         url = provider.base_url.rstrip("/") + "/chat/completions"
-        payload = json.dumps({
-            "model": provider.model,
-            "messages": messages,
-            "temperature": 0.2,
-            "max_tokens": max_tokens,
-        }).encode("utf-8")
+        payload = json.dumps(
+            {
+                "model": provider.model,
+                "messages": messages,
+                "temperature": 0.2,
+                "max_tokens": max_tokens,
+            }
+        ).encode("utf-8")
         request = urllib.request.Request(
             url,
             data=payload,
@@ -229,18 +231,20 @@ class NexusCore:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
             raise NexusCoreError(
-                "{} returned HTTP {}: {}".format(provider.name, int(getattr(exc, "code", 0) or 0), detail)
+                "{} returned HTTP {}: {}".format(
+                    provider.name, int(getattr(exc, "code", 0) or 0), detail
+                )
             ) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             raise NexusCoreError(
                 "{} connection failed: {}".format(provider.name, type(exc).__name__)
             ) from exc
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise NexusCoreError("{} returned invalid JSON".format(provider.name)) from exp_none(exc)
+            raise NexusCoreError("{} returned invalid JSON".format(provider.name)) from exp
         try:
             content = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise NexusCoreError("{} returned an unexpected response".format(provider.name)) from exc
+            raise NexusCoreError("{} returned an unexpected response".format(provider.name)) from exp
         if isinstance(content, list):
             content = "\n".join(
                 part.get("text", "") for part in content if isinstance(part, dict)
@@ -449,7 +453,3 @@ class NexusCore:
             "errors": errors,
             "free_tier_notice": _FREE_TIER_NOTICE,
         }
-
-
-def exp_none(exc: BaseException) -> BaseException:
-    return exp_none.__defaults__ and exc or exc  # type: ignore
