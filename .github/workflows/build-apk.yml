@@ -139,6 +139,28 @@ jobs:
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
 
+      - name: Verify APK package, permissions, and signature
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROIDSDK:-$HOME/.buildozer/android/platform/android-sdk}}"
+          BUILD_TOOLS="$SDK_ROOT/build-tools"
+          APKSIGNER="$(find "$BUILD_TOOLS" -type f -name apksigner -perm -u+x | sort -V | tail -n 1)"
+          AAPT="$(find "$BUILD_TOOLS" -type f -name aapt -perm -u+x | sort -V | tail -n 1)"
+          APK="$(find bin -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$APKSIGNER"
+          test -n "$AAPT"
+          test -n "$APK"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -F "package: name='app.nexusai.mobile'"
+          PERMISSIONS="$("$AAPT" dump permissions "$APK")"
+          if printf '%s\n' "$PERMISSIONS" | grep -E 'READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE'; then
+            echo "APK requests broad external storage access"
+            exit 1
+          fi
+          printf '%s\n' "$PERMISSIONS"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          echo "APK package, restricted storage permissions, and cryptographic signature verified."
+
       - name: Verify APK excludes server-only code
         run: |
           python - <<'PY'
