@@ -163,9 +163,12 @@ def available_models():
             "skipped": [],
         }
     models = nexus.list_models()
-    # skipped exposes env var *names* only, never secret values
     skipped = [
-        {"name": s.get("name"), "reason": s.get("reason"), "api_key_env": s.get("api_key_env")}
+        {
+            "name": s.get("name"),
+            "reason": s.get("reason"),
+            "api_key_env": s.get("api_key_env"),
+        }
         for s in (getattr(nexus, "skipped", []) or [])
     ]
     return {
@@ -184,7 +187,7 @@ async def chat(body: ChatRequest):
         raise HTTPException(
             status_code=503,
             detail="Brak poprawnej konfiguracji modeli NEXUS CORE na serwerze.",
-        ) from exp_none(exc)
+        ) from exc
 
     history = sanitize_history(body.history)
     current_message = {"role": "user", "content": body.message}
@@ -212,7 +215,9 @@ async def chat(body: ChatRequest):
         body.preferred_model in (provider.name, getattr(provider, "model", None))
         for provider in nexus.providers
     ):
-        raise HTTPException(status_code=400, detail="Wybrany model nie jest dostępny na tym serwerze.")
+        raise HTTPException(
+            status_code=400, detail="Wybrany model nie jest dostępny na tym serwerze."
+        )
 
     raw_attachments = [a.model_dump() for a in body.attachments]
     accepted, att_errors = sanitize_attachments(raw_attachments)
@@ -240,7 +245,9 @@ async def chat(body: ChatRequest):
         write_provider_diagnostic(safe)
         detail = "Nie udało się uzyskać odpowiedzi z modeli NEXUS CORE."
         if accepted and any(a.get("kind") == "image" for a in accepted):
-            detail += " Jeśli wysłano obraz, upewnij się, że wybrany model obsługuje vision."
+            detail += (
+                " Jeśli wysłano obraz, upewnij się, że wybrany model obsługuje vision."
+            )
         raise HTTPException(status_code=502, detail=detail) from exp_none(exc)
 
     reply = (result.get("answer") or "").strip()
@@ -256,7 +263,3 @@ async def chat(body: ChatRequest):
         errors=result.get("errors", []),
         attachment_notes=att_errors,
     )
-
-
-def exp_none(exc: BaseException) -> BaseException:
-    return exp_none
