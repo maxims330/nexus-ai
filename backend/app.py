@@ -3,30 +3,27 @@ import logging
 import os
 import re
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
+from backend.attachments import build_user_content, sanitize_attachments
 from backend.core import build_instructions, sanitize_history
 from nexus_core.engine import NexusCore, NexusCoreError
 
-app = FastAPI(title="NEXUS AI Backend", version="0.3.1")
+app = FastAPI(title="NEXUS AI Backend", version="0.4.0")
 logger = logging.getLogger("nexus.backend")
 
-# Hard limit so provider error bodies cannot flood logs.
 _PROVIDER_ERROR_LOG_MAX = 400
 
-# Patterns with a safe label in group(1); value after the label is redacted.
 _SECRET_PREFIX_PATTERNS = (
     re.compile(r"(?i)(bearer\s+)\S+"),
     re.compile(r"(?i)(authorization\s*[:=]\s*)\S+"),
     re.compile(r"(?i)(api[_-]?key\s*[:=]\s*)\S+"),
     re.compile(r"(?i)(token\s*[:=]\s*)\S+"),
 )
-
-# Full token match — replace the entire match (no secret fragment left).
 _SECRET_TOKEN_PATTERNS = (
     re.compile(r"(?i)sk-[a-zA-Z0-9_-]{8,}"),
     re.compile(r"(?i)or-v1-[a-zA-Z0-9_-]{8,}"),
@@ -35,10 +32,6 @@ _SECRET_TOKEN_PATTERNS = (
 
 
 def sanitize_provider_error_for_log(message: str, max_len: int = _PROVIDER_ERROR_LOG_MAX) -> str:
-    """Prepare provider/core error text for local logs: redact secrets, truncate.
-
-    Never intended for API response bodies — only console/file logging.
-    """
     text = (message or "").replace("\r", " ").replace("\n", " ").strip()
     if not text:
         return "(empty error)"
@@ -52,11 +45,10 @@ def sanitize_provider_error_for_log(message: str, max_len: int = _PROVIDER_ERROR
 
 
 def _diagnostics_log_path() -> Path:
-    """Prefer repo scripts/reports; fall back to cwd if layout is unusual."""
     override = os.environ.get("NEXUS_DIAGNOSTICS_LOG", "").strip()
     if override:
         return Path(override)
-    here = Path(__file__).resolve().parent  # backend/
+    here = Path(__file__).resolve().parent
     candidate = here.parent / "scripts" / "reports" / "provider_diagnostics.log"
     if candidate.parent.is_dir() or candidate.parent.parent.is_dir():
         candidate.parent.mkdir(parents=True, exist_ok=True)
@@ -67,11 +59,6 @@ def _diagnostics_log_path() -> Path:
 
 
 def write_provider_diagnostic(safe_message: str) -> None:
-    """Append one sanitized diagnostic line to the local reports file.
-
-    Independent of which terminal started uvicorn. Never writes secrets
-    (caller must pass already-sanitized text).
-    """
     line = "{} | {}\n".format(
         datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         safe_message,
@@ -84,6 +71,14 @@ def write_provider_diagnostic(safe_message: str) -> None:
         logger.warning("Could not write provider diagnostics file: %s", type(exc).__name__)
 
 
+class ChatAttachment(BaseModel):
+    name: str = Field(default="plik", max_length=120)
+    mime: str = Field(default="application/octet-stream", max_length=80)
+    kind: str = Field(default="file", max_length=32)
+    size: int = Field(default=0, ge=0)
+    data_base64: str = Field(min_length=8, max_length=5_000_000)
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[dict] = Field(default_factory=list, max_length=20)
@@ -93,6 +88,7 @@ class ChatRequest(BaseModel):
     custom_instructions: str = Field(default="", max_length=2000)
     preferred_model: str = Field(default="auto", max_length=160)
     response_length: Literal["short", "balanced", "detailed"] = "balanced"
+    attachments: list[ChatAttachment] = Field(default_factory=list, max_length=3)
 
     @field_validator("message")
     @classmethod
@@ -114,16 +110,15 @@ class ChatResponse(BaseModel):
     model_answers: list[ModelAnswer] = Field(default_factory=list)
     synthesis_model: str | None = None
     errors: list[dict] = Field(default_factory=list)
+    attachment_notes: list[str] = Field(default_factory=list)
 
 
 @lru_cache(maxsize=1)
 def get_nexus_core() -> NexusCore:
-    """Load free-provider configuration once; secrets remain in server env."""
     return NexusCore.from_env()
 
 
 def _core_status() -> dict:
-    """Local readiness only — no outbound provider calls, no secrets."""
     try:
         nexus = get_nexus_core()
     except (ValueError, TypeError):
@@ -142,7 +137,6 @@ def _core_status() -> dict:
 
 @app.get("/health")
 def health():
-    # Existing clients keep using status/service/engine. Extra fields are additive.
     payload = {
         "status": "ok",
         "service": "nexus-ai",
@@ -154,7 +148,6 @@ def health():
 
 @app.get("/models")
 def available_models():
-    """Expose configured model identifiers only; never return provider secrets."""
     try:
         nexus = get_nexus_core()
     except (ValueError, TypeError):
@@ -212,6 +205,10 @@ async def chat(body: ChatRequest):
     ):
         raise HTTPException(status_code=400, detail="Wybrany model nie jest dostępny na tym serwerze.")
 
+    raw_attachments = [a.model_dump() for a in body.attachments]
+    accepted, att_errors = sanitize_attachments(raw_attachments)
+    user_content = build_user_content(body.message, context, accepted)
+
     instructions = build_instructions(
         body.assistant_name,
         body.personality,
@@ -226,16 +223,17 @@ async def chat(body: ChatRequest):
             instructions=instructions,
             preferred_model=body.preferred_model,
             response_length=body.response_length,
+            user_content_override=user_content,
         )
     except NexusCoreError as exc:
-        # Local diagnostics only: engine already embeds HTTP status + body snippet.
         safe = sanitize_provider_error_for_log(str(exc))
         logger.warning("NEXUS CORE provider failure (client sees generic 502): %s", safe)
         write_provider_diagnostic(safe)
-        raise HTTPException(
-            status_code=502,
-            detail="Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE.",
-        ) from exc
+        # Vision-incapable models often return 4xx with clear body — surface a clearer detail.
+        detail = "Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE."
+        if accepted and any(a.get("kind") == "image" for a in accepted):
+            detail += " Jeśli wysłano obraz, upewnij się, że skonfigurowany model obsługuje vision."
+        raise HTTPException(status_code=502, detail=detail) from exc
 
     reply = (result.get("answer") or "").strip()
     if not reply:
@@ -248,4 +246,5 @@ async def chat(body: ChatRequest):
         model_answers=result.get("model_answers", []),
         synthesis_model=result.get("synthesis_model"),
         errors=result.get("errors", []),
+        attachment_notes=att_errors,
     )
