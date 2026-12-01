@@ -77,7 +77,7 @@ class TestMainPyStructure(unittest.TestCase):
             self.assertIn(name, self.source)
 
     def test_version_bumped(self):
-        self.assertIn('__version__ = "0.5.2"', self.source)
+        self.assertIn('__version__ = "1.0.3"', self.source)
 
 
 if __name__ == "__main__":
