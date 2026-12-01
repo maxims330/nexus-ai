@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import base64
-import re
 from typing import Any
+
+from backend.document_extract import extract_document_text
 
 MAX_ATTACHMENTS = 3
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
@@ -16,6 +17,7 @@ _ALLOWED_DOC = {
     "text/csv",
     "application/json",
     "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 
 
@@ -32,9 +34,6 @@ def sanitize_attachments(raw: list | None) -> tuple[list[dict[str, Any]], list[s
         name = str(item.get("name") or "plik")[:120]
         mime = str(item.get("mime") or "application/octet-stream").lower().split(";")[0].strip()
         b64 = str(item.get("data_base64") or "")
-        if not b64 or not re.fullmatch(r"[A-Za-z0-9+/=]+", b64[:64] + "A" * 0):
-            # light check — full decode validates
-            pass
         try:
             data = base64.b64decode(b64, validate=False)
         except Exception:
@@ -44,12 +43,18 @@ def sanitize_attachments(raw: list | None) -> tuple[list[dict[str, Any]], list[s
             errors.append("Pusty plik: " + name)
             continue
         is_image = mime in _ALLOWED_IMAGE or mime.startswith("image/")
+        # Detect by magic if client sent weak MIME
+        if data[:5] == b"%PDF-":
+            mime = "application/pdf"
+            is_image = False
+        if data[:2] == b"PK" and name.lower().endswith(".docx"):
+            mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            is_image = False
         limit = MAX_IMAGE_BYTES if is_image else MAX_DOC_BYTES
         if len(data) > limit:
             errors.append("Za duży plik: " + name)
             continue
         if not is_image and mime not in _ALLOWED_DOC and not mime.startswith("text/"):
-            # still allow text/* ; reject unknown binaries
             if not mime.startswith("text/"):
                 errors.append("Nieobsługiwany typ: " + name)
                 continue
@@ -68,23 +73,25 @@ def sanitize_attachments(raw: list | None) -> tuple[list[dict[str, Any]], list[s
 def build_user_content(question: str, context: str, attachments: list[dict[str, Any]]) -> Any:
     """OpenAI-compatible content: string or multimodal list."""
     text_parts = []
+    extract_notes: list[str] = []
     if context.strip():
         text_parts.append("KONTEKST WCZEŚNIEJSZEJ ROZMOWY:\n" + context.strip())
     text_parts.append("AKTUALNE PYTANIE UŻYTKOWNIKA:\n" + question)
     for att in attachments:
         if att["kind"] == "document":
-            try:
-                decoded = att["data"].decode("utf-8", errors="replace")[:8000]
-            except Exception:
-                decoded = ""
-            if decoded.strip():
+            text, notes = extract_document_text(att["data"], att["mime"], att["name"])
+            extract_notes.extend(notes)
+            if text.strip():
                 text_parts.append(
-                    "--- Dokument: {} ---\n{}".format(att["name"], decoded)
+                    "--- Dokument: {} ---\n{}".format(att["name"], text.strip())
                 )
             else:
                 text_parts.append(
-                    "(Dokument binarny: {}, {} bajtów, mime={})".format(
-                        att["name"], att["size"], att["mime"]
+                    "(Nie udało się wyodrębnić tekstu z: {}, mime={}, size={}. {})".format(
+                        att["name"],
+                        att["mime"],
+                        att["size"],
+                        "; ".join(notes) if notes else "brak treści",
                     )
                 )
     text = "\n\n".join(text_parts)
