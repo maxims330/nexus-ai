@@ -1,4 +1,4 @@
-"""NEXUS AI 0.5.3 entry point."""
+"""NEXUS AI 1.0 entry point — complete visual and UX redesign."""
 
 from nexus_ui.app import NexusApp
 
