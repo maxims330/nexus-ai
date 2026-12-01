@@ -5,12 +5,10 @@ import requests
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
 from kivy.metrics import dp
+from kivy.factory import Factory
 from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.button import Button
 from kivy.uix.label import Label
-from kivy.uix.popup import Popup
 from kivy.uix.scrollview import ScrollView
-from kivy.uix.textinput import TextInput
 
 from nexus_ui.app_base import NexusAppBase
 from nexus_ui.reply_quality import is_usable_reply, normalize_reply
@@ -76,7 +74,7 @@ class NexusApp(NexusAppBase):
             except Exception:
                 date_str = ""
             col = BoxLayout(orientation="vertical", size_hint_x=0.68)
-            btn = Button(
+            btn = Factory.NexusButton(
                 text=title,
                 size_hint_y=None,
                 height=dp(28),
@@ -103,7 +101,7 @@ class NexusApp(NexusAppBase):
             )
             col.add_widget(btn)
             col.add_widget(dlab)
-            pin_btn = Button(
+            pin_btn = Factory.NexusButton(
                 text="PIN",
                 size_hint_x=None,
                 width=dp(48),
@@ -114,7 +112,7 @@ class NexusApp(NexusAppBase):
                 bold=True,
             )
             pin_btn.bind(on_release=lambda _b, cid=item["id"]: self._pin_and_refresh(cid))
-            del_btn = Button(
+            del_btn = Factory.NexusButton(
                 text="USUŃ",
                 size_hint_x=None,
                 width=dp(56),
@@ -305,20 +303,20 @@ class NexusApp(NexusAppBase):
 
     def open_plus_menu(self) -> None:
         content = BoxLayout(orientation="vertical", padding=12, spacing=8)
-        popup = Popup(title="Dodaj", content=content, size_hint=(0.88, 0.42))
+        popup = Factory.NexusPopup(title="Dodaj", content=content, size_hint=(0.88, 0.42))
 
         def add_path_dialog(*_):
             popup.dismiss()
-            field = TextInput(hint_text="Ścieżka lub opis załącznika", multiline=False)
+            field = Factory.NexusField(hint_text="Ścieżka lub opis załącznika", multiline=False)
             form = BoxLayout(orientation="vertical", padding=10, spacing=8)
             form.add_widget(field)
             actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-            ok = Button(text="Dodaj")
-            cancel = Button(text="Anuluj")
+            ok = Factory.NexusButton(text="Dodaj")
+            cancel = Factory.NexusButton(text="Anuluj")
             actions.add_widget(ok)
             actions.add_widget(cancel)
             form.add_widget(actions)
-            editor = Popup(title="Załącznik", content=form, size_hint=(0.9, 0.4))
+            editor = Factory.NexusPopup(title="Załącznik", content=form, size_hint=(0.9, 0.4))
 
             def save(*_):
                 name = field.text.strip()
@@ -348,7 +346,7 @@ class NexusApp(NexusAppBase):
             ("Zdjęcie (etykieta)", note_photo),
             ("Anuluj", lambda *_: popup.dismiss()),
         ):
-            b = Button(text=label, size_hint_y=None, height=44)
+            b = Factory.NexusButton(text=label, size_hint_y=None, height=44)
             b.bind(on_release=handler)
             content.add_widget(b)
         popup.open()
@@ -375,13 +373,13 @@ class NexusApp(NexusAppBase):
 
     def open_message_menu(self) -> None:
         content = BoxLayout(orientation="vertical", padding=12, spacing=8)
-        popup = Popup(title="Wiadomość", content=content, size_hint=(0.88, 0.4))
+        popup = Factory.NexusPopup(title="Wiadomość", content=content, size_hint=(0.88, 0.4))
         for label, handler in (
             ("Kopiuj ostatnią odpowiedź", lambda *_: (popup.dismiss(), self.copy_last_assistant())),
             ("Ponów ostatnią odpowiedź", lambda *_: (popup.dismiss(), self.retry_last())),
             ("Anuluj", lambda *_: popup.dismiss()),
         ):
-            b = Button(text=label, size_hint_y=None, height=44)
+            b = Factory.NexusButton(text=label, size_hint_y=None, height=44)
             b.bind(on_release=handler)
             content.add_widget(b)
         popup.open()
@@ -491,7 +489,7 @@ class NexusApp(NexusAppBase):
         list_box.bind(minimum_height=list_box.setter("height"))
         scroll.add_widget(list_box)
         content.add_widget(scroll)
-        popup = Popup(title="Pamięć NEXUS", content=content, size_hint=(0.92, 0.75))
+        popup = Factory.NexusPopup(title="Pamięć NEXUS", content=content, size_hint=(0.92, 0.75))
 
         def refresh():
             list_box.clear_widgets()
@@ -501,8 +499,8 @@ class NexusApp(NexusAppBase):
                 row = BoxLayout(size_hint_y=None, height=40, spacing=6)
                 lab = Label(text=str(item)[:80], size_hint_x=0.7, halign="left", text_size=(None, None))
                 lab.bind(size=lambda w, s: setattr(w, "text_size", (s[0], None)))
-                edit = Button(text="Edytuj", size_hint_x=0.15)
-                delete = Button(text="Usuń", size_hint_x=0.15)
+                edit = Factory.NexusButton(text="Edytuj", size_hint_x=0.15)
+                delete = Factory.NexusButton(text="Usuń", size_hint_x=0.15)
                 edit.bind(on_release=lambda _b, idx=i: edit_memory(idx))
                 delete.bind(on_release=lambda _b, idx=i: delete_memory(idx))
                 row.add_widget(lab)
@@ -512,16 +510,16 @@ class NexusApp(NexusAppBase):
 
         def edit_memory(index=None):
             is_new = index is None
-            field = TextInput(text="" if is_new else str(self.memory[index]), multiline=True)
+            field = Factory.NexusField(text="" if is_new else str(self.memory[index]), multiline=True)
             form = BoxLayout(orientation="vertical", padding=10, spacing=8)
             form.add_widget(field)
             actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-            save = Button(text="Zapisz")
-            cancel = Button(text="Anuluj")
+            save = Factory.NexusButton(text="Zapisz")
+            cancel = Factory.NexusButton(text="Anuluj")
             actions.add_widget(save)
             actions.add_widget(cancel)
             form.add_widget(actions)
-            editor = Popup(
+            editor = Factory.NexusPopup(
                 title="Nowa informacja" if is_new else "Edytuj",
                 content=form,
                 size_hint=(0.9, 0.55),
@@ -550,8 +548,8 @@ class NexusApp(NexusAppBase):
             self.persist()
             refresh()
 
-        add = Button(text="Dodaj", size_hint_y=None, height=44)
-        close = Button(text="Zamknij", size_hint_y=None, height=42)
+        add = Factory.NexusButton(text="Dodaj", size_hint_y=None, height=44)
+        close = Factory.NexusButton(text="Zamknij", size_hint_y=None, height=42)
         add.bind(on_release=lambda *_: edit_memory())
         close.bind(on_release=popup.dismiss)
         content.add_widget(add)
@@ -563,9 +561,9 @@ class NexusApp(NexusAppBase):
         content = BoxLayout(orientation="vertical", padding=12, spacing=12)
         content.add_widget(Label(text="Wyczyścić aktywną rozmowę?"))
         actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-        popup = Popup(title="Potwierdź", content=content, size_hint=(0.85, 0.3))
-        yes = Button(text="Usuń")
-        no = Button(text="Anuluj")
+        popup = Factory.NexusPopup(title="Potwierdź", content=content, size_hint=(0.85, 0.3))
+        yes = Factory.NexusButton(text="Usuń")
+        no = Factory.NexusButton(text="Anuluj")
         actions.add_widget(yes)
         actions.add_widget(no)
         content.add_widget(actions)
@@ -581,4 +579,4 @@ class NexusApp(NexusAppBase):
         self.chat_screen.status_text = "Rozmowa wyczyszczona"
 
     def popup(self, title: str, message: str) -> None:
-        Popup(title=title, content=Label(text=message), size_hint=(0.85, 0.3)).open()
+        Factory.NexusPopup(title=title, content=Label(text=message), size_hint=(0.85, 0.3)).open()
