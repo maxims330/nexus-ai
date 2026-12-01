@@ -391,7 +391,7 @@ class NexusApp(NexusAppBase):
         ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
         ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
         ids.custom_instructions.text = self.settings.get("custom_instructions", "")
-        ids.theme_select.text = self.settings.get("theme", "mint").upper()
+        ids.theme_select.text = "NEXUS RED" if self.settings.get("theme", "mint") == "mint" else self.settings.get("theme", "mint").upper()
         length_map = {
             "short": "Krótka odpowiedź",
             "balanced": "Zwykła długość",
