@@ -79,12 +79,6 @@ class TestDocumentExtract(unittest.TestCase):
     def test_pdf_with_text_when_pypdf_available(self):
         try:
             from pypdf import PdfWriter
-            from pypdf.generic import (
-                Dec,
-                NameObject,
-                NumberObject,
-                TextStringObject,
-            )
         except ImportError:
             self.skipTest("pypdf not installed")
         # Minimal approach: blank PDF has no text layer (scan-like)

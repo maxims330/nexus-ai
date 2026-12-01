@@ -1,0 +1,7 @@
+.venv/
+.buildozer/
+bin/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+scripts/reports/*.log

@@ -1,64 +1,98 @@
-"""Build attachment payloads from real device paths or content URIs."""
+# nexus_ui/file_payload.py
+
+"""Build bounded attachment payloads from Android content URIs or local paths."""
 
 from __future__ import annotations
 
 import base64
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 from nexus_ui.mimeutil import kind_from_mime, sniff_mime
 
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
 MAX_DOC_BYTES = 512 * 1024
 MAX_ATTACHMENTS = 3
+_READ_CHUNK = 64 * 1024
 
 
-def _read_android_uri(uri: str) -> bytes | None:
+def _read_android_uri(uri: str, max_bytes: int) -> bytes | None:
+    """Read a content:// URI using Java byte[] APIs, bounded to max_bytes + 1."""
+    stream = None
+    output = None
     try:
-        from jnius import autoclass  # type: ignore
+        from jnius import autoclass, jarray  # type: ignore
 
         PythonActivity = autoclass("org.kivy.android.PythonActivity")
         activity = PythonActivity.mActivity
         resolver = activity.getContentResolver()
         Uri = autoclass("android.net.Uri")
+        ByteArrayOutputStream = autoclass("java.io.ByteArrayOutputStream")
         stream = resolver.openInputStream(Uri.parse(uri))
         if stream is None:
             return None
-        chunks = []
+
+        output = ByteArrayOutputStream()
+        buffer = jarray.zeros(_READ_CHUNK, "b")
         total = 0
-        buf_size = 65536
-        while total < MAX_IMAGE_BYTES + 1:
-            data = stream.read(buf_size)
-            if data is None or len(data) == 0:
+        limit = max(0, int(max_bytes)) + 1
+        while total < limit:
+            count = int(stream.read(buffer))
+            if count < 0:
                 break
-            chunk = bytes(data)
-            chunks.append(chunk)
-            total += len(chunk)
-        stream.close()
-        return b"".join(chunks)
+            if count == 0:
+                continue
+            take = min(count, limit - total)
+            output.write(buffer, 0, take)
+            total += take
+        return bytes(output.toByteArray())
     except Exception:
         return None
+    finally:
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception:
+                pass
+        if output is not None:
+            try:
+                output.close()
+            except Exception:
+                pass
 
 
-def _read_path(path: str) -> bytes | None:
+def _read_path(path: str, max_bytes: int) -> bytes | None:
     try:
         p = Path(path)
-        if not p.is_file():
+        if not p.is_file() or p.stat().st_size <= 0:
             return None
-        if p.stat().st_size <= 0:
-            return None
-        return p.read_bytes()
+        with p.open("rb") as handle:
+            return handle.read(max(0, int(max_bytes)) + 1)
     except OSError:
         return None
 
 
 def load_attachment_bytes(item: dict) -> bytes | None:
-    path = str(item.get("path") or item.get("uri") or "")
+    path = str(item.get("path") or item.get("uri") or "").strip()
     if not path:
         return None
-    if path.startswith("content://") or path.startswith("file://"):
-        return _read_android_uri(path)
-    return _read_path(path)
+
+    hinted_mime = str(item.get("mime") or "")
+    hinted_kind = str(item.get("kind") or "")
+    max_bytes = (
+        MAX_IMAGE_BYTES
+        if hinted_kind == "image" or hinted_mime.lower().startswith("image/")
+        else MAX_DOC_BYTES
+    )
+
+    if path.startswith("content://"):
+        return _read_android_uri(path, max_bytes)
+    if path.startswith("file://"):
+        parsed = urlparse(path)
+        local_path = unquote(parsed.path)
+        return _read_path(local_path, max_bytes)
+    return _read_path(path, max_bytes)
 
 
 def build_chat_attachments(pending: list[dict]) -> tuple[list[dict[str, Any]], list[str]]:

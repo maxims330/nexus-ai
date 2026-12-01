@@ -35,7 +35,7 @@ def sanitize_attachments(raw: list | None) -> tuple[list[dict[str, Any]], list[s
         mime = str(item.get("mime") or "application/octet-stream").lower().split(";")[0].strip()
         b64 = str(item.get("data_base64") or "")
         try:
-            data = base64.b64decode(b64, validate=False)
+            data = base64.b64decode(b64, validate=True)
         except Exception:
             errors.append("Uszkodzone dane: " + name)
             continue
@@ -43,6 +43,18 @@ def sanitize_attachments(raw: list | None) -> tuple[list[dict[str, Any]], list[s
             errors.append("Pusty plik: " + name)
             continue
         is_image = mime in _ALLOWED_IMAGE or mime.startswith("image/")
+        image_signatures = {
+            "image/png": data.startswith(b"\x89PNG\r\n\x1a\n"),
+            "image/jpeg": data.startswith(b"\xff\xd8\xff"),
+            "image/webp": data[:4] == b"RIFF" and data[8:12] == b"WEBP",
+            "image/gif": data[:6] in (b"GIF87a", b"GIF89a"),
+        }
+        if is_image:
+            detected_image = next((kind for kind, valid in image_signatures.items() if valid), None)
+            if detected_image is None:
+                errors.append("Nieprawidłowy obraz: " + name)
+                continue
+            mime = detected_image
         # Detect by magic if client sent weak MIME
         if data[:5] == b"%PDF-":
             mime = "application/pdf"

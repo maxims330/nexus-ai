@@ -466,7 +466,7 @@ class NexusApp(NexusAppBase):
 
     def refresh_hub_status(self) -> None:
         lines = [
-            "Wersja UI: 0.5.3",
+            "Wersja UI: 1.0.5",
             "Motyw: " + str(self.theme_name).upper(),
             "Model: " + str(self.settings.get("preferred_model", "auto")),
             "Myślenie: " + str(self.settings.get("thinking_mode", "standard")),

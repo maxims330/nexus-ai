@@ -79,19 +79,8 @@ def pick_with_android_intent(on_result: AttachmentCallback, images_only: bool = 
     try:
         from jnius import autoclass  # type: ignore
         from android import activity  # type: ignore
-        from android.permissions import Permission, request_permissions  # type: ignore
     except Exception:
         return False
-
-    try:
-        request_permissions(
-            [
-                Permission.READ_EXTERNAL_STORAGE,
-                Permission.READ_MEDIA_IMAGES,
-            ]
-        )
-    except Exception:
-        pass
 
     Intent = autoclass("android.content.Intent")
     PythonActivity = autoclass("org.kivy.android.PythonActivity")
@@ -100,11 +89,16 @@ def pick_with_android_intent(on_result: AttachmentCallback, images_only: bool = 
     # Filter only for the picker UI; final MIME comes from ContentResolver.
     intent.setType("image/*" if images_only else "*/*")
     intent.addCategory(Intent.CATEGORY_OPENABLE)
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     REQUEST = 9101
 
     def _on_activity_result(request_code, result_code, intent_data):
         if request_code != REQUEST:
             return
+        try:
+            activity.unbind(on_activity_result=_on_activity_result)
+        except Exception:
+            pass
         Activity = autoclass("android.app.Activity")
         if result_code != Activity.RESULT_OK or intent_data is None:
             return
@@ -115,7 +109,14 @@ def pick_with_android_intent(on_result: AttachmentCallback, images_only: bool = 
         on_result([meta])
 
     activity.bind(on_activity_result=_on_activity_result)
-    current.startActivityForResult(intent, REQUEST)
+    try:
+        current.startActivityForResult(intent, REQUEST)
+    except Exception:
+        try:
+            activity.unbind(on_activity_result=_on_activity_result)
+        except Exception:
+            pass
+        return False
     return True
 
 

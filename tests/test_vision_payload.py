@@ -48,9 +48,15 @@ class TestVisionPayload(unittest.TestCase):
         accepted, errors = sanitize_attachments(
             [{"name": "x.png", "mime": "image/png", "data_base64": b64}]
         )
-        # Current sanitize trusts decode+size; kind may still be image by mime.
-        # Engine still sends bytes — provider may fail. Document behavior.
-        self.assertIsInstance(accepted, list)
+        self.assertEqual(accepted, [])
+        self.assertTrue(any("Nieprawidłowy obraz" in error for error in errors))
+
+    def test_reject_invalid_base64_payload(self):
+        accepted, errors = sanitize_attachments(
+            [{"name": "x.png", "mime": "image/png", "data_base64": "%%%not-base64%%%"}]
+        )
+        self.assertEqual(accepted, [])
+        self.assertTrue(any("Uszkodzone dane" in error for error in errors))
 
     def test_chat_completion_sends_multimodal_messages(self):
         provider = ProviderConfig(

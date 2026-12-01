@@ -156,9 +156,14 @@ class RuntimeFixesMixin:
         message = field.text.strip()
         pending = list(getattr(self, "pending_attachments", []) or [])
         api_attachments, load_errors = build_chat_attachments(pending)
+        if load_errors:
+            self.popup(
+                "Załączniki",
+                "Nie udało się odczytać: " + "; ".join(load_errors[:3])
+                + ". Załączniki pozostały na liście. Usuń niedostępny plik lub wybierz go ponownie.",
+            )
+            return
         if not message and not api_attachments:
-            if load_errors:
-                self.popup("Załączniki", "; ".join(load_errors[:3]))
             return
         if not message:
             message = "Przeanalizuj załączony plik." if api_attachments else ""
@@ -178,9 +183,6 @@ class RuntimeFixesMixin:
         display = self._compose_outgoing(message) if not api_attachments else message
         if api_attachments:
             display = message + "\n[" + ", ".join(a["name"] for a in api_attachments) + "]"
-        if load_errors:
-            self.chat_screen.status_text = "; ".join(load_errors[:2])
-
         self.history.append({"role": "user", "content": display[:4000]})
         self.add_bubble(display[:2000] + ("…" if len(display) > 2000 else ""), "user")
         self.persist()
