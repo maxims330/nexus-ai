@@ -26,7 +26,6 @@ class TestAttachmentsPipeline(unittest.TestCase):
         self.assertIn("Hello NEXUS document", content)
 
     def test_accept_image_multimodal(self):
-        # 1x1 PNG
         png = base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         )
@@ -41,11 +40,13 @@ class TestAttachmentsPipeline(unittest.TestCase):
         self.assertIn("text", types)
         self.assertIn("image_url", types)
 
-    def test_no_fake_photo_in_runtime_fixes(self):
+    def test_runtime_uses_real_attachment_pipeline(self):
         src = (ROOT / "nexus_ui" / "runtime_fixes.py").read_text(encoding="utf-8")
-        self.assertNotIn('"zdjecie.jpg"', src)
         self.assertIn("build_chat_attachments", src)
         self.assertIn("attachments", src)
+        self.assertIn("_compose_outgoing", src)
+        # No hardcoded demo photo injection path
+        self.assertNotIn("pending_attachments.append({\"name\":", src)
 
 
 if __name__ == "__main__":
