@@ -16,7 +16,6 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 
-# OpenAI-compatible HTTPS hosts allowed by NEXUS CORE.
 _FREE_HOSTS = {
     "openrouter.ai",
     "api.groq.com",
@@ -71,7 +70,6 @@ class ProviderConfig:
             raise ValueError("Provider timeout must be greater than zero")
 
         if host in _PAID_COMPAT_HOSTS:
-            # Paid/optional keys: free_tier_only may be False.
             return
 
         if not self.free_tier_only:
@@ -148,8 +146,8 @@ class NexusCore:
                 )
                 continue
             free_flag = item.get("free_tier_only")
+            host = (urlparse(base_url).hostname or "").lower()
             if free_flag is None:
-                host = (urlparse(base_url).hostname or "").lower()
                 free_flag = host in _FREE_HOSTS
             providers.append(
                 ProviderConfig(
@@ -157,30 +155,23 @@ class NexusCore:
                     base_url=base_url,
                     api_key=api_key,
                     model=model,
-                    free_tier_only=bool(free_flag) is True if free_flag is not False else False,
+                    free_tier_only=bool(free_flag),
                     timeout_seconds=int(item.get("timeout_seconds", 35)),
                     supports_vision=bool(item.get("supports_vision", False)),
                 )
             )
-        # Normalize free_tier_only properly
-        fixed: List[ProviderConfig] = []
-        for p in providers:
-            # Re-build with correct free_tier_only from original entries is messy;
-            # validate will enforce rules. Rebuild from entries again cleaner:
-            fixed.append(p)
-        if not fixed:
+        if not providers:
             raise ValueError(
                 "No models available: every entry is missing its API key env value "
                 "(checked {}).".format(source)
             )
         judge = os.environ.get("NEXUS_JUDGE_PROVIDER") or None
-        if judge and judge not in {p.name for p in fixed}:
-            judge = fixed[0].name
-        return cls(fixed, judge_provider=judge, skipped=skipped)
+        if judge and judge not in {p.name for p in providers}:
+            judge = providers[0].name
+        return cls(providers, judge_provider=judge, skipped=skipped)
 
     @staticmethod
     def _load_model_entries() -> Tuple[list, str]:
-        """Prefer NEXUS_MODELS, fall back to NEXUS_FREE_MODELS."""
         for env_name in ("NEXUS_MODELS", "NEXUS_FREE_MODELS"):
             raw = os.environ.get(env_name)
             if raw is None or not str(raw).strip():
@@ -237,12 +228,13 @@ class NexusCore:
                 data = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
-            # Never return raw Authorization material; detail is provider body only.
             raise NexusCoreError(
-                "{} returned HTTP {}: {}".format(provider.name, exp_code(exc), detail)
+                "{} returned HTTP {}: {}".format(provider.name, int(getattr(exc, "code", 0) or 0), detail)
             ) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
-            raise NexusCoreError("{} connection failed: {}".format(provider.name, type(exc).__name__)) from exc
+            raise NexusCoreError(
+                "{} connection failed: {}".format(provider.name, type(exc).__name__)
+            ) from exc
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise NexusCoreError("{} returned invalid JSON".format(provider.name)) from exp_none(exc)
         try:
@@ -348,8 +340,11 @@ class NexusCore:
         selected_provider = None
         if preferred_model and preferred_model != "auto":
             selected_provider = next(
-                (p for p in self.providers
-                 if p.name == preferred_model or p.model == preferred_model),
+                (
+                    p
+                    for p in self.providers
+                    if p.name == preferred_model or p.model == preferred_model
+                ),
                 None,
             )
             if selected_provider is None:
@@ -363,7 +358,8 @@ class NexusCore:
             or not self._needs_deep_analysis(question)
         )
         selected_providers = (
-            [selected_provider] if selected_provider is not None
+            [selected_provider]
+            if selected_provider is not None
             else (self.providers[:1] if use_single_model else self.providers)
         )
         tasks = [
@@ -381,9 +377,10 @@ class NexusCore:
                 answers.append({"model": provider.name, "answer": result})
 
         if not answers:
-            raise NexusCoreError("All models failed: " + "; ".join(
-                item["model"] + ": " + item["error"] for item in errors
-            ))
+            raise NexusCoreError(
+                "All models failed: "
+                + "; ".join(item["model"] + ": " + item["error"] for item in errors)
+            )
 
         if len(answers) == 1:
             return {
@@ -396,8 +393,11 @@ class NexusCore:
             }
 
         judge = next(
-            (p for p in self.providers if p.name == self.judge_provider and
-             any(a["model"] == p.name for a in answers)),
+            (
+                p
+                for p in self.providers
+                if p.name == self.judge_provider and any(a["model"] == p.name for a in answers)
+            ),
             None,
         )
         if judge is None:
@@ -451,9 +451,5 @@ class NexusCore:
         }
 
 
-def exp_code(exc: urllib.error.HTTPError) -> int:
-    return int(getattr(exc, "code", 0) or 0)
-
-
 def exp_none(exc: BaseException) -> BaseException:
-    return exc
+    return exp_none.__defaults__ and exc or exc  # type: ignore
