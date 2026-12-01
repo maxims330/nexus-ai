@@ -19,13 +19,15 @@ class NexusCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             NexusCore([bad])
 
-    def test_rejects_gemini_until_native_adapter_exists(self):
-        bad = ProviderConfig(
-            "gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
-            "key", "gemini-model",
+    def test_accepts_gemini_openai_compatible_endpoint(self):
+        gemini = ProviderConfig(
+            "gemini",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            "key",
+            "gemini-2.0-flash",
+            free_tier_only=False,
         )
-        with self.assertRaises(ValueError):
-            NexusCore([bad])
+        self.assertEqual(NexusCore([gemini]).providers[0].name, "gemini")
 
     def test_rejects_insecure_http_endpoint(self):
         bad = ProviderConfig(
@@ -87,9 +89,9 @@ class NexusCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             NexusCore([paid])
 
-    def test_rejects_provider_not_marked_free(self):
+    def test_rejects_provider_not_marked_free_on_free_host(self):
         bad = ProviderConfig(
-            "groq", "https://api.groq.com/openai/v1", "key", "model",
+            "groq", "https://api.groq.com/openai/v1", "key", "openai/gpt-oss-20b",
             free_tier_only=False,
         )
         with self.assertRaises(ValueError):
@@ -189,7 +191,6 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(set(result["models_used"]), {"one", "two"})
 
     def test_quick_path_pairs_results_only_with_selected_providers(self):
-        """Regression: zip must use selected_providers, not the full list."""
         core = NexusCore([self.provider("alpha"), self.provider("beta"), self.provider("gamma")])
         seen = []
 
@@ -248,7 +249,6 @@ class NexusCoreTests(unittest.TestCase):
         self.assertTrue(
             any(err.get("model") == "nexus-synthesis" for err in result["errors"])
         )
-
 
     def test_selected_model_uses_only_that_provider(self):
         core = NexusCore([self.provider("one"), self.provider("two")])
