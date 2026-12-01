@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import urlparse
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -25,7 +26,35 @@ from nexus_core.engine import NexusCore, NexusCoreError
 class FakeNexusCore:
     def __init__(self, provider_count=2):
         self.call = None
-        self.providers = [SimpleNamespace(name="p{}".format(i)) for i in range(provider_count)]
+        self.providers = [
+            SimpleNamespace(
+                name="p{}".format(i),
+                model="model-{}".format(i),
+                base_url="https://openrouter.ai/api/v1",
+                api_key="SECRET_SHOULD_NOT_LEAK_{}".format(i),
+                supports_vision=False,
+                free_tier_only=True,
+            )
+            for i in range(provider_count)
+        ]
+        self.skipped = []
+
+    def list_models(self):
+        """Match NexusCore.list_models public contract (no secrets)."""
+        out = []
+        for provider in self.providers:
+            host = (urlparse(getattr(provider, "base_url", "") or "").hostname or "configured")
+            out.append(
+                {
+                    "id": provider.name,
+                    "name": provider.name,
+                    "model": getattr(provider, "model", provider.name),
+                    "provider": host,
+                    "supports_vision": bool(getattr(provider, "supports_vision", False)),
+                    "free_tier_only": bool(getattr(provider, "free_tier_only", True)),
+                }
+            )
+        return out
 
     async def answer(
         self, question, *, context="", instructions="",
@@ -147,15 +176,30 @@ class BackendAppTests(unittest.TestCase):
                 model="openrouter/free",
                 base_url="https://openrouter.ai/api/v1",
                 api_key="DO_NOT_EXPOSE",
+                supports_vision=False,
+                free_tier_only=True,
             )
+        ]
+        fake.skipped = [
+            {
+                "name": "openai",
+                "reason": "missing_api_key",
+                "api_key_env": "OPENAI_API_KEY",
+            }
         ]
         with patch("backend.app.get_nexus_core", return_value=fake):
             payload = available_models()
         self.assertTrue(payload["ready"])
+        self.assertEqual(len(payload["models"]), 1)
         self.assertEqual(payload["models"][0]["id"], "openrouter-free")
         self.assertEqual(payload["models"][0]["model"], "openrouter/free")
-        self.assertNotIn("DO_NOT_EXPOSE", str(payload))
-        self.assertNotIn("api_key", str(payload).lower())
+        self.assertEqual(payload["models"][0]["provider"], "openrouter.ai")
+        dumped = str(payload)
+        self.assertNotIn("DO_NOT_EXPOSE", dumped)
+        self.assertNotIn("api_key", dumped.lower().replace("api_key_env", ""))
+        # skipped may list env *names* only
+        self.assertEqual(payload["skipped"][0]["api_key_env"], "OPENAI_API_KEY")
+        self.assertEqual(payload["skipped"][0]["reason"], "missing_api_key")
 
     def test_chat_request_validates_response_length(self):
         with self.assertRaises(ValidationError):
@@ -169,9 +213,14 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 503)
 
     def test_nexus_core_error_returns_generic_502_and_logs_sanitized_cause(self):
+        """Public 502 must stay generic; logs keep status without secrets.
+
+        Contract after multi-model: message refers to 'modeli NEXUS CORE'
+        (not only free-tier models), still without HTTP codes or key material.
+        """
         body = ChatRequest(message="Test")
         raw = (
-            "All free models failed: openrouter-free returned HTTP 401: "
+            "All models failed: openrouter-free returned HTTP 401: "
             "{\"error\":{\"message\":\"Bearer sk-secretKEY1234567890 invalid\"}}"
         )
 
@@ -196,10 +245,11 @@ class BackendAppTests(unittest.TestCase):
             self.assertEqual(error.exception.status_code, 502)
             self.assertEqual(
                 error.exception.detail,
-                "Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE.",
+                "Nie udało się uzyskać odpowiedzi z modeli NEXUS CORE.",
             )
             self.assertNotIn("401", str(error.exception.detail))
             self.assertNotIn("sk-secret", str(error.exception.detail))
+            self.assertNotIn("darmowych", str(error.exception.detail))
 
             log_blob = " ".join(captured.output)
             self.assertIn("HTTP 401", log_blob)
