@@ -27,7 +27,8 @@ class FakeNexusCore:
 
     async def answer(
         self, question, *, context="", instructions="",
-        preferred_model="auto", response_length="balanced"
+        preferred_model="auto", response_length="balanced",
+        user_content_override=None,
     ):
         self.last_call = {
             "question": question,
@@ -35,6 +36,7 @@ class FakeNexusCore:
             "instructions": instructions,
             "preferred_model": preferred_model,
             "response_length": response_length,
+            "user_content_override": user_content_override,
         }
         return {
             "answer": "Odpowiedź kontraktowa",
@@ -122,7 +124,8 @@ class ApiContractTests(unittest.TestCase):
         class FailingCore(FakeNexusCore):
             async def answer(
                 self, question, *, context="", instructions="",
-                preferred_model="auto", response_length="balanced"
+                preferred_model="auto", response_length="balanced",
+                user_content_override=None,
             ):
                 raise NexusCoreError("all models failed")
 
