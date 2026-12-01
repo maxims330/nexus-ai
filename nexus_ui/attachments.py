@@ -160,3 +160,27 @@ def pick_files(on_result: AttachmentCallback, images_only: bool = False) -> str:
     if pick_with_kivy_filechooser(on_result, filters=filters):
         return "desktop"
     return "failed"
+
+
+def format_attachment_note(items: list[dict]) -> str:
+    """Return a short, readable note describing selected attachments."""
+    names = [str(item.get("name") or "plik")[:100] for item in items[:6]]
+    if not names:
+        return ""
+    return "Załączniki: " + ", ".join(names)
+
+
+def read_text_preview(path: str, limit: int = 2500) -> str:
+    """Read a bounded preview from a local plain-text file only."""
+    value = str(path or "").strip()
+    if not value or value.startswith(("content:", "content://", "file://")):
+        return ""
+    allowed = {".txt", ".md", ".csv", ".json", ".yaml", ".yml", ".log"}
+    target = Path(value)
+    if target.suffix.lower() not in allowed or limit <= 0:
+        return ""
+    try:
+        raw = target.read_bytes()[: min(limit * 4, 16_000)]
+    except OSError:
+        return ""
+    return raw.decode("utf-8-sig", errors="replace")[:limit].strip()
