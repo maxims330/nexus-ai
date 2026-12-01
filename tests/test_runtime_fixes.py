@@ -15,9 +15,18 @@ class TestRuntimeFixes(unittest.TestCase):
         self.assertIn("_compose_outgoing", src)
 
     def test_main_installs_runtime_last(self):
+        """RuntimeFixesMixin must win over earlier mixins via last setattr."""
         src = (ROOT / "main.py").read_text(encoding="utf-8")
         self.assertIn("RuntimeFixesMixin", src)
-        self.assertLess(src.index("SettingsActionsMixin"), src.index("RuntimeFixesMixin"))
+        # Application order (getattr sites), not import order.
+        pos_settings = src.find("getattr(SettingsActionsMixin")
+        pos_attach = src.find("getattr(AttachmentActionsMixin")
+        pos_runtime = src.find("getattr(RuntimeFixesMixin")
+        self.assertNotEqual(pos_settings, -1)
+        self.assertNotEqual(pos_runtime, -1)
+        self.assertLess(pos_settings, pos_runtime)
+        if pos_attach != -1:
+            self.assertLess(pos_attach, pos_runtime)
 
     def test_kv_not_placeholder(self):
         src = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
