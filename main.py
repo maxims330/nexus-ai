@@ -1,7 +1,8 @@
-"""NEXUS AI entry point — mixins installed at launch."""
+"""NEXUS AI entry — install mixins; RuntimeFixes wins over older methods."""
 
 from nexus_ui.app import NexusApp
 from nexus_ui.attachment_actions import AttachmentActionsMixin
+from nexus_ui.runtime_fixes import RuntimeFixesMixin
 from nexus_ui.settings_actions import SettingsActionsMixin
 
 for _name in (
@@ -19,7 +20,20 @@ for _name in (
     "_remove_attachment",
     "_compose_message_with_attachments",
 ):
-    setattr(NexusApp, _name, getattr(AttachmentActionsMixin, _name))
+    if hasattr(AttachmentActionsMixin, _name):
+        setattr(NexusApp, _name, getattr(AttachmentActionsMixin, _name))
+
+# Highest priority: no settings crash, solid send + attachments.
+for _name in (
+    "_fill_settings_screen",
+    "open_plus_menu",
+    "_refresh_attachment_bar",
+    "_remove_attachment",
+    "_compose_outgoing",
+    "send_message",
+    "_request_reply",
+):
+    setattr(NexusApp, _name, getattr(RuntimeFixesMixin, _name))
 
 if __name__ == "__main__":
     NexusApp().run()
