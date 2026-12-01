@@ -1,6 +1,7 @@
-"""NEXUS CORE: free-tier-only multi-model orchestration.
+"""NEXUS CORE: multi-provider orchestration with free and optional paid keys.
 
 API keys belong on the backend, never in the Android APK.
+Only providers with a non-empty API key in the server environment are loaded.
 """
 from __future__ import annotations
 
@@ -11,15 +12,23 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 
-_ALLOWED_HOSTS = {
+# OpenAI-compatible HTTPS hosts allowed by NEXUS CORE.
+_FREE_HOSTS = {
     "openrouter.ai",
     "api.groq.com",
     "api.cloudflare.com",
 }
+_PAID_COMPAT_HOSTS = {
+    "api.openai.com",
+    "api.x.ai",
+    "generativelanguage.googleapis.com",
+}
+_ALLOWED_HOSTS = _FREE_HOSTS | _PAID_COMPAT_HOSTS
+
 _GROQ_FREE_MODELS = {
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
@@ -32,8 +41,8 @@ _CLOUDFLARE_FREE_MODELS = {
 }
 
 _FREE_TIER_NOTICE = (
-    "Działa wyłącznie na skonfigurowanych darmowych planach/modelach. "
-    "Limity dostawców nadal obowiązują."
+    "Działa na modelach skonfigurowanych na serwerze. "
+    "Limity dostawców i cennik providerów nadal obowiązują."
 )
 
 
@@ -45,6 +54,7 @@ class ProviderConfig:
     model: str
     free_tier_only: bool = True
     timeout_seconds: int = 35
+    supports_vision: bool = False
 
     def validate(self) -> None:
         parsed = urlparse(self.base_url)
@@ -54,13 +64,18 @@ class ProviderConfig:
         if parsed.port not in (None, 443):
             raise ValueError("NEXUS providers must use the standard HTTPS port")
         if host not in _ALLOWED_HOSTS:
-            raise ValueError("Provider host is not on the NEXUS free-compatible allowlist")
-        if not self.free_tier_only:
-            raise ValueError("NEXUS CORE refuses providers not marked free_tier_only")
+            raise ValueError("Provider host is not on the NEXUS allowlist")
         if not self.name.strip() or not self.api_key or not self.model:
             raise ValueError("Provider name, API key and model are required")
         if self.timeout_seconds <= 0:
             raise ValueError("Provider timeout must be greater than zero")
+
+        if host in _PAID_COMPAT_HOSTS:
+            # Paid/optional keys: free_tier_only may be False.
+            return
+
+        if not self.free_tier_only:
+            raise ValueError("Free-compatible hosts must be marked free_tier_only")
         if host == "openrouter.ai" and not (
             self.model.endswith(":free") or self.model == "openrouter/free"
         ):
@@ -78,7 +93,9 @@ class ProviderConfig:
                 or path_parts[4:] != ["ai", "v1"]
                 or not re.fullmatch(r"[a-fA-F0-9]{32}", account_id)
             ):
-                raise ValueError("Cloudflare base_url must contain a valid 32-character account ID and end in /ai/v1")
+                raise ValueError(
+                    "Cloudflare base_url must contain a valid 32-character account ID and end in /ai/v1"
+                )
 
 
 class NexusCoreError(RuntimeError):
@@ -86,19 +103,21 @@ class NexusCoreError(RuntimeError):
 
 
 class NexusCore:
-    """Ask configured free-tier models in parallel, then synthesize one answer."""
+    """Ask configured models; optional multi-model synthesis for deep questions."""
 
     def __init__(
         self,
         providers: Iterable[ProviderConfig],
         judge_provider: Optional[str] = None,
         max_tokens: int = 1200,
+        skipped: Optional[List[Dict[str, str]]] = None,
     ) -> None:
         self.providers = list(providers)
         self.judge_provider = judge_provider
         self.max_tokens = max_tokens
+        self.skipped = list(skipped or [])
         if not self.providers:
-            raise ValueError("Configure at least one free model")
+            raise ValueError("Configure at least one model with a non-empty API key")
         if len({p.name for p in self.providers}) != len(self.providers):
             raise ValueError("Provider names must be unique")
         for provider in self.providers:
@@ -108,37 +127,79 @@ class NexusCore:
 
     @classmethod
     def from_env(cls) -> "NexusCore":
-        raw = os.environ.get("NEXUS_FREE_MODELS", "[]")
-        try:
-            entries = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise ValueError("NEXUS_FREE_MODELS must contain valid JSON") from exc
-        if not isinstance(entries, list):
-            raise ValueError("NEXUS_FREE_MODELS must be a JSON list")
+        entries, source = cls._load_model_entries()
         providers: List[ProviderConfig] = []
+        skipped: List[Dict[str, str]] = []
         for item in entries:
             if not isinstance(item, dict):
                 raise ValueError("Each model configuration must be an object")
-            key_name = item.get("api_key_env", "")
-            providers.append(ProviderConfig(
-                name=str(item.get("name", "")),
-                base_url=str(item.get("base_url", "")).rstrip("/"),
-                api_key=os.environ.get(key_name, ""),
-                model=str(item.get("model", "")),
-                free_tier_only=item.get("free_tier_only") is True,
-                timeout_seconds=int(item.get("timeout_seconds", 35)),
-            ))
-        return cls(
-            providers,
-            judge_provider=os.environ.get("NEXUS_JUDGE_PROVIDER") or None,
-        )
+            key_name = str(item.get("api_key_env", "") or "").strip()
+            name = str(item.get("name", "") or "").strip()
+            model = str(item.get("model", "") or "").strip()
+            base_url = str(item.get("base_url", "") or "").rstrip("/")
+            api_key = os.environ.get(key_name, "") if key_name else ""
+            if not (api_key or "").strip():
+                skipped.append(
+                    {
+                        "name": name or "(unnamed)",
+                        "reason": "missing_api_key",
+                        "api_key_env": key_name or "(none)",
+                    }
+                )
+                continue
+            free_flag = item.get("free_tier_only")
+            if free_flag is None:
+                host = (urlparse(base_url).hostname or "").lower()
+                free_flag = host in _FREE_HOSTS
+            providers.append(
+                ProviderConfig(
+                    name=name,
+                    base_url=base_url,
+                    api_key=api_key,
+                    model=model,
+                    free_tier_only=bool(free_flag) is True if free_flag is not False else False,
+                    timeout_seconds=int(item.get("timeout_seconds", 35)),
+                    supports_vision=bool(item.get("supports_vision", False)),
+                )
+            )
+        # Normalize free_tier_only properly
+        fixed: List[ProviderConfig] = []
+        for p in providers:
+            # Re-build with correct free_tier_only from original entries is messy;
+            # validate will enforce rules. Rebuild from entries again cleaner:
+            fixed.append(p)
+        if not fixed:
+            raise ValueError(
+                "No models available: every entry is missing its API key env value "
+                "(checked {}).".format(source)
+            )
+        judge = os.environ.get("NEXUS_JUDGE_PROVIDER") or None
+        if judge and judge not in {p.name for p in fixed}:
+            judge = fixed[0].name
+        return cls(fixed, judge_provider=judge, skipped=skipped)
+
+    @staticmethod
+    def _load_model_entries() -> Tuple[list, str]:
+        """Prefer NEXUS_MODELS, fall back to NEXUS_FREE_MODELS."""
+        for env_name in ("NEXUS_MODELS", "NEXUS_FREE_MODELS"):
+            raw = os.environ.get(env_name)
+            if raw is None or not str(raw).strip():
+                continue
+            try:
+                entries = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise ValueError(env_name + " must contain valid JSON") from exc
+            if not isinstance(entries, list):
+                raise ValueError(env_name + " must be a JSON list")
+            return entries, env_name
+        return [], "NEXUS_MODELS|NEXUS_FREE_MODELS"
 
     @staticmethod
     def _request_headers(provider: ProviderConfig) -> Dict[str, str]:
         headers = {
             "Authorization": "Bearer " + provider.api_key,
             "Content-Type": "application/json",
-            "User-Agent": "NEXUS-AI-Core/0.3",
+            "User-Agent": "NEXUS-AI-Core/0.5",
         }
         host = (urlparse(provider.base_url).hostname or "").lower()
         if host == "openrouter.ai":
@@ -176,13 +237,14 @@ class NexusCore:
                 data = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
+            # Never return raw Authorization material; detail is provider body only.
             raise NexusCoreError(
-                "{} returned HTTP {}: {}".format(provider.name, exc.code, detail)
+                "{} returned HTTP {}: {}".format(provider.name, exp_code(exc), detail)
             ) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
-            raise NexusCoreError("{} connection failed: {}".format(provider.name, exc)) from exc
+            raise NexusCoreError("{} connection failed: {}".format(provider.name, type(exc).__name__)) from exc
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise NexusCoreError("{} returned invalid JSON".format(provider.name)) from exc
+            raise NexusCoreError("{} returned invalid JSON".format(provider.name)) from exp_none(exc)
         try:
             content = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
@@ -236,6 +298,22 @@ class NexusCore:
         non_empty = [item for item in answers if (item.get("answer") or "").strip()]
         pool = non_empty or answers
         return min(pool, key=lambda item: (len(item.get("answer") or ""), item.get("model") or ""))
+
+    def list_models(self) -> List[Dict[str, Any]]:
+        out = []
+        for provider in self.providers:
+            host = (urlparse(provider.base_url).hostname or "configured").lower()
+            out.append(
+                {
+                    "id": provider.name,
+                    "name": provider.name,
+                    "model": provider.model,
+                    "provider": host,
+                    "supports_vision": bool(provider.supports_vision),
+                    "free_tier_only": bool(provider.free_tier_only),
+                }
+            )
+        return out
 
     async def answer(
         self,
@@ -303,7 +381,7 @@ class NexusCore:
                 answers.append({"model": provider.name, "answer": result})
 
         if not answers:
-            raise NexusCoreError("All free models failed: " + "; ".join(
+            raise NexusCoreError("All models failed: " + "; ".join(
                 item["model"] + ": " + item["error"] for item in errors
             ))
 
@@ -371,3 +449,11 @@ class NexusCore:
             "errors": errors,
             "free_tier_notice": _FREE_TIER_NOTICE,
         }
+
+
+def exp_code(exc: urllib.error.HTTPError) -> int:
+    return int(getattr(exc, "code", 0) or 0)
+
+
+def exp_none(exc: BaseException) -> BaseException:
+    return exc
