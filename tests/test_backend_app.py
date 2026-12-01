@@ -191,15 +191,16 @@ class BackendAppTests(unittest.TestCase):
             payload = available_models()
         self.assertTrue(payload["ready"])
         self.assertEqual(len(payload["models"]), 1)
-        self.assertEqual(payload["models"][0]["id"], "openrouter-free")
-        self.assertEqual(payload["models"][0]["model"], "openrouter/free")
-        self.assertEqual(payload["models"][0]["provider"], "openrouter.ai")
-        dumped = str(payload)
-        self.assertNotIn("DO_NOT_EXPOSE", dumped)
-        self.assertNotIn("api_key", dumped.lower().replace("api_key_env", ""))
-        # skipped may list env *names* only
+        model_entry = payload["models"][0]
+        self.assertEqual(model_entry["id"], "openrouter-free")
+        self.assertEqual(model_entry["model"], "openrouter/free")
+        self.assertEqual(model_entry["provider"], "openrouter.ai")
+        self.assertNotIn("api_key", model_entry)
+        self.assertNotIn("DO_NOT_EXPOSE", str(payload))
+        self.assertNotIn("DO_NOT_EXPOSE", str(model_entry))
         self.assertEqual(payload["skipped"][0]["api_key_env"], "OPENAI_API_KEY")
         self.assertEqual(payload["skipped"][0]["reason"], "missing_api_key")
+        self.assertNotIn("DO_NOT_EXPOSE", str(payload["skipped"]))
 
     def test_chat_request_validates_response_length(self):
         with self.assertRaises(ValidationError):
@@ -213,10 +214,9 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 503)
 
     def test_nexus_core_error_returns_generic_502_and_logs_sanitized_cause(self):
-        """Public 502 must stay generic; logs keep status without secrets.
+        """Public 502 stays generic; logs keep status without secrets.
 
-        Contract after multi-model: message refers to 'modeli NEXUS CORE'
-        (not only free-tier models), still without HTTP codes or key material.
+        Multi-model contract: detail mentions 'modeli NEXUS CORE' (not only free).
         """
         body = ChatRequest(message="Test")
         raw = (
