@@ -10,11 +10,11 @@ source.dir = .
 source.include_exts = py,kv,png,jpg,json
 source.include_patterns = assets/*,nexus_ui/*
 source.exclude_dirs = backend,nexus_core,tests,scripts,.github,.buildozer,.venv,verified-packages,grok-transfer
-version = 0.5.3
+version = 0.5.4
 requirements = python3,kivy==2.3.2,requests,charset-normalizer==3.4.4,urllib3,idna,certifi
 orientation = portrait
 fullscreen = 1
-android.permissions = INTERNET
+android.permissions = INTERNET,READ_EXTERNAL_STORAGE,READ_MEDIA_IMAGES,READ_MEDIA_DOCUMENTS
 android.api = 35
 android.minapi = 24
 android.archs = arm64-v8a
