@@ -29,7 +29,8 @@ class FakeNexusCore:
 
     async def answer(
         self, question, *, context="", instructions="",
-        preferred_model="auto", response_length="balanced"
+        preferred_model="auto", response_length="balanced",
+        user_content_override=None,
     ):
         self.call = {
             "question": question,
@@ -37,6 +38,7 @@ class FakeNexusCore:
             "instructions": instructions,
             "preferred_model": preferred_model,
             "response_length": response_length,
+            "user_content_override": user_content_override,
         }
         return {
             "answer": "Jedna końcowa odpowiedź",
@@ -83,6 +85,7 @@ class BackendAppTests(unittest.TestCase):
         self.assertNotIn("Co dalej?", fake.call["context"])
         self.assertIn("Spokojny i konkretny", fake.call["instructions"])
         self.assertIn("Bez lania wody", fake.call["instructions"])
+        self.assertIsNotNone(fake.call["user_content_override"])
 
     def test_memory_is_passed_as_context_and_not_as_instructions(self):
         fake = FakeNexusCore()
@@ -112,7 +115,6 @@ class BackendAppTests(unittest.TestCase):
         self.assertIn("ważna informacja", fake.call["context"])
         self.assertNotIn("\n- \n", fake.call["context"])
         self.assertLessEqual(len(fake.call["context"]), 16000)
-
 
     def test_chat_passes_model_and_response_length_preferences(self):
         fake = FakeNexusCore()
@@ -178,7 +180,8 @@ class BackendAppTests(unittest.TestCase):
 
             async def answer(
                 self, question, *, context="", instructions="",
-                preferred_model="auto", response_length="balanced"
+                preferred_model="auto", response_length="balanced",
+                user_content_override=None,
             ):
                 raise NexusCoreError(raw)
 
@@ -242,7 +245,6 @@ class BackendAppTests(unittest.TestCase):
         self.assertNotIn("sk-abcdefghijklmnopqrstuvwxyz", clean)
         self.assertNotIn("or-v1-abcdefghijklmnopqrstuvwxyz", clean)
         self.assertNotIn("gsk_abcdefghijklmnopqrstuvwxyz", clean)
-        # No partial token leakage either.
         self.assertNotIn("sk-abcdefgh", clean)
         self.assertNotIn("or-v1-abcdefgh", clean)
         self.assertNotIn("gsk_abcdefgh", clean)
