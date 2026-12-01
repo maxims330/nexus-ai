@@ -71,6 +71,12 @@ KV = r"""
             rounded_rectangle: (self.x, self.y, self.width, self.height, dp(12))
             width: dp(0.8)
 
+<NexusPopup@Popup>:
+    background_color: app.c_panel
+    title_color: app.c_text
+    separator_color: app.c_accent_line
+    title_size: "15sp"
+
 <NexusSpinner@Spinner>:
     background_normal: ""
     background_color: (0, 0, 0, 0)
