@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-from pathlib import Path
 
 import requests
 from kivy.clock import Clock
@@ -13,7 +12,8 @@ from kivy.uix.button import Button
 from kivy.uix.label import Label
 from kivy.uix.popup import Popup
 
-from nexus_ui.attachments import format_attachment_note, pick_files, read_text_preview
+from nexus_ui.attachments import pick_files
+from nexus_ui.file_payload import build_chat_attachments
 from nexus_ui.reply_quality import is_usable_reply, normalize_reply
 from nexus_ui.storage import DEFAULT_SETTINGS
 
@@ -30,7 +30,6 @@ class RuntimeFixesMixin:
             ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
         if "custom_instructions" in ids:
             ids.custom_instructions.text = self.settings.get("custom_instructions", "")
-        # theme_select may be absent when theme tiles are used — never crash
         if "theme_select" in ids:
             key = self.settings.get("theme", "mint")
             ids.theme_select.text = "NEXUS RED" if key == "mint" else str(key).upper()
@@ -69,12 +68,22 @@ class RuntimeFixesMixin:
         popup = Popup(title="Dodaj załącznik", content=content, size_hint=(0.9, 0.5))
 
         def on_picked(items):
+            # Only keep items that have a path/uri from the system picker.
+            added = []
             for item in items:
+                path = str(item.get("path") or item.get("uri") or "").strip()
+                name = str(item.get("name") or "").strip()
+                if not path or not name:
+                    continue
+                if name.lower() in {"zdjecie.jpg", "photo.jpg", "image.jpg"} and not path:
+                    continue
                 self.pending_attachments.append(item)
+                added.append(name)
             self._refresh_attachment_bar()
-            self.chat_screen.status_text = "Dodano: " + ", ".join(
-                i.get("name", "plik") for i in items[:3]
-            )
+            if added:
+                self.chat_screen.status_text = "Dodano: " + ", ".join(added[:3])
+            else:
+                self.chat_screen.status_text = "Nie dodano pliku — brak dostępu do danych."
 
         def pick_image(*_):
             popup.dismiss()
@@ -130,55 +139,40 @@ class RuntimeFixesMixin:
             del self.pending_attachments[index]
         self._refresh_attachment_bar()
 
-    def _compose_outgoing(self, message: str) -> str:
-        if not self.pending_attachments:
-            return message
-        note = format_attachment_note(self.pending_attachments)
-        previews = []
-        for item in self.pending_attachments[:3]:
-            path = str(item.get("path") or "")
-            if path.startswith("content:"):
-                previews.append(
-                    "(Plik systemowy: {} — treść binarna wymaga modelu vision / upload.)".format(
-                        item.get("name", "plik")
-                    )
-                )
-                continue
-            if item.get("kind") in ("document", "file") and path:
-                text = read_text_preview(path, limit=3000)
-                if text:
-                    previews.append(
-                        "--- {} ---\n{}".format(item.get("name", "plik"), text)
-                    )
-            elif item.get("kind") == "image" and path:
-                previews.append(
-                    "(Obraz: {} — dołączony lokalnie; opisz proszę, co sprawdzić na zdjęciu.)".format(
-                        item.get("name", "zdjęcie")
-                    )
-                )
-        parts = [p for p in (message, note, "\n\n".join(previews)) if p]
-        return "\n".join(parts).strip()
-
     def send_message(self) -> None:
         if self.request_in_progress:
             return
         field = self.chat_screen.ids.message_input
-        raw = field.text.strip()
-        message = self._compose_outgoing(raw)
+        message = field.text.strip()
+        pending = list(getattr(self, "pending_attachments", []) or [])
+        api_attachments, load_errors = build_chat_attachments(pending)
+        if not message and not api_attachments:
+            if load_errors:
+                self.popup("Załączniki", "; ".join(load_errors[:3]))
+            return
+        if not message:
+            message = "Przeanalizuj załączony plik." if api_attachments else ""
         if not message:
             return
-        if len(message) > 12000:
-            message = message[:12000]
+
         self.request_in_progress = True
         send_btn = self.chat_screen.ids.get("send_btn")
         if send_btn is not None:
             send_btn.disabled = True
             send_btn.text = "..."
+
         field.text = ""
         self.pending_attachments = []
         self._refresh_attachment_bar()
-        self.history.append({"role": "user", "content": message})
-        self.add_bubble(message[:2000] + ("…" if len(message) > 2000 else ""), "user")
+
+        display = message
+        if api_attachments:
+            display += "\n[" + ", ".join(a["name"] for a in api_attachments) + "]"
+        if load_errors:
+            self.chat_screen.status_text = "; ".join(load_errors[:2])
+
+        self.history.append({"role": "user", "content": display[:4000]})
+        self.add_bubble(display[:2000] + ("…" if len(display) > 2000 else ""), "user")
         self.persist()
         self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         history_snapshot = list(self.history[-20:])
@@ -186,11 +180,19 @@ class RuntimeFixesMixin:
         memory_snapshot = list(self.memory[:50])
         threading.Thread(
             target=self._request_reply,
-            args=(message, history_snapshot, memory_snapshot, settings_snapshot),
+            args=(
+                message[:4000],
+                history_snapshot,
+                memory_snapshot,
+                settings_snapshot,
+                api_attachments,
+            ),
             daemon=True,
         ).start()
 
-    def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot):
+    def _request_reply(
+        self, message, history_snapshot, memory_snapshot, settings_snapshot, api_attachments=None
+    ):
         base = str(settings_snapshot.get("api_url", "")).rstrip("/")
         if not base:
             Clock.schedule_once(
@@ -212,9 +214,10 @@ class RuntimeFixesMixin:
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
             "preferred_model": settings_snapshot.get("preferred_model", "auto"),
             "response_length": length,
+            "attachments": api_attachments or [],
         }
         try:
-            response = requests.post(base + "/chat", json=payload, timeout=90)
+            response = requests.post(base + "/chat", json=payload, timeout=120)
             if response.status_code >= 400:
                 detail = ""
                 try:
@@ -229,6 +232,9 @@ class RuntimeFixesMixin:
             answer = normalize_reply(str(data.get("reply", "")))
             if not is_usable_reply(answer):
                 raise ValueError("Niepełna odpowiedź modelu — spróbuj ponownie.")
+            notes = data.get("attachment_notes") or []
+            if notes:
+                answer = answer + "\n\n(" + "; ".join(str(n) for n in notes[:3]) + ")"
             report = {
                 "models_used": data.get("models_used", []),
                 "model_answers": data.get("model_answers", []),
