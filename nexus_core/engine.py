@@ -15,8 +15,6 @@ from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 
-# OpenAI-compatible endpoints with free-access options. Model IDs and account
-# billing state must still be checked in each provider dashboard.
 _ALLOWED_HOSTS = {
     "openrouter.ai",
     "api.groq.com",
@@ -110,7 +108,6 @@ class NexusCore:
 
     @classmethod
     def from_env(cls) -> "NexusCore":
-        """Load NEXUS_FREE_MODELS JSON; secrets are read from named env vars."""
         raw = os.environ.get("NEXUS_FREE_MODELS", "[]")
         try:
             entries = json.loads(raw)
@@ -118,7 +115,6 @@ class NexusCore:
             raise ValueError("NEXUS_FREE_MODELS must contain valid JSON") from exc
         if not isinstance(entries, list):
             raise ValueError("NEXUS_FREE_MODELS must be a JSON list")
-
         providers: List[ProviderConfig] = []
         for item in entries:
             if not isinstance(item, dict):
@@ -139,15 +135,12 @@ class NexusCore:
 
     @staticmethod
     def _request_headers(provider: ProviderConfig) -> Dict[str, str]:
-        """Build provider HTTP headers. Never log the Authorization value."""
         headers = {
             "Authorization": "Bearer " + provider.api_key,
             "Content-Type": "application/json",
             "User-Agent": "NEXUS-AI-Core/0.3",
         }
         host = (urlparse(provider.base_url).hostname or "").lower()
-        # OpenRouter documents optional app attribution headers; some free
-        # routes behave more reliably when they are present.
         if host == "openrouter.ai":
             headers["HTTP-Referer"] = os.environ.get(
                 "NEXUS_OPENROUTER_REFERER", "https://github.com/maxims330/nexus-ai"
@@ -156,8 +149,11 @@ class NexusCore:
         return headers
 
     @staticmethod
-    def _chat_completion(provider: ProviderConfig, messages: List[Dict[str, str]],
-                         max_tokens: int) -> str:
+    def _chat_completion(
+        provider: ProviderConfig,
+        messages: List[Dict[str, Any]],
+        max_tokens: int,
+    ) -> str:
         if not (provider.api_key or "").strip():
             raise NexusCoreError(
                 "{} has an empty API key in the server environment".format(provider.name)
@@ -187,7 +183,6 @@ class NexusCore:
             raise NexusCoreError("{} connection failed: {}".format(provider.name, exc)) from exc
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise NexusCoreError("{} returned invalid JSON".format(provider.name)) from exc
-
         try:
             content = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
@@ -202,7 +197,6 @@ class NexusCore:
 
     @staticmethod
     def _is_quick_message(question: str) -> bool:
-        """Recognize brief social turns that do not need multi-model synthesis."""
         normalized = " ".join((question or "").lower().split()).strip(" .,!?…")
         quick_phrases = {
             "hej", "hejka", "cześć", "czesc", "siema", "elo", "jo", "no siema",
@@ -215,7 +209,6 @@ class NexusCore:
 
     @staticmethod
     def _needs_deep_analysis(question: str) -> bool:
-        """Use multi-model synthesis only when the request benefits from it."""
         normalized = " ".join((question or "").lower().split())
         deep_markers = (
             "porównaj", "porownaj", "przeanalizuj", "analizuj", "szczegółowo",
@@ -226,12 +219,10 @@ class NexusCore:
         )
         if any(marker in normalized for marker in deep_markers):
             return True
-        # A normal conversational question should not wait for a model panel.
         return len(normalized) > 180 or (len(normalized) > 90 and normalized.count("?") > 1)
 
     @staticmethod
     def _build_system_prompt(instructions: str = "") -> str:
-        """One system message: full identity lives in instructions from backend.core."""
         text = (instructions or "").strip()
         if text:
             return text
@@ -242,7 +233,6 @@ class NexusCore:
 
     @staticmethod
     def _pick_best_worker_answer(answers: List[Dict[str, str]]) -> Dict[str, str]:
-        """Prefer a non-empty worker reply; break ties by shorter, then stable order."""
         non_empty = [item for item in answers if (item.get("answer") or "").strip()]
         pool = non_empty or answers
         return min(pool, key=lambda item: (len(item.get("answer") or ""), item.get("model") or ""))
@@ -255,23 +245,26 @@ class NexusCore:
         instructions: str = "",
         preferred_model: str = "auto",
         response_length: str = "balanced",
+        user_content_override: Any = None,
     ) -> Dict[str, Any]:
         question = (question or "").strip()
-        if not question:
+        if not question and user_content_override is None:
             raise ValueError("Question cannot be empty")
 
         system_prompt = self._build_system_prompt(instructions)
 
-        user_content = ""
-        if context.strip():
-            user_content += "KONTEKST WCZEŚNIEJSZEJ ROZMOWY:\n" + context.strip() + "\n\n"
-        user_content += "AKTUALNE PYTANIE UŻYTKOWNIKA:\n" + question
+        if user_content_override is not None:
+            user_content = user_content_override
+        else:
+            user_content = ""
+            if context.strip():
+                user_content += "KONTEKST WCZEŚNIEJSZEJ ROZMOWY:\n" + context.strip() + "\n\n"
+            user_content += "AKTUALNE PYTANIE UŻYTKOWNIKA:\n" + question
+
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ]
-        # Everyday conversation uses one model for lower latency. Reserve
-        # multi-model synthesis for explicit or clearly substantial analysis.
         token_limits = {"short": 450, "balanced": 1200, "detailed": 2000}
         max_tokens = token_limits.get(response_length, token_limits["balanced"])
         selected_provider = None
@@ -284,8 +277,10 @@ class NexusCore:
             if selected_provider is None:
                 raise NexusCoreError("Selected model is not configured on this NEXUS server")
 
+        is_multimodal = isinstance(user_content, list)
         use_single_model = (
             selected_provider is not None
+            or is_multimodal
             or self._is_quick_message(question)
             or not self._needs_deep_analysis(question)
         )
@@ -301,7 +296,6 @@ class NexusCore:
 
         answers: List[Dict[str, str]] = []
         errors: List[Dict[str, str]] = []
-        # Pair results only with providers that were actually invoked.
         for provider, result in zip(selected_providers, results):
             if isinstance(result, Exception):
                 errors.append({"model": provider.name, "error": str(result)})
@@ -313,8 +307,6 @@ class NexusCore:
                 item["model"] + ": " + item["error"] for item in errors
             ))
 
-        # With one successful model there is nothing to synthesize. Return its
-        # answer directly instead of making a redundant second provider request.
         if len(answers) == 1:
             return {
                 "answer": answers[0]["answer"],
@@ -366,7 +358,6 @@ class NexusCore:
                 raise NexusCoreError("Synthesis returned an empty answer")
             synthesis_model = judge.name
         except Exception as exc:
-            # Prefer a real worker answer over a canned "synthesis failed" notice.
             best = self._pick_best_worker_answer(answers)
             final_answer = best["answer"]
             synthesis_model = None
