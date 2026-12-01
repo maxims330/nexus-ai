@@ -244,7 +244,9 @@ class NexusCore:
         try:
             content = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise NexusCoreError("{} returned an unexpected response".format(provider.name)) from exp
+            raise NexusCoreError(
+                "{} returned an unexpected response".format(provider.name)
+            ) from exp
         if isinstance(content, list):
             content = "\n".join(
                 part.get("text", "") for part in content if isinstance(part, dict)
