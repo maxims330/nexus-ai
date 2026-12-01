@@ -13,7 +13,7 @@ from backend.attachments import build_user_content, sanitize_attachments
 from backend.core import build_instructions, sanitize_history
 from nexus_core.engine import NexusCore, NexusCoreError
 
-app = FastAPI(title="NEXUS AI Backend", version="0.4.0")
+app = FastAPI(title="NEXUS AI Backend", version="0.5.0")
 logger = logging.getLogger("nexus.backend")
 
 _PROVIDER_ERROR_LOG_MAX = 400
@@ -28,6 +28,7 @@ _SECRET_TOKEN_PATTERNS = (
     re.compile(r"(?i)sk-[a-zA-Z0-9_-]{8,}"),
     re.compile(r"(?i)or-v1-[a-zA-Z0-9_-]{8,}"),
     re.compile(r"(?i)gsk_[a-zA-Z0-9_-]{8,}"),
+    re.compile(r"(?i)xai-[a-zA-Z0-9_-]{8,}"),
 )
 
 
@@ -126,12 +127,14 @@ def _core_status() -> dict:
             "core_ready": False,
             "providers_configured": False,
             "provider_count": 0,
+            "skipped_count": 0,
         }
     count = len(nexus.providers)
     return {
         "core_ready": count > 0,
         "providers_configured": count > 0,
         "provider_count": count,
+        "skipped_count": len(getattr(nexus, "skipped", []) or []),
     }
 
 
@@ -141,6 +144,7 @@ def health():
         "status": "ok",
         "service": "nexus-ai",
         "engine": "NEXUS CORE",
+        "api_version": app.version,
     }
     payload.update(_core_status())
     return payload
@@ -148,22 +152,27 @@ def health():
 
 @app.get("/models")
 def available_models():
+    """Return only providers that loaded with a real API key."""
     try:
         nexus = get_nexus_core()
     except (ValueError, TypeError):
-        return {"models": [], "default_model": "auto", "ready": False}
+        return {
+            "models": [],
+            "default_model": "auto",
+            "ready": False,
+            "skipped": [],
+        }
+    models = nexus.list_models()
+    # skipped exposes env var *names* only, never secret values
+    skipped = [
+        {"name": s.get("name"), "reason": s.get("reason"), "api_key_env": s.get("api_key_env")}
+        for s in (getattr(nexus, "skipped", []) or [])
+    ]
     return {
-        "models": [
-            {
-                "id": provider.name,
-                "name": provider.name,
-                "model": provider.model,
-                "provider": (provider.base_url.split("/")[2] if "://" in provider.base_url else "configured"),
-            }
-            for provider in nexus.providers
-        ],
+        "models": models,
         "default_model": "auto",
-        "ready": True,
+        "ready": len(models) > 0,
+        "skipped": skipped,
     }
 
 
@@ -174,8 +183,8 @@ async def chat(body: ChatRequest):
     except (ValueError, TypeError) as exc:
         raise HTTPException(
             status_code=503,
-            detail="Brak poprawnej konfiguracji darmowych modeli NEXUS CORE na serwerze.",
-        ) from exc
+            detail="Brak poprawnej konfiguracji modeli NEXUS CORE na serwerze.",
+        ) from exp_none(exc)
 
     history = sanitize_history(body.history)
     current_message = {"role": "user", "content": body.message}
@@ -229,11 +238,10 @@ async def chat(body: ChatRequest):
         safe = sanitize_provider_error_for_log(str(exc))
         logger.warning("NEXUS CORE provider failure (client sees generic 502): %s", safe)
         write_provider_diagnostic(safe)
-        # Vision-incapable models often return 4xx with clear body — surface a clearer detail.
-        detail = "Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE."
+        detail = "Nie udało się uzyskać odpowiedzi z modeli NEXUS CORE."
         if accepted and any(a.get("kind") == "image" for a in accepted):
-            detail += " Jeśli wysłano obraz, upewnij się, że skonfigurowany model obsługuje vision."
-        raise HTTPException(status_code=502, detail=detail) from exc
+            detail += " Jeśli wysłano obraz, upewnij się, że wybrany model obsługuje vision."
+        raise HTTPException(status_code=502, detail=detail) from exp_none(exc)
 
     reply = (result.get("answer") or "").strip()
     if not reply:
@@ -248,3 +256,7 @@ async def chat(body: ChatRequest):
         errors=result.get("errors", []),
         attachment_notes=att_errors,
     )
+
+
+def exp_none(exc: BaseException) -> BaseException:
+    return exp_none
