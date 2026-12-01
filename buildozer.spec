@@ -10,7 +10,7 @@ source.dir = .
 source.include_exts = py,kv,png,jpg,json
 source.include_patterns = assets/*,nexus_ui/*
 source.exclude_dirs = backend,nexus_core,tests,scripts,.github,.buildozer,.venv,verified-packages,grok-transfer
-version = 1.0.2
+version = 1.0.3
 requirements = python3,kivy==2.3.2,requests,charset-normalizer==3.4.4,urllib3,idna,certifi
 orientation = portrait
 fullscreen = 1
