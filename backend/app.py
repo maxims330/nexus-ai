@@ -248,7 +248,7 @@ async def chat(body: ChatRequest):
             detail += (
                 " Jeśli wysłano obraz, upewnij się, że wybrany model obsługuje vision."
             )
-        raise HTTPException(status_code=502, detail=detail) from exp_none(exc)
+        raise HTTPException(status_code=502, detail=detail) from exc
 
     reply = (result.get("answer") or "").strip()
     if not reply:
