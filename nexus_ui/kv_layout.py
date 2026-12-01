@@ -97,6 +97,7 @@ KV = r"""
             size_hint_y: None
             height: dp(22)
         Label:
+            id: startup_error
             text: "Uruchamianie..."
             font_size: "10sp"
             color: app.c_hint

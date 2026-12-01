@@ -145,11 +145,30 @@ class NexusAppBase(SettingsMixin, App):
         self.root_layout.add_widget(self.drawer)
 
         self._sync_chat_header()
-        Clock.schedule_once(lambda _dt: self.render_history(), 0)
-        Clock.schedule_once(self._finish_splash, 1.1)
-        Clock.schedule_once(lambda _dt: self.refresh_available_models(), 0.6)
-        Clock.schedule_once(lambda _dt: self.probe_backend(silent=True), 1.0)
+        # Startup work is isolated: a failed optional task must not terminate the UI.
+        Clock.schedule_once(lambda _dt: self._run_startup_task("render_history", self.render_history), 0)
+        Clock.schedule_once(lambda _dt: self._run_startup_task("finish_splash", self._finish_splash), 1.1)
+        Clock.schedule_once(lambda _dt: self._run_startup_task("load_models", self.refresh_available_models), 0.6)
+        Clock.schedule_once(lambda _dt: self._run_startup_task("probe_backend", lambda: self.probe_backend(silent=True)), 1.0)
         return self.root_layout
+
+    def _run_startup_task(self, task_name: str, callback) -> None:
+        try:
+            callback()
+        except Exception:
+            import logging
+            logging.getLogger("NEXUS.startup").exception("Startup task failed: %s", task_name)
+            try:
+                from kivy.logger import Logger
+                Logger.exception("NEXUS: startup task failed: %s" % task_name)
+            except Exception:
+                pass
+            if hasattr(self, "splash_screen"):
+                try:
+                    self.sm.current = "splash"
+                    self.splash_screen.ids.startup_error.text = "Błąd uruchamiania. Zapisano raport diagnostyczny."
+                except Exception:
+                    pass
 
     def _sync_chat_header(self) -> None:
         active = self.conversations.active()
