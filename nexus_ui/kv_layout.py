@@ -471,8 +471,8 @@ KV = r"""
                         height: dp(46)
                     NexusSpinner:
                         id: theme_select
-                        text: "MINT"
-                        values: ("MINT", "REACTOR", "OBSIDIAN", "EMBER", "PHANTOM")
+                        text: "NEXUS RED"
+                        values: ("NEXUS RED", "REACTOR", "OBSIDIAN", "EMBER", "PHANTOM")
                         size_hint_y: None
                         height: dp(46)
                 SectionHeader:
