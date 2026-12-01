@@ -1,4 +1,4 @@
-"""NEXUS AI 0.5.2 entry point."""
+"""NEXUS AI 0.5.3 entry point."""
 
 from nexus_ui.app import NexusApp
 
