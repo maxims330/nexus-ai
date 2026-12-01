@@ -75,8 +75,6 @@ class RuntimeFixesMixin:
                 name = str(item.get("name") or "").strip()
                 if not path or not name:
                     continue
-                if name.lower() in {"zdjecie.jpg", "photo.jpg", "image.jpg"} and not path:
-                    continue
                 self.pending_attachments.append(item)
                 added.append(name)
             self._refresh_attachment_bar()
@@ -139,6 +137,18 @@ class RuntimeFixesMixin:
             del self.pending_attachments[index]
         self._refresh_attachment_bar()
 
+    def _compose_outgoing(self, message: str) -> str:
+        """Text shown/sent for the user turn. Binary attachments travel via API field."""
+        text = (message or "").strip()
+        pending = getattr(self, "pending_attachments", None) or []
+        if not pending:
+            return text
+        names = [str(item.get("name") or "plik") for item in pending[:3]]
+        note = "[Załączniki: " + ", ".join(names) + "]"
+        if text:
+            return text + "\n" + note
+        return note
+
     def send_message(self) -> None:
         if self.request_in_progress:
             return
@@ -165,9 +175,9 @@ class RuntimeFixesMixin:
         self.pending_attachments = []
         self._refresh_attachment_bar()
 
-        display = message
+        display = self._compose_outgoing(message) if not api_attachments else message
         if api_attachments:
-            display += "\n[" + ", ".join(a["name"] for a in api_attachments) + "]"
+            display = message + "\n[" + ", ".join(a["name"] for a in api_attachments) + "]"
         if load_errors:
             self.chat_screen.status_text = "; ".join(load_errors[:2])
 
