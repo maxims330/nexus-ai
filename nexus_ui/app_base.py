@@ -90,7 +90,6 @@ class NexusAppBase(SettingsMixin, App):
             self.settings["api_url"] = url.rstrip("/")
 
         self.conversations = ConversationStore(self.conversations_path)
-        # Migrate legacy single history once into active conversation if empty.
         legacy = sanitize_history(load_json(self.history_path, []))
         active = self.conversations.active()
         if legacy and not active.get("messages"):
@@ -147,7 +146,7 @@ class NexusAppBase(SettingsMixin, App):
 
         self._sync_chat_header()
         Clock.schedule_once(lambda _dt: self.render_history(), 0)
-        Clock.schedule_once(self._finish_splash, 1.35)
+        Clock.schedule_once(self._finish_splash, 1.1)
         Clock.schedule_once(lambda _dt: self.refresh_available_models(), 0.6)
         Clock.schedule_once(lambda _dt: self.probe_backend(silent=True), 1.0)
         return self.root_layout
@@ -200,7 +199,6 @@ class NexusAppBase(SettingsMixin, App):
     def persist(self) -> None:
         save_json(self.settings_path, self.settings)
         save_json(self.memory_path, self.memory)
-        # Keep conversations as source of truth; mirror active history for compatibility.
         active_id = self.conversations.active_id
         if active_id:
             self.conversations.set_messages(active_id, self.history)
@@ -226,6 +224,8 @@ class NexusAppBase(SettingsMixin, App):
 
     def go_settings(self) -> None:
         self._fill_settings_screen()
+        if hasattr(self, "rebuild_theme_tiles"):
+            self.rebuild_theme_tiles()
         self.sm.current = "settings"
 
     def go_hub(self) -> None:
@@ -239,7 +239,7 @@ class NexusAppBase(SettingsMixin, App):
         container = self.chat_screen.ids.messages
         container.clear_widgets()
         if not self.history:
-            self.add_bubble("Czesc! Jestem NEXUS. Napisz, w czym moge pomoc.", "assistant")
+            self.add_bubble("Cześć! Jestem NEXUS. Napisz, w czym mogę pomóc.", "assistant")
         else:
             for item in self.history[-100:]:
                 self.add_bubble(item["content"], item["role"])
