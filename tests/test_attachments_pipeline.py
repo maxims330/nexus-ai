@@ -1,0 +1,52 @@
+import base64
+import unittest
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from backend.attachments import build_user_content, sanitize_attachments
+
+
+class TestAttachmentsPipeline(unittest.TestCase):
+    def test_reject_empty(self):
+        accepted, errors = sanitize_attachments([{"name": "x", "mime": "text/plain", "data_base64": ""}])
+        self.assertEqual(accepted, [])
+
+    def test_accept_text_doc(self):
+        raw = b"Hello NEXUS document"
+        b64 = base64.b64encode(raw).decode("ascii")
+        accepted, errors = sanitize_attachments(
+            [{"name": "note.txt", "mime": "text/plain", "data_base64": b64}]
+        )
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(accepted[0]["kind"], "document")
+        content = build_user_content("Przeczytaj", "", accepted)
+        self.assertIn("Hello NEXUS document", content)
+
+    def test_accept_image_multimodal(self):
+        # 1x1 PNG
+        png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        )
+        b64 = base64.b64encode(png).decode("ascii")
+        accepted, errors = sanitize_attachments(
+            [{"name": "dot.png", "mime": "image/png", "data_base64": b64}]
+        )
+        self.assertEqual(len(accepted), 1)
+        content = build_user_content("Co widzisz?", "", accepted)
+        self.assertIsInstance(content, list)
+        types = [p.get("type") for p in content]
+        self.assertIn("text", types)
+        self.assertIn("image_url", types)
+
+    def test_no_fake_photo_in_runtime_fixes(self):
+        src = (ROOT / "nexus_ui" / "runtime_fixes.py").read_text(encoding="utf-8")
+        self.assertNotIn('"zdjecie.jpg"', src)
+        self.assertIn("build_chat_attachments", src)
+        self.assertIn("attachments", src)
+
+
+if __name__ == "__main__":
+    unittest.main()
