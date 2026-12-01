@@ -178,8 +178,8 @@ class NexusCore:
                 continue
             try:
                 entries = json.loads(raw)
-            except json.JSONDecodeError as exc:
-                raise ValueError(env_name + " must contain valid JSON") from exc
+            except json.JSONDecodeError as err:
+                raise ValueError(env_name + " must contain valid JSON") from err
             if not isinstance(entries, list):
                 raise ValueError(env_name + " must be a JSON list")
             return entries, env_name
@@ -228,25 +228,25 @@ class NexusCore:
         try:
             with urllib.request.urlopen(request, timeout=provider.timeout_seconds) as response:
                 data = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:500]
+        except urllib.error.HTTPError as err:
+            detail = err.read().decode("utf-8", errors="replace")[:500]
             raise NexusCoreError(
                 "{} returned HTTP {}: {}".format(
-                    provider.name, int(getattr(exc, "code", 0) or 0), detail
+                    provider.name, int(getattr(err, "code", 0) or 0), detail
                 )
-            ) from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
+            ) from err
+        except (urllib.error.URLError, TimeoutError) as err:
             raise NexusCoreError(
-                "{} connection failed: {}".format(provider.name, type(exc).__name__)
-            ) from exc
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise NexusCoreError("{} returned invalid JSON".format(provider.name)) from exp
+                "{} connection failed: {}".format(provider.name, type(err).__name__)
+            ) from err
+        except (UnicodeDecodeError, json.JSONDecodeError) as err:
+            raise NexusCoreError("{} returned invalid JSON".format(provider.name)) from err
         try:
             content = data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError) as exc:
+        except (KeyError, IndexError, TypeError) as err:
             raise NexusCoreError(
                 "{} returned an unexpected response".format(provider.name)
-            ) from exp
+            ) from err
         if isinstance(content, list):
             content = "\n".join(
                 part.get("text", "") for part in content if isinstance(part, dict)
@@ -441,11 +441,11 @@ class NexusCore:
             if not (final_answer or "").strip():
                 raise NexusCoreError("Synthesis returned an empty answer")
             synthesis_model = judge.name
-        except Exception as exc:
+        except Exception as err:
             best = self._pick_best_worker_answer(answers)
             final_answer = best["answer"]
             synthesis_model = None
-            errors.append({"model": "nexus-synthesis", "error": str(exc)})
+            errors.append({"model": "nexus-synthesis", "error": str(err)})
 
         return {
             "answer": final_answer,
