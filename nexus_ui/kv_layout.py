@@ -141,10 +141,11 @@ KV = r"""
         spacing: dp(8)
         canvas.before:
             Color:
-                rgba: app.c_bg
+                rgba: (1, 1, 1, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
+                source: "assets/nexus_background.png"
         Widget:
         Image:
             source: "assets/nexus_icon.png"
@@ -229,10 +230,11 @@ KV = r"""
         spacing: 0
         canvas.before:
             Color:
-                rgba: app.c_bg
+                rgba: (1, 1, 1, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
+                source: "assets/nexus_background.png"
         BoxLayout:
             size_hint_y: None
             height: dp(56)
@@ -374,10 +376,11 @@ KV = r"""
         spacing: dp(10)
         canvas.before:
             Color:
-                rgba: app.c_bg
+                rgba: (1, 1, 1, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
+                source: "assets/nexus_background.png"
         BoxLayout:
             size_hint_y: None
             height: dp(48)
@@ -427,10 +430,11 @@ KV = r"""
         spacing: dp(8)
         canvas.before:
             Color:
-                rgba: app.c_bg
+                rgba: (1, 1, 1, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
+                source: "assets/nexus_background.png"
         BoxLayout:
             size_hint_y: None
             height: dp(48)
@@ -571,10 +575,11 @@ KV = r"""
         spacing: dp(12)
         canvas.before:
             Color:
-                rgba: app.c_bg
+                rgba: (1, 1, 1, 1)
             Rectangle:
                 pos: self.pos
                 size: self.size
+                source: "assets/nexus_background.png"
         BoxLayout:
             size_hint_y: None
             height: dp(48)
