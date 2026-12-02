@@ -35,18 +35,27 @@ def handle_ghost_hand_message(
                 try:
                     branch = f"ghost-hand-{plan_id[:8]}"
                     wt = controller.create_isolated_worktree(branch)
-                    # No automatic patch is generated.
-                    # We report that the environment is ready and a patch is required.
+                    from nexus_ghost.patch_generator import generate_patch_for_plan, describe_limitation
+                    patch = generate_patch_for_plan(controller.pending_plan or {}, {})
+                    if patch:
+                        applied = controller.apply_patch_in_worktree(patch, plan_id)
+                        if applied:
+                            test_result = controller.run_tests_in_worktree()
+                            status = test_result.get("status", "failed")
+                            msg = f"Plan {plan_id} potwierdzony. Patch zastosowany. Status testów: {status}."
+                        else:
+                            status = "failed"
+                            msg = f"Plan {plan_id} potwierdzony, ale nie udało się zastosować wygenerowanego patcha."
+                    else:
+                        status = "patch_required"
+                        msg = (
+                            f"Plan {plan_id} potwierdzony. Środowisko izolowane zostało przygotowane "
+                            f"(worktree: {wt}).\n" + describe_limitation()
+                        )
                     return {
                         "ghost_hand": True,
-                        "status": "patch_required",
-                        "message": (
-                            f"Plan {plan_id} potwierdzony. Środowisko izolowane zostało przygotowane "
-                            f"(worktree: {wt}).\\n"
-                            "Ghost Hand nie generuje automatycznie poprawek kodu. "
-                            "Potrzebna jest poprawka (patch), aby kontynuować. "
-                            "Gdy poprawka zostanie dostarczona, można ją zastosować i uruchomić testy."
-                        ),
+                        "status": status,
+                        "message": msg,
                         "plan_id": plan_id,
                         "worktree": str(wt),
                     }
