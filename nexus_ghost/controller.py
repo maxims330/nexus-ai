@@ -98,19 +98,25 @@ class GhostHandController:
         return plan
 
     def confirm_plan(self, plan_id: str) -> bool:
-        """Confirm only the current pending plan for this session."""
-        if not self.pending_plan or self.pending_plan.get("plan_id") != plan_id:
-            self.history.append({"action": "confirm_rejected", "reason": "plan_id_mismatch_or_missing", "plan_id": plan_id})
+        """Atomically confirm and consume the plan for this session."""
+        if hasattr(self.store, "atomic_confirm_and_consume"):
+            ok = self.store.atomic_confirm_and_consume(self.session_id, plan_id)
+            if ok:
+                self._load_state()
+                self.history.append({"action": "confirmed_and_consumed", "plan_id": plan_id})
+                self._save_state()
+                return True
+            self.history.append({"action": "confirm_rejected", "reason": "atomic_fail", "plan_id": plan_id})
             self._save_state()
             return False
+        # Fallback (should not be used)
+        if not self.pending_plan or self.pending_plan.get("plan_id") != plan_id:
+            return False
         if self.pending_plan.get("session_id") != self.session_id:
-            self.history.append({"action": "confirm_rejected", "reason": "session_mismatch", "plan_id": plan_id})
-            self._save_state()
             return False
         self.confirmed_plan_id = plan_id
         self.pending_plan["confirmed"] = True
-        self.pending_plan["status"] = "confirmed"
-        self.history.append({"action": "confirmed", "plan_id": plan_id})
+        self.pending_plan["consumed"] = True
         self._save_state()
         return True
 
@@ -145,6 +151,7 @@ class GhostHandController:
             raise GhostHandError("Nieprawidłowa nazwa gałęzi.")
         self._check_base_branch()
         worktree = Path(tempfile.mkdtemp(prefix="nexus-ghost-"))
+        base_commit = self._run_git(["rev-parse", "HEAD"]).strip()
         try:
             subprocess.run(
                 ["git", "worktree", "add", "-b", branch_name, str(worktree), "HEAD"],
@@ -155,16 +162,21 @@ class GhostHandController:
             )
             self.worktree_path = worktree
             self.worktree_branch = branch_name
+            self.base_commit = base_commit
             self.attempts += 1
             self.history.append({
                 "action": "worktree_created",
                 "path": str(worktree),
                 "branch": branch_name,
+                "base_commit": base_commit,
                 "attempt": self.attempts,
             })
             self._save_state()
             return worktree
         except subprocess.CalledProcessError as exc:
+            # Clean up the temp dir even if worktree add failed
+            import shutil
+            shutil.rmtree(worktree, ignore_errors=True)
             self.history.append({"action": "worktree_failed", "error": exc.stderr[:400], "attempt": self.attempts})
             self._save_state()
             raise GhostHandError(f"Nie udało się utworzyć worktree: {exc.stderr}") from exc
@@ -214,10 +226,14 @@ class GhostHandController:
                 text=True,
                 timeout=180,
             )
+            # Never report "fixed" unless a patch was previously applied in this session
+            patch_applied = any(h.get("action") == "patch_applied" for h in self.history)
+            status = "fixed" if (result.returncode == 0 and patch_applied) else "failed"
             summary = {
                 "returncode": result.returncode,
                 "passed": result.returncode == 0,
-                "status": "fixed" if result.returncode == 0 else "failed",
+                "status": status,
+                "patch_applied": patch_applied,
                 "stdout_tail": result.stdout[-1200:],
                 "attempt": self.attempts,
             }
@@ -243,17 +259,27 @@ class GhostHandController:
                 self.history.append({"action": "worktree_removed"})
             except subprocess.CalledProcessError as exc:
                 self.history.append({"action": "worktree_remove_failed", "error": str(exc)})
-        if self.worktree_branch:
-            try:
-                subprocess.run(
-                    ["git", "branch", "-D", self.worktree_branch],
-                    cwd=self.workspace,
-                    check=True,
-                    capture_output=True,
-                )
-                self.history.append({"action": "branch_deleted", "branch": self.worktree_branch})
-            except subprocess.CalledProcessError:
-                self.history.append({"action": "branch_delete_skipped", "branch": self.worktree_branch})
+        if self.worktree_branch and getattr(self, "base_commit", None):
+            # Only delete if the branch still points at the base commit we recorded
+            # (i.e. Ghost Hand did not create extra commits that a human may have kept)
+            current = self._run_git(["rev-parse", self.worktree_branch]).strip()
+            if current == self.base_commit:
+                try:
+                    subprocess.run(
+                        ["git", "branch", "-D", self.worktree_branch],
+                        cwd=self.workspace,
+                        check=True,
+                        capture_output=True,
+                    )
+                    self.history.append({"action": "branch_deleted", "branch": self.worktree_branch})
+                except subprocess.CalledProcessError:
+                    self.history.append({"action": "branch_delete_skipped", "branch": self.worktree_branch})
+            else:
+                self.history.append({
+                    "action": "branch_kept",
+                    "branch": self.worktree_branch,
+                    "reason": "commit differs from recorded base",
+                })
         self.worktree_path = None
         self.worktree_branch = None
         self.invalidate_confirmation()

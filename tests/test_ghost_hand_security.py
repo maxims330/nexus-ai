@@ -1,0 +1,70 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from nexus_ghost.sessions import SessionManager
+from nexus_ghost.store import GhostHandStore
+from nexus_ghost.controller import GhostHandController
+from nexus_ghost.manager import GhostHandManager
+
+
+class SecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="nexus-sec-"))
+        self.db = self.tmp / "ghost.db"
+        self.sm = SessionManager(self.db)
+        self.store = GhostHandStore(self.db)
+
+    def test_issue_and_validate_token(self):
+        token = self.sm.issue_token()
+        self.assertGreaterEqual(len(token), 32)
+        self.assertTrue(self.sm.validate(token))
+        self.assertFalse(self.sm.validate("short"))
+        self.assertFalse(self.sm.validate("default"))
+        self.assertFalse(self.sm.validate(""))
+
+    def test_cannot_guess_or_hijack(self):
+        token = self.sm.issue_token()
+        self.assertFalse(self.sm.validate(token + "x"))
+        self.assertFalse(self.sm.validate(token[:-1] + "A"))
+
+    def test_atomic_confirm_single_use(self):
+        session = self.sm.issue_token()
+        ctrl = GhostHandController(self.tmp, session, self.store)
+        plan = ctrl.analyze_and_plan("napraw", ctrl.collect_diagnostics())
+        self.assertTrue(ctrl.confirm_plan(plan["plan_id"]))
+        # Second confirm of same plan must fail
+        self.assertFalse(ctrl.confirm_plan(plan["plan_id"]))
+
+    def test_concurrent_confirm_only_one_succeeds(self):
+        session = self.sm.issue_token()
+        ctrl = GhostHandController(self.tmp, session, self.store)
+        plan = ctrl.analyze_and_plan("napraw", ctrl.collect_diagnostics())
+        # Simulate two controllers on same store
+        c2 = GhostHandController(self.tmp, session, self.store)
+        results = []
+        import threading
+        def try_confirm():
+            results.append(c2.confirm_plan(plan["plan_id"]))
+        t1 = threading.Thread(target=try_confirm)
+        t2 = threading.Thread(target=lambda: results.append(ctrl.confirm_plan(plan["plan_id"])))
+        t1.start(); t2.start()
+        t1.join(); t2.join()
+        self.assertEqual(sum(results), 1)  # only one success
+
+    def test_persistence_after_restart(self):
+        session = self.sm.issue_token()
+        c1 = GhostHandController(self.tmp, session, self.store)
+        plan = c1.analyze_and_plan("napraw", c1.collect_diagnostics())
+        c1.confirm_plan(plan["plan_id"])
+        # New manager / controller
+        store2 = GhostHandStore(self.db)
+        c2 = GhostHandController(self.tmp, session, store2)
+        self.assertEqual(c2.confirmed_plan_id, plan["plan_id"])
+
+    def test_manager_uses_env_path(self):
+        import os
+        os.environ["NEXUS_GHOST_DB_PATH"] = str(self.db)
+        mgr = GhostHandManager(self.tmp)
+        self.assertEqual(mgr.db_path, self.db)
+        os.environ.pop("NEXUS_GHOST_DB_PATH", None)

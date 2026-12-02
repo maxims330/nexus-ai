@@ -55,7 +55,7 @@ class SessionIsolationTests(unittest.TestCase):
         plan = c.analyze_and_plan("napraw", c.collect_diagnostics())
         self.assertEqual(plan["status"], "awaiting_confirmation")
         self.assertTrue(c.confirm_plan(plan["plan_id"]))
-        self.assertEqual(c.pending_plan["status"], "confirmed")
+        self.assertEqual(c.pending_plan["status"], "consumed")
         c.invalidate_confirmation()
         self.assertFalse(c.is_confirmed_for(plan["plan_id"]))
 

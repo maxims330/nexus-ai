@@ -91,6 +91,44 @@ class GhostHandStore:
                 )
                 conn.commit()
 
+
+    def atomic_confirm_and_consume(self, session_id: str, plan_id: str) -> bool:
+        """Atomically mark plan as confirmed and consumed if it matches.
+
+        Returns True only if this call successfully consumed the confirmation.
+        Concurrent calls for the same plan will see only one success.
+        """
+        with self._lock:
+            with self._conn() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT pending_plan_json, confirmed_plan_id FROM sessions WHERE session_id = ?",
+                    (session_id,),
+                ).fetchone()
+                if not row or not row["pending_plan_json"]:
+                    conn.rollback()
+                    return False
+                import json
+                plan = json.loads(row["pending_plan_json"])
+                if plan.get("plan_id") != plan_id or plan.get("session_id") != session_id:
+                    conn.rollback()
+                    return False
+                if row["confirmed_plan_id"] == plan_id and plan.get("consumed"):
+                    conn.rollback()
+                    return False
+                # Consume it
+                plan["confirmed"] = True
+                plan["consumed"] = True
+                plan["status"] = "consumed"
+                conn.execute(
+                    """UPDATE sessions
+                       SET confirmed_plan_id = ?, pending_plan_json = ?, updated_at = datetime('now')
+                       WHERE session_id = ?""",
+                    (plan_id, json.dumps(plan), session_id),
+                )
+                conn.commit()
+                return True
+
     def delete(self, session_id: str) -> None:
         with self._lock:
             with self._conn() as conn:

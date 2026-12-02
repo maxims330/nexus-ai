@@ -14,6 +14,7 @@ from backend.core import build_instructions, sanitize_history
 from nexus_core.engine import NexusCore, NexusCoreError
 from nexus_ghost.chat_integration import handle_ghost_hand_message
 from nexus_ghost.manager import get_manager
+from nexus_ghost.sessions import SessionManager
 
 app = FastAPI(title="NEXUS AI Backend", version="0.5.0")
 logger = logging.getLogger("nexus.backend")
@@ -153,6 +154,20 @@ def health():
     return payload
 
 
+
+@app.post("/ghost/session")
+def issue_ghost_session():
+    """Issue a high-entropy opaque session token for Ghost Hand.
+
+    No user accounts exist yet. The token is the only credential.
+    """
+    workspace = Path(__file__).resolve().parent.parent
+    db_path = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(workspace / "scripts" / "reports" / "ghost_hand.db")))
+    sm = SessionManager(db_path)
+    token = sm.issue_token()
+    return {"session_token": token, "note": "Treat this token as a secret. Do not log it."}
+
+
 @app.get("/models")
 def available_models():
     """Return configured models annotated with catalog availability.
@@ -198,15 +213,23 @@ def available_models():
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest):
-    # Ghost Hand — persistent, session-bound state
+    # Ghost Hand — requires server-issued session token
     if body.message and any(w in body.message.lower() for w in ("napraw", "potwierd", "confirm", "plan_id")):
+        workspace = Path(__file__).resolve().parent.parent
+        db_path = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(workspace / "scripts" / "reports" / "ghost_hand.db")))
+        sm = SessionManager(db_path)
+        token = body.session_id or ""
+        if not sm.validate(token):
+            return ChatResponse(
+                reply="Nieprawidłowy lub brakujący token sesji Ghost Hand. Najpierw pobierz token z /ghost/session.",
+                models_used=["ghost-hand"],
+                model_answers=[],
+                synthesis_model=None,
+                errors=[{"code": "invalid_session"}],
+            )
         try:
-            workspace = Path(__file__).resolve().parent.parent
             manager = get_manager(workspace)
-            session_id = body.session_id
-            if not session_id or session_id == "default" or len(session_id) < 8:
-                raise ValueError("session_id required")
-            controller = manager.get(session_id)
+            controller = manager.get(token)
             gh = handle_ghost_hand_message(body.message, controller)
             if gh:
                 reply = gh["message"]
@@ -221,6 +244,13 @@ async def chat(body: ChatRequest):
                 )
         except Exception as exc:
             logger.warning("Ghost Hand handling failed: %s", type(exc).__name__)
+            return ChatResponse(
+                reply="Wystąpił błąd podczas obsługi Ghost Hand. Spróbuj ponownie lub sprawdź token sesji.",
+                models_used=["ghost-hand"],
+                model_answers=[],
+                synthesis_model=None,
+                errors=[{"code": "ghost_hand_error"}],
+            )
 
     try:
         nexus = get_nexus_core()

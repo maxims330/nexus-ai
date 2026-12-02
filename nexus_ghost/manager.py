@@ -18,7 +18,9 @@ class GhostHandManager:
 
     def __init__(self, workspace: Path, db_path: Optional[Path] = None):
         self.workspace = Path(workspace).resolve()
-        self.db_path = db_path or (self.workspace / "scripts" / "reports" / "ghost_hand.db")
+        import os
+        env_path = os.environ.get("NEXUS_GHOST_DB_PATH")
+        self.db_path = db_path or (Path(env_path) if env_path else self.workspace / "scripts" / "reports" / "ghost_hand.db")
         self.store = GhostHandStore(self.db_path)
         self._lock = threading.Lock()
         # Optional in-process cache; store is source of truth
