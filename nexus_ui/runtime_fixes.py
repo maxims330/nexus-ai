@@ -17,7 +17,7 @@ from kivy.factory import Factory
 from nexus_ui.attachments import pick_files
 from nexus_ui.file_payload import build_chat_attachments
 from nexus_ui.reply_quality import is_usable_reply, normalize_reply
-from nexus_ui.storage import DEFAULT_SETTINGS
+from nexus_ui.storage import DEFAULT_SETTINGS, save_json
 
 
 class RuntimeFixesMixin:
@@ -253,6 +253,23 @@ class RuntimeFixesMixin:
                     save_json(self.settings_path, self.settings)
         try:
             response = requests.post(base + "/chat", json=payload, timeout=120)
+            # Handle invalid Ghost Hand session: refresh once and retry
+            if response.status_code == 200:
+                try:
+                    data = response.json()
+                    errors = data.get("errors") or []
+                    if any(e.get("code") == "invalid_session" for e in errors if isinstance(e, dict)):
+                        # Clear bad token and fetch a new one
+                        self.settings.pop("ghost_session_token", None)
+                        new_token = get_or_refresh_session_token(base, None)
+                        if new_token and "session_id" in payload:
+                            payload["session_id"] = new_token
+                            self.settings["ghost_session_token"] = new_token
+                            if hasattr(self, "settings_path"):
+                                save_json(self.settings_path, self.settings)
+                            response = requests.post(base + "/chat", json=payload, timeout=120)
+                except Exception:
+                    pass
             if response.status_code >= 400:
                 detail = ""
                 try:
