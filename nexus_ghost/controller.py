@@ -40,16 +40,30 @@ class GhostHandController:
         self.pending_plan: Optional[Dict[str, Any]] = data["pending_plan"]
         self.confirmed_plan_id: Optional[str] = data["confirmed_plan_id"]
         self.history: List[Dict[str, Any]] = data["history"]
-        self.worktree_path: Optional[Path] = None
-        self.worktree_branch: Optional[str] = None
+        op = data.get("operation") or {}
+        self.current_operation_id: Optional[str] = op.get("operation_id")
+        self.worktree_path: Optional[Path] = Path(op["worktree_path"]) if op.get("worktree_path") else None
+        self.worktree_branch: Optional[str] = op.get("branch")
+        self.base_commit: Optional[str] = op.get("base_commit")
+        self.operation_status: str = op.get("status", "none")
+        self.patch_applied_this_operation: bool = bool(op.get("patch_applied"))
 
     def _save_state(self) -> None:
+        operation = {
+            "operation_id": getattr(self, "current_operation_id", None),
+            "worktree_path": str(self.worktree_path) if getattr(self, "worktree_path", None) else None,
+            "branch": getattr(self, "worktree_branch", None),
+            "base_commit": getattr(self, "base_commit", None),
+            "status": getattr(self, "operation_status", "none"),
+            "patch_applied": getattr(self, "patch_applied_this_operation", False),
+        }
         self.store.save(
             self.session_id,
             self.attempts,
             self.pending_plan,
             self.confirmed_plan_id,
             self.history,
+            operation=operation,
         )
 
     def is_repair_request(self, message: str) -> bool:
@@ -165,6 +179,8 @@ class GhostHandController:
             self.worktree_branch = branch_name
             self.base_commit = base_commit
             self.current_operation_id = uuid.uuid4().hex[:12]
+            self.patch_applied_this_operation = False
+            self.operation_status = "worktree_ready"
             self.attempts += 1
             self.history.append({
                 "action": "worktree_created",
@@ -210,6 +226,8 @@ class GhostHandController:
                 text=True,
                 check=True,
             )
+            self.patch_applied_this_operation = True
+            self.operation_status = "patch_applied"
             self.history.append({
                 "action": "patch_applied",
                 "attempt": self.attempts,
@@ -223,8 +241,8 @@ class GhostHandController:
             return False
 
     def run_tests_in_worktree(self) -> Dict[str, Any]:
-        if not self.worktree_path:
-            return {"passed": False, "error": "no worktree", "status": "failed"}
+        if not self.worktree_path or not self.worktree_path.exists():
+            return {"passed": False, "error": "worktree missing or removed", "status": "failed"}
         try:
             result = subprocess.run(
                 ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"],
@@ -233,20 +251,22 @@ class GhostHandController:
                 text=True,
                 timeout=180,
             )
-            # fixed only if a patch was applied for THIS operation
-            op_id = getattr(self, "current_operation_id", None)
-            patch_for_this_op = any(
-                h.get("action") == "patch_applied" and h.get("operation_id") == op_id
-                for h in self.history
-            )
+            # Use the persisted flag for THIS operation only
+            patch_this = getattr(self, "patch_applied_this_operation", False)
             tests_passed = result.returncode == 0
-            status = "fixed" if (tests_passed and patch_for_this_op) else "failed"
+            if tests_passed and patch_this:
+                status = "fixed"
+            elif tests_passed:
+                status = "passed"
+            else:
+                status = "failed"
+            self.operation_status = status
             summary = {
                 "returncode": result.returncode,
                 "passed": tests_passed,
                 "status": status,
-                "patch_applied_this_operation": patch_for_this_op,
-                "operation_id": op_id,
+                "patch_applied_this_operation": patch_this,
+                "operation_id": getattr(self, "current_operation_id", None),
                 "stdout_tail": result.stdout[-1200:],
                 "attempt": self.attempts,
             }

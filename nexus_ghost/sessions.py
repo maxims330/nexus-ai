@@ -95,3 +95,16 @@ class SessionManager:
                 )
                 conn.commit()
                 return cur.rowcount > 0
+
+
+_session_manager = None
+_sm_lock = threading.Lock()
+
+
+def get_session_manager(db_path: Path) -> SessionManager:
+    """Return a process-wide SessionManager so rate limits persist across requests."""
+    global _session_manager
+    with _sm_lock:
+        if _session_manager is None or _session_manager.db_path != Path(db_path):
+            _session_manager = SessionManager(db_path)
+        return _session_manager

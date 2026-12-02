@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from backend.attachments import build_user_content, sanitize_attachments
@@ -14,7 +14,7 @@ from backend.core import build_instructions, sanitize_history
 from nexus_core.engine import NexusCore, NexusCoreError
 from nexus_ghost.chat_integration import handle_ghost_hand_message
 from nexus_ghost.manager import get_manager
-from nexus_ghost.sessions import SessionManager
+from nexus_ghost.sessions import get_session_manager
 
 app = FastAPI(title="NEXUS AI Backend", version="0.5.0")
 logger = logging.getLogger("nexus.backend")
@@ -156,15 +156,20 @@ def health():
 
 
 @app.post("/ghost/session")
-def issue_ghost_session():
+def issue_ghost_session(request: Request):
     """Issue a high-entropy opaque session token for Ghost Hand.
 
-    No user accounts exist yet. The token is the only credential.
+    Rate limited per client IP. Token is the only credential.
     """
+    from fastapi import Request as _Request  # already imported below if needed
     workspace = Path(__file__).resolve().parent.parent
     db_path = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(workspace / "scripts" / "reports" / "ghost_hand.db")))
-    sm = SessionManager(db_path)
-    token = sm.issue_token()
+    sm = get_session_manager(db_path)
+    client_ip = request.client.host if request.client else "unknown"
+    try:
+        token = sm.issue_token(client_ip=client_ip)
+    except RuntimeError:
+        raise HTTPException(status_code=429, detail="Rate limit exceeded for session issuance")
     return {"session_token": token, "note": "Treat this token as a secret. Do not log it."}
 
 
@@ -217,7 +222,7 @@ async def chat(body: ChatRequest):
     if body.message and any(w in body.message.lower() for w in ("napraw", "potwierd", "confirm", "plan_id")):
         workspace = Path(__file__).resolve().parent.parent
         db_path = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(workspace / "scripts" / "reports" / "ghost_hand.db")))
-        sm = SessionManager(db_path)
+        sm = get_session_manager(db_path)
         token = body.session_id or ""
         session_hash = sm.validate(token)
         if not session_hash:

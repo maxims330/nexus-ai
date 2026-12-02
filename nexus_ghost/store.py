@@ -34,6 +34,7 @@ class GhostHandStore:
                         pending_plan_json TEXT,
                         confirmed_plan_id TEXT,
                         history_json TEXT NOT NULL DEFAULT '[]',
+                        operation_json TEXT,
                         updated_at TEXT DEFAULT (datetime('now'))
                     )
                 """)
@@ -58,6 +59,7 @@ class GhostHandStore:
                     "pending_plan": json.loads(row["pending_plan_json"]) if row["pending_plan_json"] else None,
                     "confirmed_plan_id": row["confirmed_plan_id"],
                     "history": json.loads(row["history_json"] or "[]"),
+                    "operation": json.loads(row["operation_json"]) if row["operation_json"] else None,
                 }
 
     def save(
@@ -67,18 +69,20 @@ class GhostHandStore:
         pending_plan: Optional[Dict],
         confirmed_plan_id: Optional[str],
         history: list,
+        operation: Optional[Dict] = None,
     ) -> None:
         with self._lock:
             with self._conn() as conn:
                 conn.execute(
                     """
-                    INSERT INTO sessions (session_id, attempts, pending_plan_json, confirmed_plan_id, history_json)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO sessions (session_id, attempts, pending_plan_json, confirmed_plan_id, history_json, operation_json)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(session_id) DO UPDATE SET
                         attempts = excluded.attempts,
                         pending_plan_json = excluded.pending_plan_json,
                         confirmed_plan_id = excluded.confirmed_plan_id,
                         history_json = excluded.history_json,
+                        operation_json = excluded.operation_json,
                         updated_at = datetime('now')
                     """,
                     (
@@ -87,6 +91,7 @@ class GhostHandStore:
                         json.dumps(pending_plan) if pending_plan else None,
                         confirmed_plan_id,
                         json.dumps(history[-50:]),  # keep last 50 entries
+                        json.dumps(operation) if operation else None,
                     ),
                 )
                 conn.commit()
