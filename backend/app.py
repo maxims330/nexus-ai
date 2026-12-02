@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field, field_validator
 from backend.attachments import build_user_content, sanitize_attachments
 from backend.core import build_instructions, sanitize_history
 from nexus_core.engine import NexusCore, NexusCoreError
+from nexus_ghost.chat_integration import handle_possible_repair
+from nexus_ghost.controller import GhostHandController
 
 app = FastAPI(title="NEXUS AI Backend", version="0.5.0")
 logger = logging.getLogger("nexus.backend")
@@ -152,17 +154,29 @@ def health():
 
 @app.get("/models")
 def available_models():
-    """Return only providers that loaded with a real API key."""
+    """Return configured models annotated with catalog availability.
+
+    Status meanings:
+    - configured: has API key and loaded
+    - not_configured: in catalog but no key
+    - available: configured (reachability is not claimed without a live check)
+    """
+    from nexus_core.model_catalog import get_catalog, annotate_availability
+
     try:
         nexus = get_nexus_core()
     except (ValueError, TypeError):
+        catalog = annotate_availability(get_catalog(), [])
         return {
             "models": [],
+            "catalog": catalog,
             "default_model": "auto",
             "ready": False,
             "skipped": [],
         }
     models = nexus.list_models()
+    configured_ids = [m.get("model") or m.get("id") or m.get("name") for m in models]
+    catalog = annotate_availability(get_catalog(), configured_ids)
     skipped = [
         {
             "name": s.get("name"),
@@ -173,14 +187,33 @@ def available_models():
     ]
     return {
         "models": models,
+        "catalog": catalog,
         "default_model": "auto",
         "ready": len(models) > 0,
         "skipped": skipped,
+        "note": "available means configured with a key; live reachability is not asserted without a health check.",
     }
 
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest):
+    # Ghost Hand detection — runs before normal model path
+    if body.message and "napraw" in body.message.lower():
+        try:
+            workspace = Path(__file__).resolve().parent.parent
+            controller = GhostHandController(workspace)
+            gh = handle_possible_repair(body.message, controller)
+            if gh:
+                return ChatResponse(
+                    reply=gh["message"] + "\n\nplan_id: " + gh["plan_id"],
+                    models_used=["ghost-hand"],
+                    model_answers=[],
+                    synthesis_model=None,
+                    errors=[],
+                )
+        except Exception as exc:
+            logger.warning("Ghost Hand detection failed: %s", type(exc).__name__)
+
     try:
         nexus = get_nexus_core()
     except (ValueError, TypeError) as exc:

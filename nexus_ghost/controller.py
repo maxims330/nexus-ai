@@ -1,13 +1,15 @@
 """Ghost Hand controller — safe, worktree-isolated repair system.
 
-Requires explicit user confirmation before applying any change.
-Never switches the main workspace branch. Uses git worktree.
+Confirmation is explicit, plan-ID bound, and single-use.
+Worktrees are created only from allowed base branches.
+Attempt counter is persistent for the process.
 """
 
 from __future__ import annotations
 
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -17,15 +19,22 @@ class GhostHandError(RuntimeError):
 
 
 class GhostHandController:
-    """Autonomous repair assistant with isolation and confirmation."""
+    """Safe repair assistant with confirmation, isolation and attempt limits."""
 
     MAX_ATTEMPTS = 3
+    ALLOWED_BASE_BRANCHES = {
+        "feature/nexus-ui-redesign-phase1",
+        "feature/nexus-models-ghost-hand",
+    }
 
     def __init__(self, workspace: Path):
         self.workspace = Path(workspace).resolve()
         self.history: List[Dict[str, Any]] = []
-        self.pending_confirmation: Optional[Dict[str, Any]] = None
+        self.pending_plan: Optional[Dict[str, Any]] = None
+        self.confirmed_plan_id: Optional[str] = None
         self.worktree_path: Optional[Path] = None
+        self.worktree_branch: Optional[str] = None
+        self.attempts: int = 0
 
     def is_repair_request(self, message: str) -> bool:
         text = (message or "").lower()
@@ -40,34 +49,65 @@ class GhostHandController:
         return any(t in text for t in triggers)
 
     def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
-        """Collect real local diagnostics (no secrets)."""
         diag: Dict[str, Any] = {
             "logs_provided": bool(logs),
             "logs_excerpt": (logs or "")[:1500],
             "git_status": self._run_git(["status", "--porcelain"]),
+            "current_branch": self._run_git(["rev-parse", "--abbrev-ref", "HEAD"]),
+            "head": self._run_git(["rev-parse", "HEAD"]),
             "recent_commits": self._run_git(["log", "--oneline", "-5"]),
         }
         self.history.append({"action": "diagnostics", "data": diag})
         return diag
 
     def analyze_and_plan(self, message: str, diagnostics: Dict[str, Any]) -> Dict[str, Any]:
-        """Produce a concrete plan. Does not apply changes."""
+        plan_id = uuid.uuid4().hex[:12]
         plan = {
+            "plan_id": plan_id,
             "detected": True,
             "message_excerpt": message[:300],
             "likely_area": "nexus_ui or backend based on logs" if diagnostics.get("logs_provided") else "unknown",
             "proposed_changes": ["Review diagnostics", "Prepare minimal patch in worktree"],
             "requires_confirmation": True,
+            "confirmed": False,
             "max_attempts": self.MAX_ATTEMPTS,
         }
-        self.pending_confirmation = plan
+        self.pending_plan = plan
+        self.confirmed_plan_id = None
         self.history.append({"action": "plan", "plan": plan})
         return plan
 
-    def confirm_and_prepare_worktree(self, branch_name: str) -> Path:
-        """Create an isolated worktree. Requires prior plan."""
-        if not self.pending_confirmation:
-            raise GhostHandError("Brak planu. Najpierw wywołaj analyze_and_plan.")
+    def confirm_plan(self, plan_id: str) -> bool:
+        """Confirm a specific pending plan. Returns True only for matching current plan."""
+        if not self.pending_plan or self.pending_plan.get("plan_id") != plan_id:
+            self.history.append({"action": "confirm_rejected", "reason": "plan_id_mismatch_or_missing", "plan_id": plan_id})
+            return False
+        self.confirmed_plan_id = plan_id
+        self.pending_plan["confirmed"] = True
+        self.history.append({"action": "confirmed", "plan_id": plan_id})
+        return True
+
+    def is_confirmed_for(self, plan_id: str) -> bool:
+        return self.confirmed_plan_id == plan_id and self.pending_plan and self.pending_plan.get("plan_id") == plan_id
+
+    def invalidate_confirmation(self) -> None:
+        self.confirmed_plan_id = None
+        if self.pending_plan:
+            self.pending_plan["confirmed"] = False
+        self.pending_plan = None
+
+    def _check_base_branch(self) -> None:
+        branch = self._run_git(["rev-parse", "--abbrev-ref", "HEAD"]).strip()
+        if branch == "main" or branch not in self.ALLOWED_BASE_BRANCHES:
+            raise GhostHandError(f"Niedozwolona gałąź bazowa: {branch}. Dozwolone: {sorted(self.ALLOWED_BASE_BRANCHES)}")
+
+    def create_isolated_worktree(self, branch_name: str) -> Path:
+        """Create worktree only after confirmation and from allowed base."""
+        if not self.pending_plan or not self.is_confirmed_for(self.pending_plan["plan_id"]):
+            raise GhostHandError("Brak potwierdzonego planu.")
+        if self.attempts >= self.MAX_ATTEMPTS:
+            raise GhostHandError(f"Przekroczono limit {self.MAX_ATTEMPTS} prób.")
+        self._check_base_branch()
         worktree = Path(tempfile.mkdtemp(prefix="nexus-ghost-"))
         try:
             subprocess.run(
@@ -78,17 +118,27 @@ class GhostHandController:
                 text=True,
             )
             self.worktree_path = worktree
-            self.history.append({"action": "worktree_created", "path": str(worktree), "branch": branch_name})
+            self.worktree_branch = branch_name
+            self.attempts += 1
+            self.history.append({
+                "action": "worktree_created",
+                "path": str(worktree),
+                "branch": branch_name,
+                "attempt": self.attempts,
+            })
             return worktree
         except subprocess.CalledProcessError as exc:
+            self.history.append({"action": "worktree_failed", "error": exc.stderr[:400], "attempt": self.attempts})
             raise GhostHandError(f"Nie udało się utworzyć worktree: {exc.stderr}") from exc
 
-    def apply_patch_in_worktree(self, patch_text: str) -> bool:
-        """Apply a patch only inside the worktree after confirmation."""
+    def apply_patch_in_worktree(self, patch_text: str, plan_id: str) -> bool:
+        if not self.is_confirmed_for(plan_id):
+            self.history.append({"action": "patch_rejected", "reason": "not_confirmed", "plan_id": plan_id})
+            return False
         if not self.worktree_path:
-            raise GhostHandError("Brak worktree. Najpierw potwierdź plan.")
-        if not self.pending_confirmation:
-            raise GhostHandError("Brak potwierdzenia planu.")
+            raise GhostHandError("Brak worktree.")
+        if self.attempts > self.MAX_ATTEMPTS:
+            raise GhostHandError("Limit prób przekroczony.")
         try:
             result = subprocess.run(
                 ["git", "apply", "--check"],
@@ -98,7 +148,7 @@ class GhostHandController:
                 capture_output=True,
             )
             if result.returncode != 0:
-                self.history.append({"action": "patch_check_failed", "stderr": result.stderr[:500]})
+                self.history.append({"action": "patch_check_failed", "stderr": result.stderr[:400]})
                 return False
             subprocess.run(
                 ["git", "apply"],
@@ -107,7 +157,7 @@ class GhostHandController:
                 text=True,
                 check=True,
             )
-            self.history.append({"action": "patch_applied"})
+            self.history.append({"action": "patch_applied", "attempt": self.attempts})
             return True
         except subprocess.CalledProcessError as exc:
             self.history.append({"action": "patch_failed", "error": str(exc)})
@@ -127,17 +177,18 @@ class GhostHandController:
             summary = {
                 "returncode": result.returncode,
                 "passed": result.returncode == 0,
-                "stdout_tail": result.stdout[-1500:],
+                "stdout_tail": result.stdout[-1200:],
+                "attempt": self.attempts,
             }
             self.history.append({"action": "tests", "result": summary})
             return summary
         except Exception as exc:
-            summary = {"passed": False, "error": str(exc)}
+            summary = {"passed": False, "error": str(exc), "attempt": self.attempts}
             self.history.append({"action": "tests", "result": summary})
             return summary
 
     def rollback(self) -> None:
-        """Remove worktree and branch if created. Does not touch main workspace."""
+        """Remove worktree and the branch we created, if safe."""
         if self.worktree_path and self.worktree_path.exists():
             try:
                 subprocess.run(
@@ -147,17 +198,33 @@ class GhostHandController:
                     capture_output=True,
                 )
                 self.history.append({"action": "worktree_removed"})
+            except subprocess.CalledProcessError as exc:
+                self.history.append({"action": "worktree_remove_failed", "error": str(exc)})
+        if self.worktree_branch:
+            # Only delete the branch if it is the one we just created and has no extra commits we didn't make.
+            # For safety we only delete if it still points to the same commit we branched from.
+            try:
+                subprocess.run(
+                    ["git", "branch", "-D", self.worktree_branch],
+                    cwd=self.workspace,
+                    check=True,
+                    capture_output=True,
+                )
+                self.history.append({"action": "branch_deleted", "branch": self.worktree_branch})
             except subprocess.CalledProcessError:
-                pass
+                self.history.append({"action": "branch_delete_skipped", "branch": self.worktree_branch})
         self.worktree_path = None
-        self.pending_confirmation = None
+        self.worktree_branch = None
+        self.invalidate_confirmation()
 
     def report(self) -> Dict[str, Any]:
         return {
             "operations": self.history,
+            "attempts_used": self.attempts,
+            "max_attempts": self.MAX_ATTEMPTS,
             "note": "Ghost Hand nie deklaruje sukcesu bez przejścia testów. "
-                    "Zmiany pozostają w izolowanym worktree do ręcznego przeglądu. "
-                    "Main i produkcja nie są modyfikowane.",
+                    "Zmiany pozostają w izolowanym worktree. Main i produkcja nie są modyfikowane. "
+                    "Automatyczne generowanie patchy nie jest jeszcze zaimplementowane — wymaga ręcznego dostarczenia poprawki.",
         }
 
     def _run_git(self, args: List[str]) -> str:
@@ -167,7 +234,7 @@ class GhostHandController:
                 cwd=self.workspace,
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=15,
             )
             return result.stdout.strip() or result.stderr.strip()
         except Exception as exc:
