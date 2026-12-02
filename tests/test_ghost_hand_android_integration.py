@@ -77,7 +77,8 @@ class GhostHandSessionLogicTests(unittest.TestCase):
             payload = {"message": "napraw"}
             resp, err = handle_invalid_session_retry("http://ex.com", payload, {}, lambda s: None, post)
             self.assertEqual(len(calls), 2)  # only one retry
-            self.assertIsNone(err)  # second response is returned as-is
+            self.assertIsNotNone(err)
+            self.assertIn("nieważna", err)
 
     def test_save_error_controlled(self):
         settings = {}
@@ -90,6 +91,54 @@ class GhostHandSessionLogicTests(unittest.TestCase):
             payload, err = prepare_chat_payload("http://ex.com", "napraw", settings, bad_save)
             self.assertIsNotNone(err)
             self.assertIn("zapisać", err)
+
+
+    def test_second_invalid_session_returns_error(self):
+        bad1 = MagicMock(status_code=200)
+        bad1.json.return_value = {"errors": [{"code": "invalid_session"}]}
+        bad2 = MagicMock(status_code=200)
+        bad2.json.return_value = {"errors": [{"code": "invalid_session"}]}
+        with patch("nexus_ui.ghost_session.get_or_refresh_session_token", return_value="t" * 40):
+            calls = []
+            def post(*a, **k):
+                calls.append(1)
+                return bad1 if len(calls) == 1 else bad2
+            payload = {"message": "napraw"}
+            resp, err = handle_invalid_session_retry("http://ex.com", payload, {}, lambda s: None, post)
+            self.assertEqual(len(calls), 2)
+            self.assertIsNotNone(err)
+            self.assertIn("nieważna", err)
+
+    def test_second_request_http_500(self):
+        bad1 = MagicMock(status_code=200)
+        bad1.json.return_value = {"errors": [{"code": "invalid_session"}]}
+        err500 = MagicMock(status_code=500)
+        with patch("nexus_ui.ghost_session.get_or_refresh_session_token", return_value="t" * 40):
+            calls = []
+            def post(*a, **k):
+                calls.append(1)
+                return bad1 if len(calls) == 1 else err500
+            payload = {"message": "napraw"}
+            resp, err = handle_invalid_session_retry("http://ex.com", payload, {}, lambda s: None, post)
+            self.assertEqual(len(calls), 2)
+            self.assertIsNotNone(err)
+            self.assertIn("500", err)
+
+    def test_second_request_network_exception(self):
+        bad1 = MagicMock(status_code=200)
+        bad1.json.return_value = {"errors": [{"code": "invalid_session"}]}
+        with patch("nexus_ui.ghost_session.get_or_refresh_session_token", return_value="t" * 40):
+            calls = []
+            def post(*a, **k):
+                calls.append(1)
+                if len(calls) == 1:
+                    return bad1
+                raise ConnectionError("network down")
+            payload = {"message": "napraw"}
+            resp, err = handle_invalid_session_retry("http://ex.com", payload, {}, lambda s: None, post)
+            self.assertEqual(len(calls), 2)
+            self.assertIsNotNone(err)
+            self.assertIn("nie powiodło się", err)
 
     def test_token_not_in_error_message(self):
         settings = {}

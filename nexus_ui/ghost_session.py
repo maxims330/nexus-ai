@@ -88,6 +88,17 @@ def handle_invalid_session_retry(
         return response, "Nie udało się zapisać nowego tokena sesji."
     try:
         retry_response = post_func(base_url + "/chat", json=payload, timeout=120)
-        return retry_response, None
     except Exception as exc:
         return response, f"Ponowienie żądania nie powiodło się: {type(exc).__name__}"
+
+    # Check the second response
+    if retry_response.status_code >= 400:
+        return retry_response, f"Ponowione żądanie zwróciło błąd HTTP {retry_response.status_code}."
+    try:
+        retry_data = retry_response.json()
+    except Exception:
+        return retry_response, "Ponowione żądanie zwróciło nieprawidłową odpowiedź."
+    retry_errors = retry_data.get("errors") or []
+    if any(isinstance(e, dict) and e.get("code") == "invalid_session" for e in retry_errors):
+        return retry_response, "Sesja Ghost Hand pozostaje nieważna po odnowieniu. Spróbuj ponownie później."
+    return retry_response, None
