@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from nexus_ghost.controller import GhostHandController, GhostHandError
+from nexus_ghost.store import GhostHandStore
 from nexus_ghost.chat_integration import handle_ghost_hand_message
 
 
@@ -16,7 +17,8 @@ class GhostHandIsolationTests(unittest.TestCase):
         (self.tmp / "README.md").write_text("test\n", encoding="utf-8")
         subprocess.run(["git", "add", "README.md"], cwd=self.tmp, check=True, capture_output=True)
         subprocess.run(["git", "commit", "-m", "init"], cwd=self.tmp, check=True, capture_output=True)
-        self.ctrl = GhostHandController(self.tmp)
+        self.store = GhostHandStore(self.tmp / "ghost.db")
+        self.ctrl = GhostHandController(self.tmp, "iso-session", self.store)
 
     def tearDown(self):
         import shutil
@@ -48,7 +50,7 @@ class GhostHandIsolationTests(unittest.TestCase):
         diag = self.ctrl.collect_diagnostics()
         plan1 = self.ctrl.analyze_and_plan("first", diag)
         self.ctrl.confirm_plan(plan1["plan_id"])
-        plan2 = self.ctrl.analyze_and_plan("second", diag)  # replaces pending
+        plan2 = self.ctrl.analyze_and_plan("second", diag)
         self.assertFalse(self.ctrl.is_confirmed_for(plan1["plan_id"]))
         self.assertFalse(self.ctrl.confirm_plan(plan1["plan_id"]))
 

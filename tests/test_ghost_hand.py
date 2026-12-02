@@ -1,13 +1,17 @@
+import tempfile
 import unittest
 from pathlib import Path
 
 from nexus_ghost.controller import GhostHandController, GhostHandError
+from nexus_ghost.store import GhostHandStore
 from nexus_ghost.chat_integration import handle_ghost_hand_message
 
 
 class GhostHandTests(unittest.TestCase):
     def setUp(self):
-        self.ctrl = GhostHandController(Path("."))
+        self.tmp = Path(tempfile.mkdtemp())
+        self.store = GhostHandStore(self.tmp / "t.db")
+        self.ctrl = GhostHandController(Path("."), "test-session", self.store)
 
     def test_detects_polish_repair_request(self):
         self.assertTrue(self.ctrl.is_repair_request("NEXUS, napraw błąd w czacie"))
@@ -29,7 +33,6 @@ class GhostHandTests(unittest.TestCase):
         self.assertFalse(self.ctrl.is_confirmed_for(plan["plan_id"]))
 
     def test_apply_without_confirmation_returns_false(self):
-        # New API: apply_patch requires plan_id and returns False without confirmation
         result = self.ctrl.apply_patch_in_worktree("dummy patch", "nonexistent")
         self.assertFalse(result)
 
@@ -37,7 +40,7 @@ class GhostHandTests(unittest.TestCase):
         result = handle_ghost_hand_message("NEXUS, napraw błąd", self.ctrl)
         self.assertIsNotNone(result)
         self.assertTrue(result["ghost_hand"])
-        self.assertEqual(result["status"], "plan_ready")
+        self.assertEqual(result["status"], "awaiting_confirmation")
         self.assertIn("plan_id", result)
 
     def test_chat_integration_ignores_normal(self):

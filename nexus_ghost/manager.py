@@ -1,37 +1,45 @@
-"""Persistent Ghost Hand session manager.
+"""Persistent Ghost Hand session manager with SQLite backing.
 
-Controllers survive across HTTP requests. State is keyed by session_id.
+Controllers are recreated from store on demand. State survives restarts.
 """
 
 from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Optional
 
 from nexus_ghost.controller import GhostHandController
+from nexus_ghost.store import GhostHandStore
 
 
 class GhostHandManager:
-    """Thread-safe store of Ghost Hand controllers per session."""
+    """Thread-safe access to session controllers backed by SQLite."""
 
-    def __init__(self, workspace: Path):
+    def __init__(self, workspace: Path, db_path: Optional[Path] = None):
         self.workspace = Path(workspace).resolve()
+        self.db_path = db_path or (self.workspace / "scripts" / "reports" / "ghost_hand.db")
+        self.store = GhostHandStore(self.db_path)
         self._lock = threading.Lock()
-        self._controllers: Dict[str, GhostHandController] = {}
+        # Optional in-process cache; store is source of truth
+        self._cache: dict[str, GhostHandController] = {}
 
-    def get(self, session_id: str = "default") -> GhostHandController:
+    def get(self, session_id: str) -> GhostHandController:
+        if not session_id or session_id == "default":
+            raise ValueError("session_id is required and must not be 'default'")
         with self._lock:
-            if session_id not in self._controllers:
-                self._controllers[session_id] = GhostHandController(self.workspace)
-            return self._controllers[session_id]
+            if session_id not in self._cache:
+                self._cache[session_id] = GhostHandController(
+                    self.workspace, session_id, self.store
+                )
+            return self._cache[session_id]
 
-    def reset(self, session_id: str = "default") -> None:
+    def drop_cache(self, session_id: str) -> None:
         with self._lock:
-            self._controllers.pop(session_id, None)
+            self._cache.pop(session_id, None)
 
 
-# Process-wide singleton (safe for single-process FastAPI)
+# Process-wide singleton
 _manager: Optional[GhostHandManager] = None
 _manager_lock = threading.Lock()
 

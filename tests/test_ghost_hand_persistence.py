@@ -12,27 +12,27 @@ class PersistenceTests(unittest.TestCase):
         self.manager = GhostHandManager(self.tmp)
 
     def test_same_controller_across_calls(self):
-        c1 = self.manager.get("sess1")
-        c2 = self.manager.get("sess1")
+        c1 = self.manager.get("sess1-session")
+        c2 = self.manager.get("sess1-session")
         self.assertIs(c1, c2)
-        c3 = self.manager.get("sess2")
+        c3 = self.manager.get("sess2-session")
         self.assertIsNot(c1, c3)
 
     def test_confirmation_survives_across_calls(self):
-        ctrl = self.manager.get("user-a")
+        ctrl = self.manager.get("user-a-session")
         # First request: create plan
         r1 = handle_ghost_hand_message("NEXUS, napraw błąd", ctrl)
-        self.assertEqual(r1["status"], "plan_ready")
+        self.assertEqual(r1["status"], "awaiting_confirmation")
         plan_id = r1["plan_id"]
         # Second request on same controller: confirm
         r2 = handle_ghost_hand_message(f"potwierdź plan_id: {plan_id}", ctrl)
         # Should either execute or fail on worktree (no real git), but confirmation was accepted
-        self.assertIn(r2["status"], ("executed", "execute_failed", "confirm_rejected"))
+        self.assertIn(r2["status"], ("patch_required", "failed", "confirm_rejected"))
         # If it was rejected, it's because of base branch; the important part is that state was shared
-        self.assertIs(ctrl, self.manager.get("user-a"))
+        self.assertIs(ctrl, self.manager.get("user-a-session"))
 
     def test_attempt_counter_not_reset(self):
-        ctrl = self.manager.get("limit")
+        ctrl = self.manager.get("limit-session")
         # Manually set attempts to simulate previous operations
         ctrl.attempts = 3
         diag = ctrl.collect_diagnostics()

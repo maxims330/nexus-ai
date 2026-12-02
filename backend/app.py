@@ -84,6 +84,7 @@ class ChatAttachment(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
+    session_id: str | None = Field(default=None, max_length=64)
     history: list[dict] = Field(default_factory=list, max_length=20)
     memory: list[str] = Field(default_factory=list, max_length=50)
     assistant_name: str = Field(default="NEXUS", min_length=1, max_length=32)
@@ -197,13 +198,14 @@ def available_models():
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest):
-    # Ghost Hand — persistent state across requests
+    # Ghost Hand — persistent, session-bound state
     if body.message and any(w in body.message.lower() for w in ("napraw", "potwierd", "confirm", "plan_id")):
         try:
             workspace = Path(__file__).resolve().parent.parent
             manager = get_manager(workspace)
-            # Simple session key; can be extended with real session headers later
-            session_id = getattr(body, "session_id", None) or "default"
+            session_id = body.session_id
+            if not session_id or session_id == "default" or len(session_id) < 8:
+                raise ValueError("session_id required")
             controller = manager.get(session_id)
             gh = handle_ghost_hand_message(body.message, controller)
             if gh:
