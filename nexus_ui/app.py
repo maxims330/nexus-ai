@@ -331,19 +331,8 @@ class NexusApp(NexusAppBase):
             cancel.bind(on_release=editor.dismiss)
             editor.open()
 
-        def note_photo(*_):
-            popup.dismiss()
-            self.pending_attachments.append(
-                {"name": "zdjecie.jpg", "path": "", "kind": "image"}
-            )
-            self._refresh_attachment_bar()
-            self.chat_screen.status_text = (
-                "Załącznik obrazu: etykieta lokalna. Backend /chat przyjmuje tekst."
-            )
-
         for label, handler in (
             ("Plik / dokument", add_path_dialog),
-            ("Zdjęcie (etykieta)", note_photo),
             ("Anuluj", lambda *_: popup.dismiss()),
         ):
             b = Factory.NexusButton(text=label, size_hint_y=None, height=44)
