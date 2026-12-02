@@ -192,7 +192,7 @@ class GhostHandController:
             })
             self._save_state()
             return worktree
-        except subprocess.CalledProcessError as exc:
+        except (subprocess.CalledProcessError, OSError, FileNotFoundError) as exc:
             # Clean up the temp dir even if worktree add failed
             import shutil
             shutil.rmtree(worktree, ignore_errors=True)
@@ -205,8 +205,10 @@ class GhostHandController:
             self.history.append({"action": "patch_rejected", "reason": "not_confirmed", "plan_id": plan_id})
             self._save_state()
             return False
-        if not self.worktree_path:
-            raise GhostHandError("Brak worktree.")
+        if not self.worktree_path or not self.worktree_path.exists():
+            self.history.append({"action": "patch_failed", "reason": "worktree_missing"})
+            self._save_state()
+            return False
         try:
             result = subprocess.run(
                 ["git", "apply", "--check"],
@@ -313,8 +315,14 @@ class GhostHandController:
                     "branch": self.worktree_branch,
                     "reason": "commit differs from recorded base",
                 })
+        # Clear active operation so it is not restored as active after restart
         self.worktree_path = None
         self.worktree_branch = None
+        self.current_operation_id = None
+        self.base_commit = None
+        self.operation_status = "rolled_back"
+        self.patch_applied_this_operation = False
+        self.history.append({"action": "operation_cleared_after_rollback"})
         self.invalidate_confirmation()
 
     def report(self) -> Dict[str, Any]:

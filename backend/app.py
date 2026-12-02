@@ -165,7 +165,12 @@ def issue_ghost_session(request: Request):
     workspace = Path(__file__).resolve().parent.parent
     db_path = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(workspace / "scripts" / "reports" / "ghost_hand.db")))
     sm = get_session_manager(db_path)
-    client_ip = request.client.host if request.client else "unknown"
+    # Only trust X-Forwarded-For when explicitly configured (behind trusted reverse proxy)
+    if os.environ.get("NEXUS_TRUSTED_PROXY") == "1":
+        xff = request.headers.get("x-forwarded-for", "")
+        client_ip = xff.split(",")[0].strip() if xff else (request.client.host if request.client else "unknown")
+    else:
+        client_ip = request.client.host if request.client else "unknown"
     try:
         token = sm.issue_token(client_ip=client_ip)
     except RuntimeError:
