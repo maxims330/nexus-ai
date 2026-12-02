@@ -188,11 +188,6 @@ KV = r"""
                 width: dp(40)
                 on_release: app.new_conversation()
             NexusButton:
-                text: "Hub"
-                size_hint_x: None
-                width: dp(52)
-                on_release: app.go_hub()
-            NexusButton:
                 text: "Ustawienia"
                 size_hint_x: None
                 width: dp(92)
@@ -464,55 +459,6 @@ KV = r"""
                 Widget:
                     size_hint_y: None
                     height: dp(28)
-
-<HubScreen>:
-    name: "hub"
-    BoxLayout:
-        orientation: "vertical"
-        padding: dp(14)
-        spacing: dp(10)
-        canvas.before:
-            Color:
-                rgba: app.c_bg
-            Rectangle:
-                pos: self.pos
-                size: self.size
-        BoxLayout:
-            size_hint_y: None
-            height: dp(48)
-            Label:
-                text: "NEXUS Hub"
-                font_size: "18sp"
-                bold: True
-                color: app.c_text
-                halign: "left"
-                text_size: self.size
-            NexusButton:
-                text: "Wróć"
-                size_hint_x: None
-                width: dp(72)
-                on_release: app.go_chat()
-        Label:
-            id: hub_body
-            text: root.status_text
-            color: app.c_muted
-            font_size: "13sp"
-            halign: "left"
-            valign: "top"
-            text_size: self.width, None
-            size_hint_y: None
-            height: self.texture_size[1] + dp(12)
-        NexusButton:
-            text: "Odśwież status"
-            size_hint_y: None
-            height: dp(44)
-            on_release: app.refresh_hub_status()
-        NexusButton:
-            text: "Ustawienia"
-            size_hint_y: None
-            height: dp(44)
-            on_release: app.go_settings()
-        Widget:
 
 <SettingsDrawer>:
     orientation: "vertical"

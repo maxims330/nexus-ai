@@ -35,7 +35,6 @@ from nexus_ui.widgets import (
     ChatEntry,
     ChatScreen,
     HistoryScreen,
-    HubScreen,
     SettingsDrawer,
     SettingsScreen,
     SplashScreen,
@@ -125,13 +124,11 @@ class NexusAppBase(SettingsMixin, App):
         self.chat_screen = ChatScreen()
         self.history_screen = HistoryScreen()
         self.settings_screen = SettingsScreen()
-        self.hub_screen = HubScreen()
         for screen in (
             self.splash_screen,
             self.chat_screen,
             self.history_screen,
             self.settings_screen,
-            self.hub_screen,
         ):
             self.sm.add_widget(screen)
         self.sm.current = "splash"
@@ -247,10 +244,6 @@ class NexusAppBase(SettingsMixin, App):
             self.rebuild_theme_tiles()
         self.sm.current = "settings"
 
-    def go_hub(self) -> None:
-        self.refresh_hub_status()
-        self.sm.current = "hub"
-
     def render_history(self) -> None:
         if not hasattr(self, "chat_screen"):
             return
@@ -265,6 +258,11 @@ class NexusAppBase(SettingsMixin, App):
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
     def add_bubble(self, text: str, role: str) -> None:
-        self.chat_screen.ids.messages.add_widget(
-            ChatEntry(content=str(text), role=role, size_hint_x=1)
-        )
+        entry = ChatEntry(content=str(text), role=role, size_hint_x=1)
+        if role == "assistant":
+            for index in range(len(self.history) - 1, -1, -1):
+                item = self.history[index]
+                if item.get("role") == "assistant" and item.get("content") == str(text):
+                    entry.history_index = index
+                    break
+        self.chat_screen.ids.messages.add_widget(entry)
