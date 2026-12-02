@@ -15,6 +15,7 @@ import re
 from typing import Any, Dict, Optional
 
 from nexus_ghost.controller import GhostHandController
+from nexus_ghost.patch_generator import generate_patch_for_plan, describe_limitation
 
 
 async def handle_ghost_hand_message(
@@ -36,9 +37,7 @@ async def handle_ghost_hand_message(
                 try:
                     branch = f"ghost-hand-{plan_id[:8]}"
                     wt = controller.create_isolated_worktree(branch)
-                    from nexus_ghost.patch_generator import generate_patch_for_plan, describe_limitation
                     # core is optional; pass if the caller provides it
-                    core = getattr(controller, "core", None)
                     patch = await generate_patch_for_plan(controller.pending_plan or {}, {}, core=core)
                     if patch:
                         applied = controller.apply_patch_in_worktree(patch, plan_id)
