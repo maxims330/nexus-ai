@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 
 import requests
-from nexus_ui.ghost_session import get_or_refresh_session_token
+from nexus_ui.ghost_session import prepare_chat_payload, handle_invalid_session_retry
 from kivy.clock import Clock
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
@@ -239,37 +239,23 @@ class RuntimeFixesMixin:
             "attachments": api_attachments or [],
         }
         # Attach Ghost Hand session token only for repair-related messages
-        lower_msg = message.lower()
-        if any(w in lower_msg for w in ("napraw", "potwierd", "confirm", "plan_id")):
-            token = get_or_refresh_session_token(
-                base,
-                self.settings.get("ghost_session_token"),
-            )
-            if token:
-                payload["session_id"] = token
-                # Store for reuse; never put in conversation history
-                self.settings["ghost_session_token"] = token
-                if hasattr(self, "settings_path"):
-                    save_json(self.settings_path, self.settings)
+        def _save(s):
+            if hasattr(self, "settings_path"):
+                save_json(self.settings_path, s)
+        ghost_payload, ghost_err = prepare_chat_payload(base, message, self.settings, _save)
+        if ghost_err:
+            Clock.schedule_once(lambda _dt: self._show_error(ghost_err), 0)
+            self.request_in_progress = False
+            return
+        payload.update(ghost_payload)
         try:
-            response = requests.post(base + "/chat", json=payload, timeout=120)
-            # Handle invalid Ghost Hand session: refresh once and retry
-            if response.status_code == 200:
-                try:
-                    data = response.json()
-                    errors = data.get("errors") or []
-                    if any(e.get("code") == "invalid_session" for e in errors if isinstance(e, dict)):
-                        # Clear bad token and fetch a new one
-                        self.settings.pop("ghost_session_token", None)
-                        new_token = get_or_refresh_session_token(base, None)
-                        if new_token and "session_id" in payload:
-                            payload["session_id"] = new_token
-                            self.settings["ghost_session_token"] = new_token
-                            if hasattr(self, "settings_path"):
-                                save_json(self.settings_path, self.settings)
-                            response = requests.post(base + "/chat", json=payload, timeout=120)
-                except Exception:
-                    pass
+            response, retry_err = handle_invalid_session_retry(
+                base, payload, self.settings, _save, requests.post
+            )
+            if retry_err:
+                Clock.schedule_once(lambda _dt: self._show_error(retry_err), 0)
+                self.request_in_progress = False
+                return
             if response.status_code >= 400:
                 detail = ""
                 try:

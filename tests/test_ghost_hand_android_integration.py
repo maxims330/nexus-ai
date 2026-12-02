@@ -1,50 +1,99 @@
-import ast
-import json
-import tempfile
 import unittest
-from pathlib import Path
+from unittest.mock import MagicMock, patch
 
-from nexus_ui.storage import save_json
+from nexus_ui.ghost_session import (
+    get_or_refresh_session_token,
+    prepare_chat_payload,
+    handle_invalid_session_retry,
+)
 
 
-class GhostHandAndroidIntegrationTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp())
-        self.settings_path = self.tmp / "settings.json"
+class GhostHandSessionLogicTests(unittest.TestCase):
+    def test_first_token_and_payload(self):
+        settings = {}
+        saved = []
+        def save(s):
+            saved.append(dict(s))
+        with patch("nexus_ui.ghost_session.requests.post") as mock_post:
+            mock_resp = MagicMock(status_code=200)
+            mock_resp.json.return_value = {"session_token": "a" * 40}
+            mock_post.return_value = mock_resp
+            payload, err = prepare_chat_payload("http://ex.com", "NEXUS, napraw błąd", settings, save)
+            self.assertIsNone(err)
+            self.assertEqual(payload["session_id"], "a" * 40)
+            self.assertEqual(settings["ghost_session_token"], "a" * 40)
+            self.assertTrue(saved)
 
-    def test_save_json_import_exists_in_runtime_fixes(self):
-        """Fails if save_json is used but not imported (would cause NameError at runtime)."""
-        src = Path("nexus_ui/runtime_fixes.py").read_text(encoding="utf-8")
-        tree = ast.parse(src)
-        imported = False
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module == "nexus_ui.storage":
-                for alias in node.names:
-                    if alias.name == "save_json":
-                        imported = True
-        self.assertTrue(imported, "save_json must be imported in runtime_fixes.py")
-        # Also verify the call exists
-        self.assertIn("save_json(self.settings_path", src)
+    def test_reuse_existing_token(self):
+        settings = {"ghost_session_token": "b" * 40}
+        with patch("nexus_ui.ghost_session.requests.post") as mock_post:
+            payload, err = prepare_chat_payload("http://ex.com", "napraw to", settings, lambda s: None)
+            self.assertIsNone(err)
+            self.assertEqual(payload["session_id"], "b" * 40)
+            mock_post.assert_not_called()
 
-    def test_token_save_path_does_not_raise(self):
-        """Exercises the actual save used by the mixin."""
-        settings = {"ghost_session_token": "tok" * 12}
-        save_json(self.settings_path, settings)
-        loaded = json.loads(self.settings_path.read_text(encoding="utf-8"))
-        self.assertEqual(loaded["ghost_session_token"], "tok" * 12)
-        # Token is only in settings file, not elsewhere
-        self.assertNotIn("toktok", Path("nexus_ui/runtime_fixes.py").read_text())
+    def test_normal_chat_no_token(self):
+        settings = {}
+        payload, err = prepare_chat_payload("http://ex.com", "Cześć, jak się masz?", settings, lambda s: None)
+        self.assertIsNone(err)
+        self.assertNotIn("session_id", payload)
 
-    def test_invalid_session_retry_logic_present(self):
-        src = Path("nexus_ui/runtime_fixes.py").read_text(encoding="utf-8")
-        self.assertIn("invalid_session", src)
-        self.assertIn("get_or_refresh_session_token", src)
-        # Only one retry (no loop)
-        self.assertEqual(src.count("requests.post(base + \"/chat\""), 2)  # original + one retry
+    def test_invalid_session_successful_retry(self):
+        settings = {"ghost_session_token": "old" * 10}
+        bad = MagicMock(status_code=200)
+        bad.json.return_value = {"reply": "bad", "errors": [{"code": "invalid_session"}]}
+        good = MagicMock(status_code=200)
+        good.json.return_value = {"reply": "ok", "errors": []}
+        with patch("nexus_ui.ghost_session.requests.post") as mock_post, \
+             patch("nexus_ui.ghost_session.get_or_refresh_session_token", return_value="new" * 10):
+            mock_post.side_effect = [bad, good]
+            payload = {"message": "napraw", "session_id": "old"}
+            resp, err = handle_invalid_session_retry("http://ex.com", payload, settings, lambda s: None, mock_post)
+            self.assertIsNone(err)
+            self.assertEqual(resp.json()["reply"], "ok")
+            self.assertEqual(mock_post.call_count, 2)
 
-    def test_normal_chat_condition_present(self):
-        src = Path("nexus_ui/runtime_fixes.py").read_text(encoding="utf-8")
-        self.assertIn("napraw", src)
-        self.assertIn("session_id", src)
-        # Token is only attached for specific keywords
-        self.assertIn("any(w in lower_msg", src)
+    def test_invalid_session_failed_refresh(self):
+        settings = {}
+        bad = MagicMock(status_code=200)
+        bad.json.return_value = {"errors": [{"code": "invalid_session"}]}
+        with patch("nexus_ui.ghost_session.get_or_refresh_session_token", return_value=None):
+            payload = {"message": "napraw"}
+            resp, err = handle_invalid_session_retry("http://ex.com", payload, settings, lambda s: None, lambda *a, **k: bad)
+            self.assertIsNotNone(err)
+            self.assertIn("odnowić", err)
+
+    def test_no_infinite_retry(self):
+        # Second response still invalid — only one retry happens
+        bad1 = MagicMock(status_code=200)
+        bad1.json.return_value = {"errors": [{"code": "invalid_session"}]}
+        bad2 = MagicMock(status_code=200)
+        bad2.json.return_value = {"errors": [{"code": "invalid_session"}]}
+        with patch("nexus_ui.ghost_session.get_or_refresh_session_token", return_value="t" * 40):
+            calls = []
+            def post(*a, **k):
+                calls.append(1)
+                return bad1 if len(calls) == 1 else bad2
+            payload = {"message": "napraw"}
+            resp, err = handle_invalid_session_retry("http://ex.com", payload, {}, lambda s: None, post)
+            self.assertEqual(len(calls), 2)  # only one retry
+            self.assertIsNone(err)  # second response is returned as-is
+
+    def test_save_error_controlled(self):
+        settings = {}
+        def bad_save(s):
+            raise OSError("disk full")
+        with patch("nexus_ui.ghost_session.requests.post") as mock_post:
+            mock_resp = MagicMock(status_code=200)
+            mock_resp.json.return_value = {"session_token": "c" * 40}
+            mock_post.return_value = mock_resp
+            payload, err = prepare_chat_payload("http://ex.com", "napraw", settings, bad_save)
+            self.assertIsNotNone(err)
+            self.assertIn("zapisać", err)
+
+    def test_token_not_in_error_message(self):
+        settings = {}
+        with patch("nexus_ui.ghost_session.get_or_refresh_session_token", return_value=None):
+            _, err = prepare_chat_payload("http://ex.com", "napraw", settings, lambda s: None)
+            self.assertIsNotNone(err)
+            self.assertNotIn("a" * 20, err)  # no raw secret  # no raw token leaked
