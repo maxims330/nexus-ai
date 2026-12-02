@@ -26,8 +26,6 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout repository
@@ -203,22 +201,3 @@ jobs:
           path: bin/*.apk
           if-no-files-found: error
           retention-days: 7
-
-      - name: Prepare direct APK download
-        if: github.ref == 'refs/heads/fix/nexus-complete-overhaul' && github.event_name != 'pull_request'
-        run: |
-          mkdir -p release
-          cp bin/*.apk release/NEXUS-AI-1.0.7.apk
-
-      - name: Publish Chrome-downloadable APK release
-        if: github.ref == 'refs/heads/fix/nexus-complete-overhaul' && github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: nexus-ai-v1.0.7
-          name: NEXUS AI 1.0.7
-          prerelease: true
-          make_latest: false
-          files: release/NEXUS-AI-1.0.7.apk
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
