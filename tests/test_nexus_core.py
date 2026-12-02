@@ -1,5 +1,8 @@
 import asyncio
+import json
+import os
 import unittest
+from unittest.mock import patch
 
 from nexus_core.engine import NexusCore, ProviderConfig
 
@@ -98,6 +101,26 @@ class NexusCoreTests(unittest.TestCase):
         self.assertIn("poprzednia wiadomość", calls[0][1][1]["content"])
         self.assertIn("Odpowiadaj krótko", calls[0][1][0]["content"])
         self.assertIn("poprzednia wiadomość", calls[-1][1][1]["content"])
+
+    def test_openrouter_free_entry_expands_to_four_workers_and_maps_judge(self):
+        config = [{
+            "name": "openrouter-free",
+            "base_url": "https://openrouter.ai/api/v1",
+            "api_key_env": "OPENROUTER_API_KEY",
+            "model": "openrouter/free",
+            "free_tier_only": True,
+        }]
+        with patch.dict(os.environ, {
+            "NEXUS_FREE_MODELS": json.dumps(config),
+            "OPENROUTER_API_KEY": "or-test-key",
+            "NEXUS_JUDGE_PROVIDER": "openrouter-free",
+        }, clear=False):
+            core = NexusCore.from_env()
+        self.assertEqual(len(core.providers), 4)
+        self.assertEqual(len({p.model for p in core.providers}), 4)
+        self.assertTrue(all(p.model.endswith(":free") for p in core.providers))
+        self.assertTrue(all(p.api_key == "or-test-key" for p in core.providers))
+        self.assertEqual(core.judge_provider, "or-nemotron-3.5-super-vl")
 
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])
