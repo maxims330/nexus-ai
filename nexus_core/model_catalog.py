@@ -1,7 +1,7 @@
-"""Verified free model catalog for NEXUS CORE (as of Dec 2026).
+"""Verified free model catalog for NEXUS CORE (December 2026).
 
-Only models confirmed free on their provider free tiers are listed.
-Keys are never stored here.
+Only models confirmed free on provider free tiers are listed.
+Availability is determined at runtime by presence of API keys and health checks.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "model": "openai/gpt-oss-120b",
         "label": "GPT-OSS 120B (Groq Free)",
         "category": "reasoning",
-        "free": "yes",
-        "notes": "Free tier, rate-limited",
+        "free_confirmed": "yes",
+        "source": "Groq free tier docs Nov-Dec 2026",
     },
     {
         "id": "groq-gpt-oss-20b",
@@ -24,8 +24,8 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "model": "openai/gpt-oss-20b",
         "label": "GPT-OSS 20B (Groq Free)",
         "category": "fast",
-        "free": "yes",
-        "notes": "Fast free tier",
+        "free_confirmed": "yes",
+        "source": "Groq free tier docs Nov-Dec 2026",
     },
     {
         "id": "groq-qwen",
@@ -33,8 +33,8 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "model": "qwen/qwen3.8-27b",
         "label": "Qwen 3.8 27B (Groq Free)",
         "category": "general",
-        "free": "yes",
-        "notes": "Multimodal capable on free tier",
+        "free_confirmed": "yes",
+        "source": "Groq free tier docs Nov-Dec 2026",
     },
     {
         "id": "cf-glm",
@@ -42,8 +42,8 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "model": "@cf/zai-org/glm-4.7-flash",
         "label": "GLM 4.7 Flash (Cloudflare Free)",
         "category": "general",
-        "free": "yes",
-        "notes": "Workers Free 10k Neurons/day",
+        "free_confirmed": "yes",
+        "source": "Cloudflare Workers Free 10k Neurons/day",
     },
     {
         "id": "cf-gemma",
@@ -51,8 +51,8 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "model": "@cf/google/gemma-4-26b-a4b-it",
         "label": "Gemma 4 26B (Cloudflare Free)",
         "category": "general",
-        "free": "yes",
-        "notes": "Workers Free",
+        "free_confirmed": "yes",
+        "source": "Cloudflare Workers Free",
     },
     {
         "id": "or-free-router",
@@ -60,8 +60,8 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "model": "openrouter/free",
         "label": "OpenRouter Free Router",
         "category": "general",
-        "free": "yes",
-        "notes": "Routes among :free models",
+        "free_confirmed": "yes",
+        "source": "OpenRouter :free models list Dec 2026",
     },
     {
         "id": "or-gemma-4-26b",
@@ -69,15 +69,23 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "model": "google/gemma-4-26b-a4b-it:free",
         "label": "Gemma 4 26B (OpenRouter Free)",
         "category": "general",
-        "free": "yes",
-        "notes": "Rate limited free tier",
+        "free_confirmed": "yes",
+        "source": "OpenRouter :free list Dec 2026",
     },
 ]
 
 
 def get_catalog() -> List[Dict[str, str]]:
-    return list(MODEL_CATALOG)
+    return [dict(item) for item in MODEL_CATALOG]
 
 
-def models_by_category(category: str) -> List[Dict[str, str]]:
-    return [m for m in MODEL_CATALOG if m.get("category") == category]
+def annotate_availability(catalog: List[Dict], configured_models: List[str]) -> List[Dict]:
+    """Mark models as available only if they appear in the actually configured providers."""
+    configured = set(configured_models)
+    result = []
+    for item in catalog:
+        entry = dict(item)
+        entry["available"] = item["model"] in configured or item["id"] in configured
+        entry["status"] = "configured" if entry["available"] else "not_configured"
+        result.append(entry)
+    return result
