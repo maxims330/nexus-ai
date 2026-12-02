@@ -1,12 +1,10 @@
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
-from fastapi.testclient import TestClient
-
-from backend.app import app, issue_ghost_session
 from nexus_ghost.sessions import get_session_manager
 from nexus_ghost.controller import GhostHandController, GhostHandError
 from nexus_ghost.store import GhostHandStore
@@ -17,58 +15,87 @@ class Audit54Tests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="nexus-54-"))
         self.db = self.tmp / "ghost.db"
         os.environ["NEXUS_GHOST_DB_PATH"] = str(self.db)
-        # Reset singleton for clean rate limit state
         import nexus_ghost.sessions as sm
         sm._session_manager = None
 
-    def test_rate_limit_distinct_client_addresses(self):
-        """Prove that limit for one IP does not affect another."""
-        sm = get_session_manager(self.db)
+    def _make_repo(self) -> Path:
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-b", "feature/nexus-models-ghost-hand"], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "T"], cwd=repo, check=True)
+        (repo / "README.md").write_text("hello\n")
+        subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True)
+        return repo
 
-        # Exhaust limit for IP A
+    def test_rate_limit_distinct_client_addresses(self):
+        sm = get_session_manager(self.db)
         for _ in range(10):
             sm.issue_token(client_ip="10.0.0.1")
         with self.assertRaises(RuntimeError):
             sm.issue_token(client_ip="10.0.0.1")
-
-        # IP B is still allowed
         token_b = sm.issue_token(client_ip="10.0.0.2")
         self.assertTrue(token_b)
         self.assertIsNotNone(sm.validate(token_b))
 
     def test_create_worktree_handles_oserror(self):
+        repo = self._make_repo()
         store = GhostHandStore(self.db)
         session = "a" * 64
-        ctrl = GhostHandController(self.tmp, session, store)
-        # Force a situation that raises OSError (invalid path via mock)
-        with patch("subprocess.run", side_effect=OSError("simulated os error")):
-            with self.assertRaises(GhostHandError) as cm:
-                # We need a confirmed plan first
-                diag = ctrl.collect_diagnostics()
-                plan = ctrl.analyze_and_plan("napraw", diag)
-                ctrl.confirm_plan(plan["plan_id"])
-                ctrl.create_isolated_worktree("ghost-oserr")
-            self.assertIn("simulated os error", str(cm.exception))
-        # Temp dir should have been cleaned (no leftover nexus-ghost- dirs from this call)
-        leftovers = list(Path(tempfile.gettempdir()).glob("nexus-ghost-*"))
-        # We don't assert zero because other tests may create them; just ensure no crash
+        ctrl = GhostHandController(repo, session, store)
 
-    def test_apply_patch_handles_oserror(self):
-        store = GhostHandStore(self.db)
-        session = "b" * 64
-        ctrl = GhostHandController(self.tmp, session, store)
-        # Create a fake worktree path that will cause OSError on apply
-        fake_wt = self.tmp / "missing-wt"
-        ctrl.worktree_path = fake_wt
-        ctrl.current_operation_id = "op-test"
-        # Confirm a plan so is_confirmed_for passes
         diag = ctrl.collect_diagnostics()
         plan = ctrl.analyze_and_plan("napraw", diag)
-        ctrl.confirm_plan(plan["plan_id"])
-        ctrl.pending_plan = {"plan_id": plan["plan_id"], "session_id": session, "confirmed": True}
-        ctrl.confirmed_plan_id = plan["plan_id"]
+        self.assertTrue(ctrl.confirm_plan(plan["plan_id"]))
 
-        with patch("subprocess.run", side_effect=OSError("no such file")):
-            result = ctrl.apply_patch_in_worktree("dummy patch", plan["plan_id"])
+        # Only the worktree add call raises OSError
+        original_run = subprocess.run
+
+        def selective_run(args, **kwargs):
+            if isinstance(args, list) and "worktree" in args and "add" in args:
+                raise OSError("simulated worktree os error")
+            return original_run(args, **kwargs)
+
+        with patch("subprocess.run", side_effect=selective_run):
+            with self.assertRaises(GhostHandError) as cm:
+                ctrl.create_isolated_worktree("ghost-oserr")
+            self.assertIn("simulated worktree os error", str(cm.exception))
+
+        # The temp dir created inside create_isolated_worktree should have been cleaned
+        # We cannot easily capture the exact path, but we verify no unhandled exception
+        # and that history records the failure.
+        self.assertTrue(any(h.get("action") == "worktree_failed" for h in ctrl.history))
+
+    def test_apply_patch_handles_oserror(self):
+        repo = self._make_repo()
+        store = GhostHandStore(self.db)
+        session = "b" * 64
+        ctrl = GhostHandController(repo, session, store)
+
+        diag = ctrl.collect_diagnostics()
+        plan = ctrl.analyze_and_plan("napraw", diag)
+        self.assertTrue(ctrl.confirm_plan(plan["plan_id"]))
+        wt = ctrl.create_isolated_worktree("ghost-apply")
+        self.assertTrue(wt.exists())
+
+        call_count = {"n": 0}
+        original_run = subprocess.run
+
+        def selective_run(args, **kwargs):
+            if isinstance(args, list) and "apply" in args:
+                call_count["n"] += 1
+                if "--check" in args:
+                    # First call (check) succeeds
+                    return MagicMock(returncode=0, stdout="", stderr="")
+                else:
+                    # Second call (actual apply) raises OSError
+                    raise OSError("simulated apply os error")
+            return original_run(args, **kwargs)
+
+        with patch("subprocess.run", side_effect=selective_run):
+            result = ctrl.apply_patch_in_worktree("dummy patch text", plan["plan_id"])
+
         self.assertFalse(result)
         self.assertTrue(any(h.get("action") == "patch_failed" for h in ctrl.history))
+        self.assertGreaterEqual(call_count["n"], 1)
