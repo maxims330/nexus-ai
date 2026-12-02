@@ -183,7 +183,7 @@ class RuntimeFixesMixin:
         send_btn = self.chat_screen.ids.get("send_btn")
         if send_btn is not None:
             send_btn.disabled = True
-            send_btn.text = "..."
+            send_btn.text = "…"
 
         field.text = ""
         self.pending_attachments = []

@@ -109,40 +109,31 @@ KV = r"""
     orientation: "vertical"
     size_hint_y: None
     height: self.minimum_height
-    spacing: dp(2)
-    padding: dp(10), dp(8)
+    spacing: dp(4)
+    padding: dp(12), dp(10)
     canvas.before:
         Color:
             rgba: app.c_card if self.role == "assistant" else app.c_panel
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(12)]
+            radius: [dp(14)]
         Color:
             rgba: app.c_assistant_bar if self.role == "assistant" else app.c_user_bar
         Rectangle:
-            pos: self.x, self.y + dp(6)
-            size: dp(3), self.height - dp(12)
-    Label:
-        text: "NEXUS" if root.role == "assistant" else "TY"
-        size_hint_y: None
-        height: dp(16)
-        font_size: "10sp"
-        bold: True
-        color: app.c_accent_line if root.role == "assistant" else app.c_muted
-        halign: "left"
-        text_size: self.size
-        padding: dp(8), 0
+            pos: self.x, self.y + dp(8)
+            size: dp(4), self.height - dp(16)
     Label:
         text: root.content
         size_hint_y: None
-        height: self.texture_size[1] + dp(8)
-        text_size: self.width - dp(16), None
+        height: self.texture_size[1] + dp(10)
+        text_size: self.width - dp(20), None
         halign: "left"
         valign: "top"
-        font_size: "14sp"
+        font_size: "15.5sp"
         color: app.c_text
-        padding: dp(8), 0
+        padding: dp(10), 0
+        bold: False
 
 <ChatScreen>:
     name: "chat"
@@ -159,38 +150,35 @@ KV = r"""
         BoxLayout:
             size_hint_y: None
             height: dp(52)
-            spacing: dp(6)
+            spacing: dp(8)
             NexusButton:
-                text: "Rozmowy"
+                text: "☰"
+                font_size: "20sp"
                 size_hint_x: None
-                width: dp(88)
+                width: dp(48)
                 on_release: app.go_history()
             BoxLayout:
                 orientation: "vertical"
                 Label:
                     text: root.chat_title
-                    font_size: "15sp"
+                    font_size: "16sp"
                     bold: True
                     color: app.c_text
                     halign: "left"
                     valign: "bottom"
                     text_size: self.size
                 Label:
-                    text: "model: " + root.model_label
-                    font_size: "10sp"
+                    text: root.model_label
+                    font_size: "11sp"
                     color: app.c_muted
                     halign: "left"
                     valign: "top"
                     text_size: self.size
             NexusButton:
-                text: "+"
+                text: "⚙"
+                font_size: "20sp"
                 size_hint_x: None
-                width: dp(40)
-                on_release: app.new_conversation()
-            NexusButton:
-                text: "Ustawienia"
-                size_hint_x: None
-                width: dp(92)
+                width: dp(48)
                 on_release: app.go_settings()
         ScrollView:
             id: scroll
@@ -262,10 +250,11 @@ KV = r"""
                 on_release: app.open_message_menu()
             NexusButton:
                 id: send_btn
-                text: "Wyślij"
+                text: "➤"
+                font_size: "18sp"
                 accent: True
                 size_hint_x: None
-                width: dp(78)
+                width: dp(48)
                 on_release: app.send_message()
 
 <HistoryScreen>:
