@@ -67,7 +67,6 @@ class TestMainPyStructure(unittest.TestCase):
             "new_conversation",
             "go_history",
             "go_settings",
-            "go_hub",
             "copy_last_assistant",
             "retry_last",
             "open_plus_menu",
@@ -77,7 +76,15 @@ class TestMainPyStructure(unittest.TestCase):
             self.assertIn(name, self.source)
 
     def test_version_bumped(self):
-        self.assertIn('__version__ = "1.0.6"', self.source)
+        self.assertIn('__version__ = "1.0.7"', self.source)
+
+    def test_hub_entry_removed(self):
+        self.assertNotIn("go_hub", self.source)
+        self.assertNotIn("HubScreen", self.source)
+
+    def test_assistant_reply_context_menu_present(self):
+        self.assertIn("open_assistant_message_menu", self.source)
+        self.assertIn("_open_context_menu", self.source)
 
 
 if __name__ == "__main__":

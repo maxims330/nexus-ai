@@ -11,6 +11,7 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
 from kivy.uix.popup import Popup
+from kivy.factory import Factory
 
 from nexus_ui.attachments import pick_files
 from nexus_ui.file_payload import build_chat_attachments
@@ -65,7 +66,10 @@ class RuntimeFixesMixin:
 
     def open_plus_menu(self) -> None:
         content = BoxLayout(orientation="vertical", padding=12, spacing=8)
-        popup = Popup(title="Dodaj załącznik", content=content, size_hint=(0.9, 0.5))
+        popup = Factory.NexusPopup(
+            title="Dodaj załącznik", content=content,
+            size_hint=(0.9, None), height=dp(250)
+        )
 
         def on_picked(items):
             # Only keep items that have a path/uri from the system picker.
@@ -93,12 +97,14 @@ class RuntimeFixesMixin:
             if pick_files(on_picked, images_only=False) == "failed":
                 self.popup("Pliki", "Nie można otworzyć wyboru plików na tym urządzeniu.")
 
-        for label, handler in (
-            ("Zdjęcie", pick_image),
-            ("Dokument / plik", pick_any),
-            ("Anuluj", lambda *_: popup.dismiss()),
+        for label, handler, accent in (
+            ("＋  Zdjęcie z urządzenia", pick_image, True),
+            ("▤  Dokument lub plik", pick_any, False),
+            ("Anuluj", lambda *_: popup.dismiss(), False),
         ):
-            b = Button(text=label, size_hint_y=None, height=48)
+            b = Factory.NexusButton(
+                text=label, size_hint_y=None, height=dp(52), accent=accent
+            )
             b.bind(on_release=handler)
             content.add_widget(b)
         popup.open()
@@ -111,21 +117,24 @@ class RuntimeFixesMixin:
         if not getattr(self, "pending_attachments", None):
             bar.height = 0
             return
-        bar.height = dp(36)
+        bar.height = dp(42)
         for index, item in enumerate(list(self.pending_attachments[:6])):
-            chip = BoxLayout(size_hint_x=None, width=dp(150), spacing=dp(4))
-            lab = Label(
-                text=str(item.get("name") or "plik")[:18],
-                color=self.c_muted,
-                font_size="10sp",
-                size_hint_x=0.75,
+            chip = BoxLayout(
+                size_hint_x=None, width=dp(174), spacing=dp(5),
+                padding=(dp(7), dp(3))
             )
-            rm = Button(
-                text="×",
-                size_hint_x=0.25,
-                background_normal="",
-                background_color=self.c_panel,
+            lab = Label(
+                text=("▧ " if item.get("kind") == "image" else "▤ ")
+                     + str(item.get("name") or "plik")[:18],
                 color=self.c_text,
+                font_size="10sp",
+                size_hint_x=0.82,
+                halign="left",
+                valign="middle",
+                text_size=(dp(130), None),
+            )
+            rm = Factory.NexusButton(
+                text="×", size_hint_x=None, width=dp(30), height=dp(30)
             )
             rm.bind(on_release=lambda _b, i=index: self._remove_attachment(i))
             chip.add_widget(lab)

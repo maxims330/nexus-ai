@@ -371,6 +371,85 @@ class NexusApp(NexusAppBase):
             )
         )
 
+    def open_assistant_message_menu(self, message_index: int) -> None:
+        if message_index < 0 or message_index >= len(self.history):
+            return
+        item = self.history[message_index]
+        if item.get("role") != "assistant":
+            return
+        content = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(8))
+        popup = Factory.NexusPopup(
+            title="Odpowiedź NEXUSA", content=content,
+            size_hint=(0.88, None), height=dp(250)
+        )
+
+        def copy_selected(*_):
+            Clipboard.copy(str(item.get("content") or ""))
+            popup.dismiss()
+            self.chat_screen.status_text = "Skopiowano tę odpowiedź"
+
+        def edit_selected(*_):
+            popup.dismiss()
+            editor_box = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(8))
+            editor = Factory.NexusField(text=str(item.get("content") or ""), multiline=True)
+            editor_box.add_widget(editor)
+            actions = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
+            save_btn = Factory.NexusButton(text="Zapisz", accent=True)
+            cancel_btn = Factory.NexusButton(text="Anuluj")
+            actions.add_widget(save_btn)
+            actions.add_widget(cancel_btn)
+            editor_box.add_widget(actions)
+            edit_popup = Factory.NexusPopup(
+                title="Edytuj odpowiedź", content=editor_box,
+                size_hint=(0.94, 0.78)
+            )
+
+            def save_edit(*_args):
+                value = editor.text.strip()
+                if not value:
+                    self.popup("Edycja", "Odpowiedź nie może być pusta.")
+                    return
+                self.history[message_index]["content"] = value[:8000]
+                self.persist()
+                self.render_history()
+                self.chat_screen.status_text = "Zapisano edycję odpowiedzi"
+                edit_popup.dismiss()
+
+            save_btn.bind(on_release=save_edit)
+            cancel_btn.bind(on_release=edit_popup.dismiss)
+            edit_popup.open()
+
+        def retry_selected(*_):
+            popup.dismiss()
+            if self.request_in_progress:
+                return
+            user_index = next(
+                (i for i in range(message_index - 1, -1, -1)
+                 if self.history[i].get("role") == "user"), None
+            )
+            if user_index is None:
+                self.popup("Ponów", "Nie znaleziono pytania użytkownika.")
+                return
+            prompt = str(self.history[user_index].get("content") or "")
+            self.history = self.history[:user_index]
+            self.persist()
+            self.render_history()
+            self.chat_screen.ids.message_input.text = prompt
+            self.send_message()
+
+        for label, handler, accent in (
+            ("Kopiuj", copy_selected, False),
+            ("Edytuj odpowiedź", edit_selected, False),
+            ("Ponów odpowiedź", retry_selected, True),
+            ("Zamknij", lambda *_: popup.dismiss(), False),
+        ):
+            button = Factory.NexusButton(
+                text=label, size_hint_y=None, height=dp(44), accent=accent
+            )
+            button.bind(on_release=handler)
+            content.add_widget(button)
+        popup.open()
+
     def open_message_menu(self) -> None:
         content = BoxLayout(orientation="vertical", padding=12, spacing=8)
         popup = Factory.NexusPopup(title="Wiadomość", content=content, size_hint=(0.88, 0.4))
@@ -463,24 +542,6 @@ class NexusApp(NexusAppBase):
         self.chat_screen.status_text = "Ustawienia zapisane"
         self.go_chat()
         self.refresh_available_models()
-
-    def refresh_hub_status(self) -> None:
-        lines = [
-            "Wersja UI: 1.0.6",
-            "Motyw: " + str(self.theme_name).upper(),
-            "Model: " + str(self.settings.get("preferred_model", "auto")),
-            "Myślenie: " + str(self.settings.get("thinking_mode", "standard")),
-            "Multi-Brain: " + ("włączone" if self.settings.get("multi_brain") else "wyłączone"),
-            "Rozmowy: " + str(len(self.conversations.list_visible())),
-            "Pamięć: " + str(len(self.memory)),
-            "Backend: " + str(self.settings.get("api_url", ""))[:48],
-        ]
-        report = self.last_model_report or {}
-        if report.get("models_used"):
-            lines.append("Ostatnie modele: " + ", ".join(map(str, report["models_used"][:4])))
-        if report.get("errors"):
-            lines.append("Ostatnie błędy CORE: " + ", ".join(map(str, report["errors"][:2])))
-        self.hub_screen.status_text = "\n".join(lines)
 
     def open_memory_manager(self) -> None:
         content = BoxLayout(orientation="vertical", padding=12, spacing=8)

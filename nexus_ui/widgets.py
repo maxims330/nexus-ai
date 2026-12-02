@@ -1,5 +1,6 @@
 """UI widget classes for NEXUS 0.5.2 — visual overhaul."""
 
+from kivy.app import App
 from kivy.clock import Clock
 from kivy.metrics import dp
 from kivy.properties import StringProperty
@@ -33,6 +34,36 @@ class ChatEntry(BoxLayout):
     role = StringProperty("assistant")
     content = StringProperty("")
 
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.history_index = -1
+        self._hold_event = None
+        self._hold_touch_uid = None
+
+    def on_touch_down(self, touch):
+        if self.role == "assistant" and self.collide_point(*touch.pos):
+            self._hold_touch_uid = touch.uid
+            self._hold_event = Clock.schedule_once(
+                lambda _dt, uid=touch.uid: self._open_context_menu(uid), 0.55
+            )
+        return super().on_touch_down(touch)
+
+    def on_touch_up(self, touch):
+        if self._hold_touch_uid == touch.uid:
+            if self._hold_event is not None:
+                self._hold_event.cancel()
+            self._hold_event = None
+            self._hold_touch_uid = None
+        return super().on_touch_up(touch)
+
+    def _open_context_menu(self, touch_uid):
+        if self._hold_touch_uid != touch_uid or self.history_index < 0:
+            return
+        self._hold_event = None
+        app = App.get_running_app()
+        if app is not None and hasattr(app, "open_assistant_message_menu"):
+            app.open_assistant_message_menu(self.history_index)
+
 
 class SplashScreen(Screen):
     pass
@@ -50,10 +81,6 @@ class HistoryScreen(Screen):
 
 class SettingsScreen(Screen):
     pass
-
-
-class HubScreen(Screen):
-    status_text = StringProperty("")
 
 
 class SettingsDrawer(BoxLayout):

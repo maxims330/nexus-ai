@@ -94,8 +94,6 @@ class SettingsMixin:
     def _set_connection_hint(self, message: str) -> None:
         if hasattr(self, "chat_screen"):
             self.chat_screen.status_text = message
-        if hasattr(self, "hub_screen"):
-            self.hub_screen.status_text = message
 
     def refresh_available_models(self) -> None:
         import threading
