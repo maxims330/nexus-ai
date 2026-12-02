@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field, field_validator
 from backend.attachments import build_user_content, sanitize_attachments
 from backend.core import build_instructions, sanitize_history
 from nexus_core.engine import NexusCore, NexusCoreError
-from nexus_ghost.chat_integration import handle_possible_repair
-from nexus_ghost.controller import GhostHandController
+from nexus_ghost.chat_integration import handle_ghost_hand_message
+from nexus_ghost.manager import get_manager
 
 app = FastAPI(title="NEXUS AI Backend", version="0.5.0")
 logger = logging.getLogger("nexus.backend")
@@ -197,22 +197,28 @@ def available_models():
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest):
-    # Ghost Hand detection — runs before normal model path
-    if body.message and "napraw" in body.message.lower():
+    # Ghost Hand — persistent state across requests
+    if body.message and any(w in body.message.lower() for w in ("napraw", "potwierd", "confirm", "plan_id")):
         try:
             workspace = Path(__file__).resolve().parent.parent
-            controller = GhostHandController(workspace)
-            gh = handle_possible_repair(body.message, controller)
+            manager = get_manager(workspace)
+            # Simple session key; can be extended with real session headers later
+            session_id = getattr(body, "session_id", None) or "default"
+            controller = manager.get(session_id)
+            gh = handle_ghost_hand_message(body.message, controller)
             if gh:
+                reply = gh["message"]
+                if gh.get("plan_id"):
+                    reply += "\nplan_id: " + gh["plan_id"]
                 return ChatResponse(
-                    reply=gh["message"] + "\n\nplan_id: " + gh["plan_id"],
+                    reply=reply,
                     models_used=["ghost-hand"],
                     model_answers=[],
                     synthesis_model=None,
                     errors=[],
                 )
         except Exception as exc:
-            logger.warning("Ghost Hand detection failed: %s", type(exc).__name__)
+            logger.warning("Ghost Hand handling failed: %s", type(exc).__name__)
 
     try:
         nexus = get_nexus_core()

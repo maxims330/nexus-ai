@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from nexus_ghost.controller import GhostHandController, GhostHandError
-from nexus_ghost.chat_integration import handle_possible_repair
+from nexus_ghost.chat_integration import handle_ghost_hand_message
 
 
 class GhostHandIsolationTests(unittest.TestCase):
@@ -65,7 +65,7 @@ class GhostHandIsolationTests(unittest.TestCase):
             self.ctrl.create_isolated_worktree("ghost-fourth")
 
     def test_chat_integration(self):
-        result = handle_possible_repair("NEXUS, napraw błąd", self.ctrl)
+        result = handle_ghost_hand_message("NEXUS, napraw błąd", self.ctrl)
         self.assertIsNotNone(result)
         self.assertTrue(result["ghost_hand"])
         self.assertIn("plan_id", result)

@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 from nexus_ghost.controller import GhostHandController, GhostHandError
-from nexus_ghost.chat_integration import handle_possible_repair
+from nexus_ghost.chat_integration import handle_ghost_hand_message
 
 
 class GhostHandTests(unittest.TestCase):
@@ -25,24 +25,27 @@ class GhostHandTests(unittest.TestCase):
         diag = self.ctrl.collect_diagnostics()
         plan = self.ctrl.analyze_and_plan("napraw błąd", diag)
         self.assertTrue(plan["requires_confirmation"])
-        self.assertIsNotNone(self.ctrl.pending_confirmation)
+        self.assertIsNotNone(self.ctrl.pending_plan)
+        self.assertFalse(self.ctrl.is_confirmed_for(plan["plan_id"]))
 
-    def test_apply_without_confirmation_raises(self):
-        with self.assertRaises(GhostHandError):
-            self.ctrl.apply_patch_in_worktree("dummy patch")
+    def test_apply_without_confirmation_returns_false(self):
+        # New API: apply_patch requires plan_id and returns False without confirmation
+        result = self.ctrl.apply_patch_in_worktree("dummy patch", "nonexistent")
+        self.assertFalse(result)
 
     def test_chat_integration_detects_repair(self):
-        result = handle_possible_repair("NEXUS, napraw błąd", self.ctrl)
+        result = handle_ghost_hand_message("NEXUS, napraw błąd", self.ctrl)
         self.assertIsNotNone(result)
         self.assertTrue(result["ghost_hand"])
         self.assertEqual(result["status"], "plan_ready")
+        self.assertIn("plan_id", result)
 
     def test_chat_integration_ignores_normal(self):
-        result = handle_possible_repair("Jak działa historia?", self.ctrl)
+        result = handle_ghost_hand_message("Jak działa historia?", self.ctrl)
         self.assertIsNone(result)
 
     def test_report_after_operations(self):
         self.ctrl.collect_diagnostics()
         report = self.ctrl.report()
         self.assertGreaterEqual(len(report["operations"]), 1)
-        self.assertIn("Main", report["note"])
+        self.assertIn("attempts_used", report)
