@@ -21,6 +21,7 @@ async def handle_ghost_hand_message(
     message: str,
     controller: GhostHandController,
     logs: Optional[str] = None,
+    core=None,
 ) -> Optional[Dict[str, Any]]:
     """Handle repair or confirmation. Returns response dict or None if not Ghost Hand."""
     text = (message or "").strip()
