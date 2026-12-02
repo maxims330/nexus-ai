@@ -30,6 +30,15 @@ _CLOUDFLARE_FREE_MODELS = {
     "@cf/qwen/qwen3.8-27b",
 }
 
+# Expand the existing OpenRouter free-router entry into independent workers.
+# Every worker reuses the same server-side OPENROUTER_API_KEY.
+_OPENROUTER_FREE_POOL = (
+    ("or-nemotron-3.5-super-vl", "nvidia/nemotron-3.5-super-vl:free"),
+    ("or-gemma-4-26b", "google/gemma-4-26b-a4b-it:free"),
+    ("or-ernie-5.5-flash", "baidu/ernie-5.5-flash-preview:free"),
+    ("or-nemotron-3.5-lightning", "nvidia/nemotron-3.5-lightning:free"),
+)
+
 
 @dataclass(frozen=True)
 class ProviderConfig:
@@ -108,19 +117,35 @@ class NexusCore:
         for item in entries:
             if not isinstance(item, dict):
                 raise ValueError("Each model configuration must be an object")
-            key_name = item.get("api_key_env", "")
+            key_name = str(item.get("api_key_env", "") or "").strip()
+            api_key = os.environ.get(key_name, "") if key_name else ""
+            base_url = str(item.get("base_url", "")).rstrip("/")
+            model = str(item.get("model", ""))
+            host = (urlparse(base_url).hostname or "").lower()
+            timeout = int(item.get("timeout_seconds", 45))
+            if host == "openrouter.ai" and model == "openrouter/free":
+                for pool_name, pool_model in _OPENROUTER_FREE_POOL:
+                    providers.append(ProviderConfig(
+                        name=pool_name,
+                        base_url=base_url,
+                        api_key=api_key,
+                        model=pool_model,
+                        free_tier_only=True,
+                        timeout_seconds=timeout,
+                    ))
+                continue
             providers.append(ProviderConfig(
                 name=str(item.get("name", "")),
-                base_url=str(item.get("base_url", "")).rstrip("/"),
-                api_key=os.environ.get(key_name, ""),
-                model=str(item.get("model", "")),
+                base_url=base_url,
+                api_key=api_key,
+                model=model,
                 free_tier_only=item.get("free_tier_only") is True,
-                timeout_seconds=int(item.get("timeout_seconds", 35)),
+                timeout_seconds=timeout,
             ))
-        return cls(
-            providers,
-            judge_provider=os.environ.get("NEXUS_JUDGE_PROVIDER") or None,
-        )
+        judge = os.environ.get("NEXUS_JUDGE_PROVIDER") or None
+        if judge and judge not in {provider.name for provider in providers}:
+            judge = providers[0].name if providers else None
+        return cls(providers, judge_provider=judge)
 
     @staticmethod
     def _chat_completion(provider: ProviderConfig, messages: List[Dict[str, str]],
