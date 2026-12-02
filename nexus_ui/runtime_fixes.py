@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 
 import requests
+from nexus_ui.ghost_session import get_or_refresh_session_token
 from kivy.clock import Clock
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
@@ -237,6 +238,19 @@ class RuntimeFixesMixin:
             "response_length": length,
             "attachments": api_attachments or [],
         }
+        # Attach Ghost Hand session token only for repair-related messages
+        lower_msg = message.lower()
+        if any(w in lower_msg for w in ("napraw", "potwierd", "confirm", "plan_id")):
+            token = get_or_refresh_session_token(
+                base,
+                self.settings.get("ghost_session_token"),
+            )
+            if token:
+                payload["session_id"] = token
+                # Store for reuse; never put in conversation history
+                self.settings["ghost_session_token"] = token
+                if hasattr(self, "settings_path"):
+                    save_json(self.settings_path, self.settings)
         try:
             response = requests.post(base + "/chat", json=payload, timeout=120)
             if response.status_code >= 400:
