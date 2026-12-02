@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 from nexus_ghost.controller import GhostHandController
 
 
-def handle_ghost_hand_message(
+async def handle_ghost_hand_message(
     message: str,
     controller: GhostHandController,
     logs: Optional[str] = None,
@@ -36,7 +36,9 @@ def handle_ghost_hand_message(
                     branch = f"ghost-hand-{plan_id[:8]}"
                     wt = controller.create_isolated_worktree(branch)
                     from nexus_ghost.patch_generator import generate_patch_for_plan, describe_limitation
-                    patch = generate_patch_for_plan(controller.pending_plan or {}, {})
+                    # core is optional; pass if the caller provides it
+                    core = getattr(controller, "core", None)
+                    patch = await generate_patch_for_plan(controller.pending_plan or {}, {}, core=core)
                     if patch:
                         applied = controller.apply_patch_in_worktree(patch, plan_id)
                         if applied:
@@ -97,3 +99,15 @@ def handle_ghost_hand_message(
         }
 
     return None
+
+
+def handle_ghost_hand_message_sync(message, controller, logs=None):
+    """Sync wrapper for tests. Production code should await the async version."""
+    import asyncio
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(
+            handle_ghost_hand_message(message, controller, logs)
+        )
+    finally:
+        loop.close()

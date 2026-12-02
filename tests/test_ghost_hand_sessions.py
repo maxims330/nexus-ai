@@ -5,7 +5,7 @@ from pathlib import Path
 from nexus_ghost.manager import GhostHandManager
 from nexus_ghost.store import GhostHandStore
 from nexus_ghost.controller import GhostHandController
-from nexus_ghost.chat_integration import handle_ghost_hand_message
+from nexus_ghost.chat_integration import handle_ghost_hand_message_sync as handle_ghost_hand_message
 
 
 class SessionIsolationTests(unittest.TestCase):

@@ -32,7 +32,9 @@ class PatchGeneratorTests(unittest.TestCase):
         self.assertTrue(ok)
 
     def test_generate_without_core_returns_none(self):
-        self.assertIsNone(generate_patch_for_plan({}, {}))
+        import asyncio
+        result = asyncio.new_event_loop().run_until_complete(generate_patch_for_plan({}, {}))
+        self.assertIsNone(result)
         self.assertIn("model", describe_limitation().lower())
 
     def test_note_photo_removed(self):

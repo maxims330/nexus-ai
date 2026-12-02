@@ -1,17 +1,11 @@
-"""Real patch generation for Ghost Hand using NEXUS CORE when available.
+"""Async-safe patch generation for Ghost Hand.
 
-Safety rules:
-- Only unified diffs are accepted.
-- Paths must stay inside the repository.
-- No binary patches.
-- Size limited.
-- git apply --check is performed by the caller.
+Uses NEXUS CORE when available. Never blocks the event loop with run_until_complete.
+Never returns a fake patch.
 """
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
 from typing import Optional, Tuple
 
 
@@ -20,6 +14,7 @@ ALLOWED_PREFIXES = ("nexus_ui/", "nexus_core/", "backend/", "nexus_ghost/", "tes
 
 
 def _is_safe_path(path: str) -> bool:
+    from pathlib import Path
     p = Path(path)
     if p.is_absolute() or ".." in p.parts:
         return False
@@ -27,15 +22,12 @@ def _is_safe_path(path: str) -> bool:
 
 
 def validate_unified_diff(patch: str) -> Tuple[bool, str]:
-    """Return (ok, reason). Rejects unsafe or malformed patches."""
     if not patch or len(patch.encode("utf-8")) > MAX_PATCH_BYTES:
         return False, "empty or too large"
     if "\x00" in patch:
         return False, "binary content"
-    # Basic unified diff markers
     if "diff --git" not in patch and "--- " not in patch:
         return False, "not a unified diff"
-    # Extract paths from +++ lines
     for line in patch.splitlines():
         if line.startswith("+++ b/"):
             path = line[6:].strip()
@@ -44,36 +36,27 @@ def validate_unified_diff(patch: str) -> Tuple[bool, str]:
     return True, "ok"
 
 
-def generate_patch_for_plan(plan: dict, diagnostics: dict, core=None) -> Optional[str]:
-    """Generate a unified diff using the provided NEXUS CORE instance.
+async def generate_patch_for_plan(plan: dict, diagnostics: dict, core=None) -> Optional[str]:
+    """Async generation. Caller must await this.
 
-    Returns None (and the caller must report limitation) if no core is available
-    or the model fails. Never returns a fake patch.
+    Returns None if no core or model fails. Never fabricates a patch.
     """
-    if core is None:
+    if core is None or not hasattr(core, "answer"):
         return None
     try:
         prompt = (
-            "Jesteś asystentem naprawiającym kod. Na podstawie diagnostyki "
-            "przygotuj minimalny unified diff (format git). "
+            "Jesteś asystentem naprawiającym kod. Przygotuj minimalny unified diff (format git). "
             "Zmieniaj tylko pliki w nexus_ui/, nexus_core/, backend/, nexus_ghost/ lub tests/. "
-            "Nie używaj ścieżek absolutnych ani .. . "
-            "Zwróć wyłącznie patch, bez komentarzy.\n\n"
+            "Nie używaj ścieżek absolutnych ani .. . Zwróć wyłącznie patch.\n\n"
             f"Plan: {plan.get('message_excerpt', '')}\n"
             f"Diagnostyka: {str(diagnostics)[:2000]}"
         )
-        # Use the core's answer method if available
-        if hasattr(core, "answer"):
-            import asyncio
-            result = asyncio.get_event_loop().run_until_complete(
-                core.answer(prompt, preferred_model="auto")
-            )
-            text = result.get("answer") or result.get("reply") or ""
-            ok, _ = validate_unified_diff(text)
-            return text if ok else None
+        result = await core.answer(prompt, preferred_model="auto")
+        text = (result.get("answer") or result.get("reply") or "") if isinstance(result, dict) else str(result)
+        ok, _ = validate_unified_diff(text)
+        return text if ok else None
     except Exception:
         return None
-    return None
 
 
 def describe_limitation() -> str:

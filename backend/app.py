@@ -241,7 +241,7 @@ async def chat(body: ChatRequest):
         try:
             manager = get_manager(workspace)
             controller = manager.get(session_hash)  # use hash, never raw token
-            gh = handle_ghost_hand_message(body.message, controller)
+            gh = await handle_ghost_hand_message(body.message, controller)
             if gh:
                 reply = gh["message"]
                 if gh.get("plan_id"):
