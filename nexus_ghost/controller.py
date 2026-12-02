@@ -196,9 +196,11 @@ class GhostHandController:
             # Clean up the temp dir even if worktree add failed
             import shutil
             shutil.rmtree(worktree, ignore_errors=True)
-            self.history.append({"action": "worktree_failed", "error": exc.stderr[:400], "attempt": self.attempts})
+            err = getattr(exc, "stderr", None) or str(exc)
+            err = (err or "")[:400]
+            self.history.append({"action": "worktree_failed", "error": err, "attempt": self.attempts})
             self._save_state()
-            raise GhostHandError(f"Nie udało się utworzyć worktree: {exc.stderr}") from exc
+            raise GhostHandError(f"Nie udało się utworzyć worktree: {err}") from exc
 
     def apply_patch_in_worktree(self, patch_text: str, plan_id: str) -> bool:
         if not self.is_confirmed_for(plan_id):
@@ -237,8 +239,9 @@ class GhostHandController:
             })
             self._save_state()
             return True
-        except subprocess.CalledProcessError as exc:
-            self.history.append({"action": "patch_failed", "error": str(exc)})
+        except (subprocess.CalledProcessError, OSError, FileNotFoundError) as exc:
+            err = getattr(exc, "stderr", None) or str(exc)
+            self.history.append({"action": "patch_failed", "error": str(err)[:400]})
             self._save_state()
             return False
 
