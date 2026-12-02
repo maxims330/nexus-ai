@@ -32,11 +32,14 @@ _GROQ_FREE_MODELS = {
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
     "qwen/qwen3.8-27b",
+    "openai/gpt-oss-safeguard-20b",
 }
 _CLOUDFLARE_FREE_MODELS = {
     "@cf/zai-org/glm-4.7-flash",
     "@cf/google/gemma-4-26b-a4b-it",
     "@cf/qwen/qwen3.8-27b",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-20b",
 }
 
 _FREE_TIER_NOTICE = (
