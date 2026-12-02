@@ -160,15 +160,18 @@ class GhostHandController:
                 capture_output=True,
                 text=True,
             )
+            import uuid
             self.worktree_path = worktree
             self.worktree_branch = branch_name
             self.base_commit = base_commit
+            self.current_operation_id = uuid.uuid4().hex[:12]
             self.attempts += 1
             self.history.append({
                 "action": "worktree_created",
                 "path": str(worktree),
                 "branch": branch_name,
                 "base_commit": base_commit,
+                "operation_id": self.current_operation_id,
                 "attempt": self.attempts,
             })
             self._save_state()
@@ -207,7 +210,11 @@ class GhostHandController:
                 text=True,
                 check=True,
             )
-            self.history.append({"action": "patch_applied", "attempt": self.attempts})
+            self.history.append({
+                "action": "patch_applied",
+                "attempt": self.attempts,
+                "operation_id": getattr(self, "current_operation_id", None),
+            })
             self._save_state()
             return True
         except subprocess.CalledProcessError as exc:
@@ -226,14 +233,20 @@ class GhostHandController:
                 text=True,
                 timeout=180,
             )
-            # Never report "fixed" unless a patch was previously applied in this session
-            patch_applied = any(h.get("action") == "patch_applied" for h in self.history)
-            status = "fixed" if (result.returncode == 0 and patch_applied) else "failed"
+            # fixed only if a patch was applied for THIS operation
+            op_id = getattr(self, "current_operation_id", None)
+            patch_for_this_op = any(
+                h.get("action") == "patch_applied" and h.get("operation_id") == op_id
+                for h in self.history
+            )
+            tests_passed = result.returncode == 0
+            status = "fixed" if (tests_passed and patch_for_this_op) else "failed"
             summary = {
                 "returncode": result.returncode,
-                "passed": result.returncode == 0,
+                "passed": tests_passed,
                 "status": status,
-                "patch_applied": patch_applied,
+                "patch_applied_this_operation": patch_for_this_op,
+                "operation_id": op_id,
                 "stdout_tail": result.stdout[-1200:],
                 "attempt": self.attempts,
             }

@@ -219,7 +219,8 @@ async def chat(body: ChatRequest):
         db_path = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(workspace / "scripts" / "reports" / "ghost_hand.db")))
         sm = SessionManager(db_path)
         token = body.session_id or ""
-        if not sm.validate(token):
+        session_hash = sm.validate(token)
+        if not session_hash:
             return ChatResponse(
                 reply="Nieprawidłowy lub brakujący token sesji Ghost Hand. Najpierw pobierz token z /ghost/session.",
                 models_used=["ghost-hand"],
@@ -229,7 +230,7 @@ async def chat(body: ChatRequest):
             )
         try:
             manager = get_manager(workspace)
-            controller = manager.get(token)
+            controller = manager.get(session_hash)  # use hash, never raw token
             gh = handle_ghost_hand_message(body.message, controller)
             if gh:
                 reply = gh["message"]
