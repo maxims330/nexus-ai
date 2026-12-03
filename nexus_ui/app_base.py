@@ -95,7 +95,7 @@ class NexusAppBase(SettingsActionsMixin, SettingsMixin, App):
         # cannot run (for example SIGSEGV or a native extension abort).
         self.native_crash_log_path = data_dir / "nexus-native-crash.log"
         try:
-            self._native_crash_log_handle = self.native_crash_log_path.open("a", encoding="utf-8")
+            self._native_crash_log_handle = self.native_crash_log_path.open("ab")
             faulthandler.enable(file=self._native_crash_log_handle, all_threads=True)
         except Exception:
             self.runtime_logger.exception("Could not enable native crash traceback capture")
