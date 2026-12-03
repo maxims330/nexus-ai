@@ -20,15 +20,15 @@ class PersistenceTests(unittest.TestCase):
 
     def test_confirmation_survives_across_calls(self):
         ctrl = self.manager.get("user-a-session")
-        # First request: create plan
+        # First request creates a plan but must not confirm or execute it.
         r1 = handle_ghost_hand_message("NEXUS, napraw błąd", ctrl)
-        self.assertIn(r1["status"], ("patch_required", "failed"))
+        self.assertEqual(r1["status"], "awaiting_confirmation")
         plan_id = r1["plan_id"]
-        # Second request on same controller: confirm
+        self.assertFalse(ctrl.is_confirmed_for(plan_id))
+        # A separate, explicit confirmation request is required.
         r2 = handle_ghost_hand_message(f"potwierdź plan_id: {plan_id}", ctrl)
-        # Should either execute or fail on worktree (no real git), but confirmation was accepted
+        # It may execute or fail on worktree setup (no real git), but state must persist.
         self.assertIn(r2["status"], ("patch_required", "failed", "confirm_rejected"))
-        # If it was rejected, it's because of base branch; the important part is that state was shared
         self.assertIs(ctrl, self.manager.get("user-a-session"))
 
     def test_attempt_counter_not_reset(self):
