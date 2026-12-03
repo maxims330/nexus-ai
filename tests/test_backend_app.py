@@ -60,7 +60,7 @@ class FakeNexusCore:
     async def answer(
         self, question, *, context="", instructions="",
         preferred_model="auto", response_length="balanced",
-        user_content_override=None,
+        user_content_override=None, multi_brain=False,
     ):
         self.call = {
             "question": question,
@@ -242,7 +242,7 @@ class BackendAppTests(unittest.TestCase):
             async def answer(
                 self, question, *, context="", instructions="",
                 preferred_model="auto", response_length="balanced",
-                user_content_override=None,
+                user_content_override=None, multi_brain=False,
             ):
                 raise NexusCoreError(raw)
 
