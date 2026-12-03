@@ -260,6 +260,18 @@ class RuntimeFixesMixin:
     def _finish_outgoing_preparation(
         self, message: str, pending: list[dict], api_attachments: list[dict], load_errors: list[str]
     ) -> None:
+        try:
+            self._finish_outgoing_preparation_impl(message, pending, api_attachments, load_errors)
+        except Exception as exc:
+            logging.getLogger("NEXUS.runtime").exception("Could not finalize outgoing message")
+            self._unlock_send()
+            self.chat_screen.status_text = (
+                "Nie udało się przygotować wiadomości (" + type(exc).__name__ + ")."
+            )
+
+    def _finish_outgoing_preparation_impl(
+        self, message: str, pending: list[dict], api_attachments: list[dict], load_errors: list[str]
+    ) -> None:
         if load_errors:
             self.popup(
                 "Załączniki",
@@ -290,8 +302,7 @@ class RuntimeFixesMixin:
 
         display = outgoing
         if api_attachments:
-            display += "
-[" + ", ".join(a["name"] for a in api_attachments) + "]"
+            display += "\n[" + ", ".join(a["name"] for a in api_attachments) + "]"
         self.history.append({"role": "user", "content": display[:4000]})
         self.add_bubble(display[:2000] + ("…" if len(display) > 2000 else ""), "user")
         self.persist()
@@ -369,7 +380,6 @@ class RuntimeFixesMixin:
         ghost_payload, ghost_err = prepare_chat_payload(base, message, working_settings, _save)
         if ghost_err:
             Clock.schedule_once(lambda _dt: self._show_error(ghost_err), 0)
-            self.request_in_progress = False
             return
         payload.update(ghost_payload)
 
@@ -393,7 +403,6 @@ class RuntimeFixesMixin:
             )
             if retry_err:
                 Clock.schedule_once(lambda _dt: self._show_error(retry_err), 0)
-                self.request_in_progress = False
                 return
             if response.status_code >= 400:
                 detail = ""
