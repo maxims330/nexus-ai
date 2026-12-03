@@ -238,24 +238,21 @@ KV = r"""
                     halign: "left"
                     valign: "top"
                     text_size: self.size
-            NexusButton:
-                text: "HIST"
-                font_size: "10sp"
-                size_hint_x: None
-                width: dp(48)
+            NexusIconButton:
+                icon: "history"
+                size_hint: None, None
+                size: dp(42), dp(42)
                 on_release: app.go_history()
-            NexusButton:
-                text: "+"
-                font_size: "20sp"
-                size_hint_x: None
-                width: dp(40)
+            NexusIconButton:
+                icon: "plus"
                 accent: True
+                size_hint: None, None
+                size: dp(42), dp(42)
                 on_release: app.new_conversation()
-            NexusButton:
-                text: "UST"
-                font_size: "10sp"
-                size_hint_x: None
-                width: dp(48)
+            NexusIconButton:
+                icon: "settings"
+                size_hint: None, None
+                size: dp(42), dp(42)
                 on_release: app.go_settings()
 
         BoxLayout:
@@ -373,11 +370,10 @@ KV = r"""
                 Line:
                     rounded_rectangle: (self.x, self.y, self.width, self.height, dp(20))
                     width: dp(0.9)
-            NexusButton:
-                text: "+"
-                font_size: "22sp"
-                size_hint_x: None
-                width: dp(46)
+            NexusIconButton:
+                icon: "attach"
+                size_hint: None, None
+                size: dp(46), dp(46)
                 on_release: app.open_plus_menu()
             ChatInput:
                 id: message_input
@@ -394,13 +390,12 @@ KV = r"""
                 cursor_color: app.c_cursor
                 selection_color: app.c_accent
                 padding: dp(10), dp(12)
-            NexusButton:
+            NexusIconButton:
                 id: send_btn
-                text: "↑"
-                font_size: "22sp"
+                icon: "send"
                 accent: True
-                size_hint_x: None
-                width: dp(48)
+                size_hint: None, None
+                size: dp(48), dp(48)
                 on_release: app.send_message()
 
         Label:
