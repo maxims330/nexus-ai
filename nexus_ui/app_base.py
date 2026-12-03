@@ -33,6 +33,7 @@ from nexus_ui.themes import (
 )
 from nexus_ui.widgets import (
     ChatEntry,
+    NexusLogo,
     ChatScreen,
     HistoryScreen,
     SettingsDrawer,
@@ -44,20 +45,20 @@ from nexus_ui.widgets import (
 class NexusAppBase(SettingsMixin, App):
     title = "NEXUS AI"
 
-    c_bg = ListProperty([0.04, 0.055, 0.065, 1])
-    c_panel = ListProperty([0.045, 0.065, 0.078, 1])
-    c_card = ListProperty([0.075, 0.105, 0.125, 1])
-    c_card_press = ListProperty([0.11, 0.16, 0.18, 1])
-    c_accent = ListProperty([0.09, 0.42, 0.39, 1])
-    c_accent_press = ListProperty([0.12, 0.53, 0.48, 1])
-    c_accent_line = ListProperty([0.36, 0.86, 0.76, 0.9])
-    c_text = ListProperty([0.91, 0.96, 0.96, 1])
-    c_muted = ListProperty([0.48, 0.72, 0.70, 1])
-    c_hint = ListProperty([0.39, 0.49, 0.52, 1])
-    c_cursor = ListProperty([0.42, 0.88, 0.78, 1])
-    c_user_bar = ListProperty([0.34, 0.48, 0.51, 0.75])
-    c_assistant_bar = ListProperty([0.34, 0.83, 0.73, 0.88])
-    c_divider = ListProperty([0.20, 0.43, 0.43, 0.75])
+    c_bg = ListProperty([0.018, 0.012, 0.040, 1])
+    c_panel = ListProperty([0.035, 0.024, 0.075, 1])
+    c_card = ListProperty([0.060, 0.040, 0.115, 1])
+    c_card_press = ListProperty([0.095, 0.065, 0.175, 1])
+    c_accent = ListProperty([0.285, 0.185, 0.690, 1])
+    c_accent_press = ListProperty([0.375, 0.255, 0.820, 1])
+    c_accent_line = ListProperty([0.665, 0.555, 1.000, 0.98])
+    c_text = ListProperty([0.955, 0.945, 1.000, 1])
+    c_muted = ListProperty([0.665, 0.625, 0.805, 1])
+    c_hint = ListProperty([0.430, 0.385, 0.575, 1])
+    c_cursor = ListProperty([0.710, 0.625, 1.000, 1])
+    c_user_bar = ListProperty([0.335, 0.235, 0.680, 0.92])
+    c_assistant_bar = ListProperty([0.625, 0.510, 1.000, 0.98])
+    c_divider = ListProperty([0.255, 0.190, 0.440, 0.88])
     c_overlay = ListProperty([0, 0, 0, 0.45])
     c_splash_tint = ListProperty([1, 1, 1, 0.82])
     c_chat_tint = ListProperty([1, 1, 1, 0.55])
