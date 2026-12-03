@@ -123,7 +123,8 @@ class RuntimeFixesMixin:
         def on_picked(items):
             # Only keep items that have a path/uri from the system picker.
             added = []
-            for item in items:
+            slots = max(0, 3 - len(self.pending_attachments))
+            for item in items[:slots]:
                 path = str(item.get("path") or item.get("uri") or "").strip()
                 name = str(item.get("name") or "").strip()
                 if not path or not name:
@@ -131,7 +132,9 @@ class RuntimeFixesMixin:
                 self.pending_attachments.append(item)
                 added.append(name)
             self._refresh_attachment_bar()
-            if added:
+            if len(items) > slots:
+                self.chat_screen.status_text = "Limit to 3 załączniki. Nadmiarowe pliki pominięto."
+            elif added:
                 self.chat_screen.status_text = "Dodano: " + ", ".join(added[:3])
             else:
                 self.chat_screen.status_text = "Nie dodano pliku — brak dostępu do danych."
