@@ -53,7 +53,7 @@ class TestLongTermMemory(unittest.TestCase):
     def test_edit_and_delete(self):
         memory_id = self.store.add("Pracuję nad projektem A", "project")
         self.assertTrue(self.store.update(memory_id, "Pracuję nad projektem B"))
-        self.assertIn("projekt B", self.store.list()[0]["content"])
+        self.assertIn("projektem B", self.store.list()[0]["content"])
         self.assertTrue(self.store.delete(memory_id))
         self.assertEqual(self.store.list(), [])
 
