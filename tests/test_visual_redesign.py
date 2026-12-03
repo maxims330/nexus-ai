@@ -49,6 +49,13 @@ class TestVisualRedesign(unittest.TestCase):
         self.assertIn("app.send_message()", composer)
         self.assertNotIn("app.open_message_menu()", composer)
 
+    def test_settings_no_longer_references_removed_theme_spinner(self):
+        app = (ROOT / "nexus_ui" / "app.py").read_text(encoding="utf-8")
+        kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
+        self.assertNotIn("ids.theme_select", app)
+        self.assertIn("def go_settings", (ROOT / "nexus_ui" / "app_base.py").read_text(encoding="utf-8"))
+        self.assertIn("id: theme_tiles", kv)
+
     def test_existing_settings_and_navigation_ids_are_preserved(self):
         kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
         for element_id in (
