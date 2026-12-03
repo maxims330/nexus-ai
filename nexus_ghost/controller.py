@@ -228,10 +228,43 @@ class GhostHandController:
         self.pending_plan = None
         self._save_state()
 
-    def _check_base_branch(self) -> None:
+    def _check_base_branch(self) -> str:
+        """Resolve HEAD to an explicitly allowlisted branch, including detached CI checkouts.
+
+        A detached HEAD is accepted only when Git can prove that the exact HEAD
+        commit is contained in one of the allowlisted branches. We never infer a
+        branch from a commit message or silently fall back to main.
+        """
         branch = self._run_git(["rev-parse", "--abbrev-ref", "HEAD"]).strip()
-        if branch == "main" or branch not in self.ALLOWED_BASE_BRANCHES:
-            raise GhostHandError(f"Niedozwolona gałąź bazowa: {branch}. Dozwolone: {sorted(self.ALLOWED_BASE_BRANCHES)}")
+        if branch in self.ALLOWED_BASE_BRANCHES:
+            return branch
+        if branch != "HEAD":
+            raise GhostHandError(
+                f"Niedozwolona gałąź bazowa: {branch}. Dozwolone: {sorted(self.ALLOWED_BASE_BRANCHES)}"
+            )
+
+        containing = self._run_git([
+            "branch", "--all", "--contains", "HEAD", "--format=%(refname:short)"
+        ])
+        if containing.startswith("error:"):
+            raise GhostHandError("Nie można zweryfikować gałęzi zawierającej odłączony HEAD.")
+        candidates = set()
+        for item in containing.splitlines():
+            candidate = item.strip()
+            if candidate.startswith("origin/"):
+                candidate = candidate[len("origin/"):]
+            if candidate in self.ALLOWED_BASE_BRANCHES:
+                candidates.add(candidate)
+        if len(candidates) == 1:
+            return next(iter(candidates))
+        if not candidates:
+            raise GhostHandError(
+                "Odłączony HEAD nie należy do żadnej dozwolonej gałęzi bazowej. "
+                "Odśwież referencje Git przed uruchomieniem Ghost Hand."
+            )
+        raise GhostHandError(
+            "Odłączony HEAD należy do kilku dozwolonych gałęzi; wybór bazy wymaga jednoznacznego wskazania."
+        )
 
     def create_isolated_worktree(self, branch_name: str) -> Path:
         if not self.pending_plan or not self.is_confirmed_for(self.pending_plan["plan_id"]):
@@ -241,12 +274,16 @@ class GhostHandController:
         # Validate branch name
         if not branch_name.replace("-", "").replace("_", "").isalnum():
             raise GhostHandError("Nieprawidłowa nazwa gałęzi.")
-        self._check_base_branch()
+        base_ref = self._check_base_branch()
         worktree = Path(tempfile.mkdtemp(prefix="nexus-ghost-"))
         base_commit = self._run_git(["rev-parse", "HEAD"]).strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{40,64}", base_commit):
+            import shutil
+            shutil.rmtree(worktree, ignore_errors=True)
+            raise GhostHandError("Nie można bezpiecznie ustalić bazowego commita.")
         try:
             subprocess.run(
-                ["git", "worktree", "add", "-b", branch_name, str(worktree), "HEAD"],
+                ["git", "worktree", "add", "-b", branch_name, str(worktree), base_commit],
                 cwd=self.workspace,
                 check=True,
                 capture_output=True,
