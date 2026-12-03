@@ -263,8 +263,8 @@ def _is_ghost_hand_intent(message: str) -> bool:
     if explicit_confirmation:
         return True
     repair_command = re.search(
-        r"(?:^|[.!?]\\s*)(?:(?:proszę|prosze)\\s+)?napraw(?:ić|ic)?\\b"
-        r"|(?:chcę żebyś|chce zebys)\\s+napraw(?:ił|ila|ić|ic)\\b",
+        r"(?:^|[.!?]\s*)(?:(?:proszę|prosze)\s+)?napraw(?:ić|ic)?\b"
+        r"|(?:chcę żebyś|chce zebys)\s+napraw(?:ił|ila|ić|ic)\b",
         text,
     )
     repair_phrases = (
