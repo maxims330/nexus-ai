@@ -78,15 +78,15 @@ class TestVisualRedesign(unittest.TestCase):
         modules = (
             "app.py", "app_base.py", "settings_mixin.py", "settings_actions.py"
         )
-        source = "\\n".join(
+        source = "\n".join(
             (ROOT / "nexus_ui" / name).read_text(encoding="utf-8")
             for name in modules
         )
         callbacks = set(re.findall(
-            r"(?:on_release|on_text|on_press|on_touch_down):\\s*app\\.([A-Za-z_]\\w*)",
+            r"(?:on_release|on_text|on_press|on_touch_down):\s*app\.([A-Za-z_]\w*)",
             kv,
         ))
-        methods = set(re.findall(r"^\\s+def\\s+([A-Za-z_]\\w*)\\s*\\(", source, re.M))
+        methods = set(re.findall(r"^\s+def\s+([A-Za-z_]\w*)\s*\(", source, re.M))
         self.assertEqual(callbacks - methods, set())
 
     def test_existing_settings_and_navigation_ids_are_preserved(self):
