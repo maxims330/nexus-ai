@@ -169,7 +169,7 @@ class NexusApp(NexusAppBase):
         self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
-        memory_snapshot = self.memory_store.context_for(message, limit=12) if hasattr(self, "memory_store") else list(self.memory[:50])
+        memory_snapshot = list(self.memory[:50])
         threading.Thread(target=self._capture_memory_background, args=(message,), daemon=True).start()
         threading.Thread(
             target=self._request_reply,
@@ -211,6 +211,13 @@ class NexusApp(NexusAppBase):
             length = "short"
         elif thinking == "deep":
             length = "detailed"
+        # Local memory retrieval runs on this worker, never on the UI thread.
+        if hasattr(self, "memory_store"):
+            try:
+                memory_snapshot = self.memory_store.context_for(message, limit=12)
+            except Exception:
+                import logging
+                logging.getLogger("NEXUS.memory").exception("Memory retrieval failed")
         payload = {
             "message": message,
             "history": history_snapshot,
