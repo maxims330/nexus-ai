@@ -5,6 +5,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestVisualRedesign(unittest.TestCase):
+    def test_chat_links_are_tappable_and_prefer_chrome(self):
+        widgets = (ROOT / "nexus_ui" / "widgets.py").read_text(encoding="utf-8")
+        kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
+        self.assertIn("markup_content", widgets)
+        self.assertIn("def open_link", widgets)
+        self.assertIn('setPackage("com.android.chrome")', widgets)
+        self.assertIn("on_ref_press: root.open_link(args[1])", kv)
+
     def test_indigo_theme_is_not_green(self):
         source = (ROOT / "nexus_ui" / "themes.py").read_text(encoding="utf-8")
         self.assertIn('"label":"INDIGO CORE"', source)
