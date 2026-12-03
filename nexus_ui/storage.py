@@ -16,6 +16,7 @@ DEFAULT_SETTINGS = {
     "thinking_mode": "standard",
     "multi_brain": False,
     "theme": "mint",
+    "ghost_session_token": "",
 }
 
 
