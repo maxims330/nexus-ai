@@ -108,8 +108,13 @@ class SettingsActionsMixin:
         if not is_valid_backend_url(url):
             self.popup("Adres", "Podaj poprawny adres HTTPS bez loginu i parametrów.")
             return
+        client_token = ids.client_token.text.strip() if "client_token" in ids else str(self.settings.get("client_token") or "")
+        if len(client_token) < 32:
+            self.popup("Token klienta", "Wprowadź prywatny token o długości co najmniej 32 znaków. Ten sam token musi być ustawiony w Render jako NEXUS_CLIENT_TOKEN.")
+            return
         self.settings["api_url"] = url
+        self.settings["client_token"] = client_token
         self.persist()
         self.probe_backend(silent=False)
-        self.chat_screen.status_text = "Zapisano adres HTTPS"
+        self.chat_screen.status_text = "Zapisano adres HTTPS i token klienta"
         self.refresh_available_models()
