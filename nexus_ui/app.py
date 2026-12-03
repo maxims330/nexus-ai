@@ -246,6 +246,24 @@ class NexusApp(NexusAppBase):
                     response=response,
                 )
             data = response.json()
+            if any(
+                isinstance(item, dict) and item.get("code") == "invalid_session"
+                for item in (data.get("errors") or [])
+            ):
+                # Render may restart and lose its ephemeral Ghost Hand SQLite file.
+                # Refresh the opaque token once, then retry the same request.
+                session_response = requests.post(base + "/ghost/session", timeout=20)
+                session_response.raise_for_status()
+                session_token = str(session_response.json().get("session_token") or "").strip()
+                if len(session_token) < 32:
+                    raise ValueError("Nie udało się odnowić sesji autonaprawy.")
+                payload["session_id"] = session_token
+                Clock.schedule_once(
+                    lambda _dt, token=session_token: self._save_ghost_session_token(token), 0
+                )
+                response = requests.post(base + "/chat", json=payload, timeout=90)
+                response.raise_for_status()
+                data = response.json()
             answer = normalize_reply(str(data.get("reply", "")))
             if not is_usable_reply(answer):
                 raise ValueError(
