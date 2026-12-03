@@ -18,7 +18,7 @@ _SECRET_PATTERNS = (
     re.compile(r"\b(?:sk-[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|xai-[A-Za-z0-9_-]{12,}|or-v1-[A-Za-z0-9_-]{12,})\b"),
 )
 _SENSITIVE_MARKERS = re.compile(
-    r"(?i)\b(?:chorob|diagnoz|leki|leków|terapi|depres|samobój|seksual|orientacj|relig|wyznani|poglądach politycz|partii politycz)\w*"
+    r"(?i)\b(?:chorob|diagnoz|leki|leków|terapi|depres|samobój|seksual|orientacj|relig|wyznani|poglądach politycz|partii politycz|adhd|add|autyzm|schizofren|bipolar)\w*"
 )
 _EXPLICIT = re.compile(
     r"(?i)^(?:zapamiętaj|zapamietaj|pamiętaj,? że|pamietaj,? ze|"
@@ -30,6 +30,7 @@ _RULES = (
     ("goal", re.compile(r"(?i)\b(?:moim celem|planuję|planuje|zamierzam|chcę osiągnąć|chce osiagnac)\b")),
     ("project", re.compile(r"(?i)\b(?:mój projekt|moja aplikacja|pracuję nad|pracuje nad|buduję|buduje)\b")),
     ("fact", re.compile(r"(?i)\b(?:jestem|pracuję jako|pracuje jako|mieszkam|uczę się|ucze sie)\b")),
+    ("fact", re.compile(r"(?i)\b(?:mam\s+\d{1,2}\s+lat|mam\s+(?:psa|kota))\b")),
 )
 
 
