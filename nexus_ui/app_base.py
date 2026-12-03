@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import logging
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -74,6 +75,15 @@ class NexusAppBase(SettingsActionsMixin, SettingsMixin, App):
 
         data_dir = Path(self.user_data_dir)
         data_dir.mkdir(parents=True, exist_ok=True)
+        self.runtime_log_path = data_dir / "nexus_runtime.log"
+        self.runtime_logger = logging.getLogger("NEXUS.runtime")
+        self.runtime_logger.setLevel(logging.ERROR)
+        self.runtime_logger.propagate = False
+        if not any(getattr(h, "baseFilename", None) == str(self.runtime_log_path) for h in self.runtime_logger.handlers):
+            runtime_handler = logging.FileHandler(self.runtime_log_path, encoding="utf-8")
+            runtime_handler.setLevel(logging.ERROR)
+            runtime_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+            self.runtime_logger.addHandler(runtime_handler)
         self.settings_path = data_dir / "settings.json"
         self.history_path = data_dir / "history.json"
         self.memory_path = data_dir / "memory.json"
