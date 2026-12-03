@@ -474,8 +474,9 @@ class GhostHandController:
             "max_attempts": self.MAX_ATTEMPTS,
             "session_id": self.session_id,
             "note": "Ghost Hand nie deklaruje sukcesu bez zastosowanego patcha i przejścia testów. "
-                    "Zmiany pozostają w izolowanym worktree. Main i produkcja nie są modyfikowane. "
-                    "Automatyczne generowanie patchy nie jest zaimplementowane.",
+                    "Patch jest przygotowywany przez NEXUS CORE w izolowanym worktree. "
+                    "Po zaliczeniu testów może zostać wypchnięty na osobną gałąź i uruchomić GitHub Actions. "
+                    "Main i produkcja nie są modyfikowane automatycznie.",
         }
 
     def _run_git(self, args: List[str]) -> str:
