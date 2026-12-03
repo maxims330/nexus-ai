@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import logging
 import sys
+import threading
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -97,6 +98,21 @@ class NexusAppBase(SettingsActionsMixin, SettingsMixin, App):
                 previous_excepthook(exc_type, exc_value, traceback)
 
         sys.excepthook = capture_uncaught_exception
+
+        previous_thread_hook = getattr(threading, "excepthook", None)
+        self._previous_thread_excepthook = previous_thread_hook
+        if previous_thread_hook is not None:
+            def capture_thread_exception(args):
+                self.runtime_logger.critical(
+                    "Unhandled NEXUS worker-thread exception",
+                    exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+                )
+                try:
+                    previous_thread_hook(args)
+                except Exception:
+                    self.runtime_logger.exception("Previous thread exception hook failed")
+            threading.excepthook = capture_thread_exception
+
         self.settings_path = data_dir / "settings.json"
         self.history_path = data_dir / "history.json"
         self.memory_path = data_dir / "memory.json"
