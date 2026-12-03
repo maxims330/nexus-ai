@@ -382,6 +382,9 @@ class GhostHandController:
                 upper = key.upper()
                 if any(marker in upper for marker in (
                     "API_KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH",
+                    "DATABASE_URL", "REDIS_URL", "POSTGRES_URL", "CONNECTION_STRING", "DSN",
+                    "NEXUS_GHOST_DB_PATH", "NEXUS_DIAGNOSTICS_LOG", "NEXUS_MODELS",
+                    "NEXUS_FREE_MODELS", "NEXUS_JUDGE_PROVIDER", "NEXUS_GITHUB_REPOSITORY",
                     "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONINSPECT",
                     "LD_PRELOAD", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
                 )):
