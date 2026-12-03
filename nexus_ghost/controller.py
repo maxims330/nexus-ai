@@ -164,7 +164,10 @@ class GhostHandController:
         }
         self.pending_plan = plan
         self.confirmed_plan_id = None
-        self.history.append({"action": "plan", "plan": plan})
+        self.history.append({
+            "action": "plan",
+            "plan": {key: value for key, value in plan.items() if key != "diagnostics"},
+        })
         self._save_state()
         return plan
 
