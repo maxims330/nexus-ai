@@ -1,4 +1,5 @@
 import os
+import subprocess
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -66,7 +67,7 @@ class SecurityTests(unittest.TestCase):
         c2 = GhostHandController(self.tmp, session, store2)
         self.assertEqual(c2.confirmed_plan_id, plan["plan_id"])
 
-    def test_worktree_tests_do_not_receive_production_secrets(self):
+    def test_worktree_preflight_compiles_without_running_tests(self):
         wt = self.tmp / "worktree"
         (wt / "tests").mkdir(parents=True)
         (wt / "tests" / "test_ghost_hand_safe.py").write_text(
@@ -101,6 +102,28 @@ class SecurityTests(unittest.TestCase):
             self.assertNotIn(key, seen)
         self.assertNotIn("PYTHONPATH", seen)
 
+    def test_publish_rejects_symlink_escaping_worktree(self):
+        repo = self.tmp / "publish-worktree"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-b", "ghost-hand-12345678"], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+        (repo / "nexus_ui").mkdir()
+        outside = self.tmp / "outside.txt"
+        outside.write_text("outside", encoding="utf-8")
+        (repo / "nexus_ui" / "escape").symlink_to(outside)
+        ctrl = GhostHandController(self.tmp, "publish-symlink-session", self.store)
+        ctrl.worktree_path = repo
+        ctrl.worktree_branch = "ghost-hand-12345678"
+        ctrl.operation_status = "preflight_passed"
+        ctrl.patch_applied_this_operation = True
+        with patch.dict(os.environ, {
+            "NEXUS_GITHUB_TOKEN": "test-token",
+            "NEXUS_GITHUB_REPOSITORY": "maxims330/nexus-ai",
+        }):
+            result = ctrl.publish_worktree()
+        self.assertFalse(result["published"])
+        self.assertIn("dowiązanie symboliczne", result["error"])
     def test_manager_uses_env_path(self):
         import os
         os.environ["NEXUS_GHOST_DB_PATH"] = str(self.db)
