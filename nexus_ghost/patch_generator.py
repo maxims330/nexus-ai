@@ -29,6 +29,13 @@ def validate_unified_diff(patch: str) -> Tuple[bool, str]:
     if "diff --git" not in patch and "--- " not in patch:
         return False, "not a unified diff"
     for line in patch.splitlines():
+        if line.startswith("diff --git "):
+            parts = line.split()
+            for item in parts[2:4]:
+                if item.startswith(("a/", "b/")):
+                    path = item[2:]
+                    if not _is_safe_path(path):
+                        return False, f"unsafe path: {path}"
         path = None
         if line.startswith("+++ b/"):
             path = line[6:].strip()
