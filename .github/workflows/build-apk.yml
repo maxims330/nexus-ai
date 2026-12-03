@@ -236,7 +236,7 @@ jobs:
               raise SystemExit(
                   "Server/test tooling leaked into APK: " + ", ".join(leaked[:20])
               )
-          print("APK contains no backend, NEXUS CORE, test, or script packages.")
+          print("APK contains no backend, NEXUS CORE, Ghost Hand, test, or script packages.")
           print("APK path:", apks[0], "size:", apks[0].stat().st_size)
           PY
 
