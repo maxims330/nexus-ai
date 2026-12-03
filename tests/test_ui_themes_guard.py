@@ -14,6 +14,7 @@ UI_MODULES = (
     "nexus_ui/widgets.py",
     "nexus_ui/kv_layout.py",
     "nexus_ui/settings_mixin.py",
+    "nexus_ui/settings_actions.py",
     "nexus_ui/app_base.py",
     "nexus_ui/app.py",
     "main.py",
@@ -50,6 +51,12 @@ class TestMainPyStructure(unittest.TestCase):
     def test_send_guard_present(self):
         self.assertIn("request_in_progress", self.source)
         self.assertIn("_unlock_send", self.source)
+
+    def test_settings_actions_are_wired(self):
+        self.assertIn("SettingsActionsMixin", self.source)
+        self.assertIn("def select_theme_instant", self.source)
+        self.assertIn("def autosave_profile_fields", self.source)
+        self.assertIn("def save_connection_settings", self.source)
 
     def test_drawer_present(self):
         self.assertIn("SettingsDrawer", self.source)
