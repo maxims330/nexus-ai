@@ -170,8 +170,10 @@ class NexusAppBase(SettingsMixin, App):
     def _sync_chat_header(self) -> None:
         active = self.conversations.active()
         self.chat_screen.chat_title = str(active.get("title") or "Nowa rozmowa")
-        model = self.settings.get("preferred_model", "auto")
-        self.chat_screen.model_label = str(model)
+        model = str(self.settings.get("preferred_model", "auto") or "auto")
+        self.chat_screen.model_label = (
+            "AUTO · inteligentny dobór" if model == "auto" else "MODEL · " + model
+        )
 
     def _apply_theme_colors(self, key: str) -> None:
         key = normalize_theme(key)
@@ -250,14 +252,38 @@ class NexusAppBase(SettingsMixin, App):
         self._sync_chat_header()
         container = self.chat_screen.ids.messages
         container.clear_widgets()
-        if not self.history:
-            self.add_bubble("Cześć! Jestem NEXUS. Napisz, w czym mogę pomóc.", "assistant")
-        else:
-            for item in self.history[-100:]:
-                self.add_bubble(item["content"], item["role"])
+        self._set_chat_empty_state(not bool(self.history))
+        for item in self.history[-100:]:
+            self.add_bubble(item["content"], item["role"])
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
+    def _set_chat_empty_state(self, empty: bool) -> None:
+        """Switch between the centered welcome view and the real conversation."""
+        ids = self.chat_screen.ids
+        welcome = ids.get("welcome_panel")
+        scroll = ids.get("scroll")
+        if welcome is not None:
+            welcome.size_hint_y = 1 if empty else None
+            welcome.height = 0
+            welcome.opacity = 1 if empty else 0
+            welcome.disabled = not empty
+        if scroll is not None:
+            scroll.size_hint_y = None if empty else 1
+            scroll.height = 0
+            scroll.opacity = 0 if empty else 1
+            scroll.disabled = empty
+
+    def set_prompt(self, prompt: str) -> None:
+        """Put a welcome suggestion into the composer without sending it."""
+        field = self.chat_screen.ids.get("message_input")
+        if field is None:
+            return
+        field.text = str(prompt or "")
+        field.focus = True
+        self.chat_screen.status_text = ""
+
     def add_bubble(self, text: str, role: str) -> None:
+        self._set_chat_empty_state(False)
         entry = ChatEntry(content=str(text), role=role, size_hint_x=1)
         if role == "assistant":
             for index in range(len(self.history) - 1, -1, -1):

@@ -1,0 +1,44 @@
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class TestVisualRedesign(unittest.TestCase):
+    def test_mint_theme_is_not_crimson(self):
+        source = (ROOT / "nexus_ui" / "themes.py").read_text(encoding="utf-8")
+        self.assertIn('"label": "NEXUS MINT"', source)
+        self.assertIn('"accent": (0.080, 0.460, 0.390, 1.0)', source)
+
+    def test_empty_chat_has_a_real_welcome_view(self):
+        kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
+        base = (ROOT / "nexus_ui" / "app_base.py").read_text(encoding="utf-8")
+        self.assertIn("id: welcome_panel", kv)
+        self.assertIn("def _set_chat_empty_state", base)
+        self.assertIn("def set_prompt", base)
+
+    def test_quick_prompts_are_connected(self):
+        kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
+        self.assertIn('app.set_prompt("Pomóż mi coś ogarnąć.', kv)
+        self.assertIn('app.set_prompt("Przeanalizuj ten problem', kv)
+
+    def test_composer_is_simplified(self):
+        kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
+        composer = kv.split("id: composer", 1)[1].split("<HistoryScreen>", 1)[0]
+        self.assertIn("app.open_plus_menu()", composer)
+        self.assertIn("app.send_message()", composer)
+        self.assertNotIn("app.open_message_menu()", composer)
+
+    def test_existing_settings_and_navigation_ids_are_preserved(self):
+        kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
+        for element_id in (
+            "theme_tiles", "assistant_name", "api_url", "custom_instructions",
+            "model_select", "response_length", "thinking_mode", "multi_brain",
+            "conversation_list", "search_field", "message_input", "send_btn",
+            "attach_bar", "messages", "scroll",
+        ):
+            self.assertIn("id: " + element_id, kv)
+
+
+if __name__ == "__main__":
+    unittest.main()

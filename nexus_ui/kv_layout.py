@@ -1,4 +1,4 @@
-"""KV language layout for NEXUS UI — restored full layout with theme tiles."""
+"""NEXUS AI — polished mobile-first interface."""
 
 KV = r"""
 #:import dp kivy.metrics.dp
@@ -11,20 +11,20 @@ KV = r"""
     color: app.c_text
     bold: True
     font_size: "13sp"
-    padding: dp(12), dp(10)
+    padding: dp(14), dp(10)
     canvas.before:
         Color:
             rgba: (app.c_accent if self.state == "normal" else app.c_accent_press) if self.accent else (app.c_card if self.state == "normal" else app.c_card_press)
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(14)]
+            radius: [dp(16)]
     canvas.after:
         Color:
             rgba: app.c_accent_line if self.accent else app.c_divider
         Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(14))
-            width: dp(1.1)
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(16))
+            width: dp(1.0)
 
 <NexusField@TextInput>:
     background_normal: ""
@@ -33,14 +33,22 @@ KV = r"""
     foreground_color: app.c_text
     hint_text_color: app.c_hint
     cursor_color: app.c_cursor
-    padding: dp(12), dp(12)
+    padding: dp(14), dp(12)
     font_size: "14sp"
+    selection_color: app.c_accent
+    canvas.before:
+        Color:
+            rgba: app.c_panel
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
     canvas.after:
         Color:
             rgba: app.c_divider
         Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-            width: dp(0.8)
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(14))
+            width: dp(0.9)
 
 <NexusSpinner@Spinner>:
     background_normal: ""
@@ -48,27 +56,48 @@ KV = r"""
     color: app.c_text
     font_size: "13sp"
     option_cls: "SpinnerOption"
+    size_hint_y: None
+    height: dp(48)
 
 <SpinnerOption>:
     background_normal: ""
     background_down: ""
     background_color: app.c_panel
     color: app.c_text
-    height: dp(44)
+    height: dp(46)
 
 <NexusPopup@Popup>:
     background: ""
-    background_color: app.c_bg
+    background_color: app.c_panel
     title_color: app.c_text
     separator_color: app.c_divider
     title_size: "16sp"
+
+<NexusSectionLabel@Label>:
+    size_hint_y: None
+    height: dp(24)
+    color: app.c_accent_line
+    bold: True
+    font_size: "11sp"
+    halign: "left"
+    valign: "middle"
+    text_size: self.size
+
+<NexusCaption@Label>:
+    size_hint_y: None
+    height: dp(32)
+    color: app.c_muted
+    font_size: "11sp"
+    halign: "left"
+    valign: "middle"
+    text_size: self.width, None
 
 <SplashScreen>:
     name: "splash"
     BoxLayout:
         orientation: "vertical"
         padding: dp(28)
-        spacing: dp(10)
+        spacing: dp(12)
         canvas.before:
             Color:
                 rgba: app.c_bg
@@ -79,88 +108,109 @@ KV = r"""
         Image:
             source: "assets/nexus_icon.png"
             size_hint: None, None
-            size: dp(128), dp(128)
+            size: dp(112), dp(112)
             pos_hint: {"center_x": 0.5}
             allow_stretch: True
             keep_ratio: True
         Label:
-            text: "NEXUS AI"
-            font_size: "28sp"
+            text: "NEXUS"
+            font_size: "30sp"
             bold: True
             color: app.c_text
             size_hint_y: None
-            height: dp(40)
+            height: dp(42)
         Label:
-            text: "Asystent AI"
-            font_size: "12sp"
-            color: app.c_muted
+            text: "TWÓJ ASYSTENT AI"
+            font_size: "11sp"
+            bold: True
+            color: app.c_accent_line
             size_hint_y: None
             height: dp(22)
         Label:
             id: startup_error
-            text: "Uruchamianie..."
-            font_size: "10sp"
-            color: app.c_hint
+            text: "Uruchamiam..."
+            font_size: "11sp"
+            color: app.c_muted
             size_hint_y: None
-            height: dp(20)
+            height: dp(22)
         Widget:
 
 <ChatEntry>:
     orientation: "vertical"
     size_hint_y: None
     height: self.minimum_height
-    spacing: dp(4)
-    padding: dp(12), dp(10)
+    spacing: dp(6)
+    padding: dp(14), dp(12)
     canvas.before:
         Color:
-            rgba: app.c_card if self.role == "assistant" else app.c_panel
+            rgba: app.c_card if root.role == "assistant" else app.c_panel
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(14)]
+            radius: [dp(18)]
         Color:
-            rgba: app.c_assistant_bar if self.role == "assistant" else app.c_user_bar
-        Rectangle:
-            pos: self.x, self.y + dp(8)
-            size: dp(4), self.height - dp(16)
+            rgba: app.c_assistant_bar if root.role == "assistant" else app.c_user_bar
+        RoundedRectangle:
+            pos: (self.x + dp(1), self.y + dp(9))
+            size: (dp(3), max(dp(6), self.height - dp(18)))
+            radius: [dp(2)]
+    Label:
+        text: "NEXUS" if root.role == "assistant" else "TY"
+        size_hint_y: None
+        height: dp(15)
+        font_size: "10sp"
+        bold: True
+        color: app.c_accent_line if root.role == "assistant" else app.c_muted
+        halign: "left"
+        text_size: self.size
+        padding: dp(8), 0
     Label:
         text: root.content
         size_hint_y: None
-        height: self.texture_size[1] + dp(10)
-        text_size: self.width - dp(20), None
+        height: self.texture_size[1] + dp(12)
+        text_size: self.width - dp(24), None
         halign: "left"
         valign: "top"
-        font_size: "15.5sp"
+        font_size: "15sp"
         color: app.c_text
-        padding: dp(10), 0
-        bold: False
+        padding: dp(8), 0
 
 <ChatScreen>:
     name: "chat"
     BoxLayout:
         orientation: "vertical"
-        padding: dp(10), dp(8)
-        spacing: dp(6)
+        padding: dp(12), dp(10)
+        spacing: dp(8)
         canvas.before:
             Color:
                 rgba: app.c_bg
             Rectangle:
                 pos: self.pos
                 size: self.size
+
         BoxLayout:
             size_hint_y: None
-            height: dp(52)
-            spacing: dp(8)
-            NexusButton:
-                text: "☰"
-                font_size: "20sp"
-                size_hint_x: None
-                width: dp(48)
-                on_release: app.go_history()
+            height: dp(62)
+            spacing: dp(9)
+            padding: dp(8), dp(6)
+            canvas.before:
+                Color:
+                    rgba: app.c_panel
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(18)]
+            Image:
+                source: "assets/nexus_icon.png"
+                size_hint: None, None
+                size: dp(38), dp(38)
+                allow_stretch: True
+                keep_ratio: True
             BoxLayout:
                 orientation: "vertical"
+                spacing: dp(1)
                 Label:
-                    text: root.chat_title
+                    text: "NEXUS"
                     font_size: "16sp"
                     bold: True
                     color: app.c_text
@@ -168,72 +218,161 @@ KV = r"""
                     valign: "bottom"
                     text_size: self.size
                 Label:
-                    text: root.model_label
-                    font_size: "11sp"
+                    text: root.chat_title + "  ·  " + root.model_label
+                    font_size: "10sp"
                     color: app.c_muted
                     halign: "left"
                     valign: "top"
                     text_size: self.size
             NexusButton:
-                text: "⚙"
+                text: "◷"
+                font_size: "19sp"
+                size_hint_x: None
+                width: dp(40)
+                on_release: app.go_history()
+            NexusButton:
+                text: "+"
                 font_size: "20sp"
                 size_hint_x: None
-                width: dp(48)
+                width: dp(40)
+                accent: True
+                on_release: app.new_conversation()
+            NexusButton:
+                text: "⚙"
+                font_size: "18sp"
+                size_hint_x: None
+                width: dp(40)
                 on_release: app.go_settings()
+
+        BoxLayout:
+            id: welcome_panel
+            orientation: "vertical"
+            size_hint_y: 1
+            padding: dp(10), dp(8)
+            spacing: dp(10)
+            Widget:
+                size_hint_y: 1
+            Image:
+                source: "assets/nexus_icon.png"
+                size_hint: None, None
+                size: dp(76), dp(76)
+                pos_hint: {"center_x": 0.5}
+                allow_stretch: True
+                keep_ratio: True
+            Label:
+                text: "Cześć. Jestem NEXUS."
+                size_hint_y: None
+                height: dp(36)
+                font_size: "22sp"
+                bold: True
+                color: app.c_text
+                halign: "center"
+                text_size: self.size
+            Label:
+                text: "Co dziś ogarniamy?"
+                size_hint_y: None
+                height: dp(26)
+                font_size: "16sp"
+                color: app.c_accent_line
+                halign: "center"
+                text_size: self.size
+            Label:
+                text: "Pisz normalnie. Pomogę Ci przeanalizować, zaplanować albo po prostu pogadać."
+                size_hint_y: None
+                height: dp(44)
+                font_size: "12sp"
+                color: app.c_muted
+                halign: "center"
+                valign: "middle"
+                text_size: self.width - dp(24), None
+            GridLayout:
+                cols: 1
+                size_hint_y: None
+                height: self.minimum_height
+                spacing: dp(8)
+                NexusButton:
+                    text: "Pomóż mi coś ogarnąć"
+                    size_hint_y: None
+                    height: dp(44)
+                    on_release: app.set_prompt("Pomóż mi coś ogarnąć. Zacznijmy od konkretów.")
+                NexusButton:
+                    text: "Wyjaśnij mi trudny temat"
+                    size_hint_y: None
+                    height: dp(44)
+                    on_release: app.set_prompt("Wyjaśnij mi ten temat prosto i konkretnie: ")
+                NexusButton:
+                    text: "Przeanalizuj problem"
+                    size_hint_y: None
+                    height: dp(44)
+                    on_release: app.set_prompt("Przeanalizuj ten problem i zaproponuj konkretne rozwiązanie: ")
+            Widget:
+                size_hint_y: 1
+
         ScrollView:
             id: scroll
+            size_hint_y: None
+            height: 0
+            opacity: 0
+            disabled: True
             do_scroll_x: False
             bar_width: dp(3)
             bar_color: app.c_divider
+            scroll_type: ["bars", "content"]
             BoxLayout:
                 id: messages
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
-                spacing: dp(10)
-                padding: dp(2), dp(8)
+                spacing: dp(12)
+                padding: dp(2), dp(10)
+
         Label:
             id: status
             text: root.status_text
             size_hint_y: None
-            height: dp(18) if root.status_text.strip() else dp(2)
+            height: dp(22) if root.status_text.strip() else dp(0)
             font_size: "10sp"
             color: app.c_muted
             halign: "left"
+            valign: "middle"
             text_size: self.size
+
         BoxLayout:
             id: attach_bar
             size_hint_y: None
             height: 0
-            spacing: dp(4)
+            spacing: dp(6)
+            padding: dp(2), 0
+
         BoxLayout:
             id: composer
             size_hint_y: None
-            height: dp(60)
-            spacing: dp(6)
-            padding: dp(6), dp(6)
+            height: dp(66)
+            spacing: dp(8)
+            padding: dp(7), dp(7)
             canvas.before:
                 Color:
                     rgba: app.c_panel
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
-                    radius: [dp(16)]
+                    radius: [dp(20)]
                 Color:
                     rgba: app.c_divider
                 Line:
-                    rounded_rectangle: (self.x, self.y, self.width, self.height, dp(16))
+                    rounded_rectangle: (self.x, self.y, self.width, self.height, dp(20))
                     width: dp(0.9)
             NexusButton:
                 text: "+"
+                font_size: "22sp"
                 size_hint_x: None
-                width: dp(42)
+                width: dp(46)
                 on_release: app.open_plus_menu()
             ChatInput:
                 id: message_input
-                hint_text: "Napisz wiadomość..."
+                hint_text: "Napisz do NEXUSA..."
                 size_hint_y: None
-                height: dp(46)
+                height: dp(48)
                 multiline: True
                 do_wrap: True
                 background_normal: ""
@@ -242,27 +381,32 @@ KV = r"""
                 foreground_color: app.c_text
                 hint_text_color: app.c_hint
                 cursor_color: app.c_cursor
+                selection_color: app.c_accent
                 padding: dp(10), dp(12)
             NexusButton:
-                text: "···"
-                size_hint_x: None
-                width: dp(42)
-                on_release: app.open_message_menu()
-            NexusButton:
                 id: send_btn
-                text: "➤"
-                font_size: "18sp"
+                text: "↑"
+                font_size: "22sp"
                 accent: True
                 size_hint_x: None
                 width: dp(48)
                 on_release: app.send_message()
 
+        Label:
+            text: "NEXUS AI  ·  Twoje miejsce do myślenia"
+            size_hint_y: None
+            height: dp(14)
+            font_size: "9sp"
+            color: app.c_hint
+            halign: "center"
+            text_size: self.size
+
 <HistoryScreen>:
     name: "history"
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14)
-        spacing: dp(8)
+        padding: dp(14), dp(12)
+        spacing: dp(10)
         canvas.before:
             Color:
                 rgba: app.c_bg
@@ -271,34 +415,45 @@ KV = r"""
                 size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(48)
-            Label:
-                text: "Rozmowy"
-                font_size: "18sp"
-                bold: True
-                color: app.c_text
-                halign: "left"
-                text_size: self.size
+            height: dp(60)
+            spacing: dp(8)
+            BoxLayout:
+                orientation: "vertical"
+                Label:
+                    text: "Twoje rozmowy"
+                    font_size: "21sp"
+                    bold: True
+                    color: app.c_text
+                    halign: "left"
+                    valign: "bottom"
+                    text_size: self.size
+                Label:
+                    text: "Wróć do wcześniejszych tematów"
+                    font_size: "11sp"
+                    color: app.c_muted
+                    halign: "left"
+                    valign: "top"
+                    text_size: self.size
             NexusButton:
                 text: "Nowa"
                 size_hint_x: None
-                width: dp(72)
+                width: dp(74)
                 accent: True
                 on_release: app.new_conversation()
             NexusButton:
                 text: "Wróć"
                 size_hint_x: None
-                width: dp(72)
+                width: dp(66)
                 on_release: app.go_chat()
         NexusField:
             id: search_field
             hint_text: "Szukaj w rozmowach..."
             multiline: False
             size_hint_y: None
-            height: dp(44)
-            on_text: app.refresh_history_list()
+            height: dp(48)
         ScrollView:
             do_scroll_x: False
+            bar_width: dp(3)
             BoxLayout:
                 id: conversation_list
                 orientation: "vertical"
@@ -310,8 +465,8 @@ KV = r"""
     name: "settings"
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14)
-        spacing: dp(8)
+        padding: dp(14), dp(12)
+        spacing: dp(10)
         canvas.before:
             Color:
                 rgba: app.c_bg
@@ -320,14 +475,25 @@ KV = r"""
                 size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(48)
-            Label:
-                text: "Ustawienia"
-                font_size: "18sp"
-                bold: True
-                color: app.c_text
-                halign: "left"
-                text_size: self.size
+            height: dp(60)
+            spacing: dp(8)
+            BoxLayout:
+                orientation: "vertical"
+                Label:
+                    text: "Ustawienia"
+                    font_size: "21sp"
+                    bold: True
+                    color: app.c_text
+                    halign: "left"
+                    valign: "bottom"
+                    text_size: self.size
+                Label:
+                    text: "Dopasuj NEXUSA do siebie"
+                    font_size: "11sp"
+                    color: app.c_muted
+                    halign: "left"
+                    valign: "top"
+                    text_size: self.size
             NexusButton:
                 text: "Wróć"
                 size_hint_x: None
@@ -335,119 +501,107 @@ KV = r"""
                 on_release: app.go_chat()
         ScrollView:
             do_scroll_x: False
+            bar_width: dp(3)
             BoxLayout:
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
-                spacing: dp(10)
-                Label:
-                    text: "WYGLĄD — MOTYW (natychmiast)"
-                    size_hint_y: None
-                    height: dp(22)
-                    color: app.c_accent_line
-                    bold: True
-                    font_size: "11sp"
+                spacing: dp(12)
+
+                NexusSectionLabel:
+                    text: "WYGLĄD"
+                NexusCaption:
+                    text: "Wybierz klimat aplikacji. Zmiana działa od razu."
                 GridLayout:
                     id: theme_tiles
                     cols: 1
                     size_hint_y: None
                     height: self.minimum_height
-                    spacing: dp(6)
+                    spacing: dp(7)
                     row_default_height: dp(52)
                     row_force_default: True
-                Label:
-                    text: "PROFIL"
-                    size_hint_y: None
-                    height: dp(20)
-                    color: app.c_accent_line
-                    bold: True
-                    font_size: "11sp"
+
+                NexusSectionLabel:
+                    text: "TWÓJ ASYSTENT"
+                NexusCaption:
+                    text: "Nadaj mu nazwę i własne instrukcje."
                 NexusField:
                     id: assistant_name
                     hint_text: "Nazwa asystenta"
                     multiline: False
                     size_hint_y: None
-                    height: dp(46)
+                    height: dp(48)
                     on_text: app.autosave_profile_fields()
-                Label:
-                    text: "MODEL I ODPOWIEDZI"
+                NexusField:
+                    id: custom_instructions
+                    hint_text: "Jak NEXUS ma odpowiadać? Wpisz własne instrukcje..."
+                    multiline: True
                     size_hint_y: None
-                    height: dp(20)
-                    color: app.c_accent_line
-                    bold: True
-                    font_size: "11sp"
+                    height: dp(104)
+                    on_text: app.autosave_profile_fields()
+
+                NexusSectionLabel:
+                    text: "MODELE I ODPOWIEDZI"
+                NexusCaption:
+                    text: "Wybierz model lub zostaw inteligentny dobór."
                 NexusSpinner:
                     id: model_select
                     text: "Automatyczny (zalecany)"
                     values: ("Automatyczny (zalecany)",)
-                    size_hint_y: None
-                    height: dp(46)
                     on_text: app.autosave_from_spinners()
                 NexusButton:
-                    text: "Odśwież modele"
+                    text: "Odśwież dostępne modele"
                     size_hint_y: None
-                    height: dp(42)
+                    height: dp(44)
                     on_release: app.refresh_available_models()
                 NexusSpinner:
                     id: response_length
                     text: "Zwykła długość"
                     values: ("Krótka odpowiedź", "Zwykła długość", "Szczegółowa odpowiedź")
-                    size_hint_y: None
-                    height: dp(46)
                     on_text: app.autosave_from_spinners()
                 NexusSpinner:
                     id: thinking_mode
                     text: "Tryb zwykły"
                     values: ("Tryb szybki", "Tryb zwykły", "Tryb intensywny")
-                    size_hint_y: None
-                    height: dp(46)
                     on_text: app.autosave_from_spinners()
                 NexusSpinner:
                     id: multi_brain
                     text: "Wyłączone"
                     values: ("Wyłączone", "Włączone")
-                    size_hint_y: None
-                    height: dp(46)
                     on_text: app.autosave_from_spinners()
-                Label:
-                    text: "INSTRUKCJE I POŁĄCZENIE"
-                    size_hint_y: None
-                    height: dp(20)
-                    color: app.c_accent_line
-                    bold: True
-                    font_size: "11sp"
-                NexusField:
-                    id: custom_instructions
-                    hint_text: "Instrukcje własne"
-                    multiline: True
-                    size_hint_y: None
-                    height: dp(90)
-                    on_text: app.autosave_profile_fields()
+
+                NexusSectionLabel:
+                    text: "POŁĄCZENIE"
+                NexusCaption:
+                    text: "Adres backendu musi używać bezpiecznego HTTPS."
                 NexusField:
                     id: api_url
-                    hint_text: "https://..."
+                    hint_text: "https://adres-serwera"
                     multiline: False
                     size_hint_y: None
-                    height: dp(46)
+                    height: dp(48)
                 NexusButton:
-                    text: "Zapisz adres HTTPS i sprawdź"
+                    text: "Zapisz adres i sprawdź połączenie"
                     accent: True
                     size_hint_y: None
-                    height: dp(46)
+                    height: dp(48)
                     on_release: app.save_connection_settings()
+
+                NexusSectionLabel:
+                    text: "PAMIĘĆ I HISTORIA"
                 NexusButton:
-                    text: "Pamięć"
+                    text: "Zarządzaj pamięcią"
                     size_hint_y: None
-                    height: dp(42)
+                    height: dp(44)
                     on_release: app.open_memory_manager()
                 NexusButton:
                     text: "Wyczyść aktywną rozmowę"
                     size_hint_y: None
-                    height: dp(42)
+                    height: dp(44)
                     on_release: app.confirm_clear_history()
                 Widget:
                     size_hint_y: None
-                    height: dp(28)
+                    height: dp(22)
 
 <SettingsDrawer>:
     orientation: "vertical"
