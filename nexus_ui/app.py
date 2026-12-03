@@ -66,7 +66,7 @@ class NexusApp(NexusAppBase):
         import time as _time
         for item in rows:
             line = BoxLayout(size_hint_y=None, height=dp(64), spacing=dp(6), padding=(0, dp(4)))
-            pin = "◆ " if item.get("pinned") else ""
+            pin = "PIN · " if item.get("pinned") else ""
             title = pin + str(item.get("title") or "Rozmowa")
             updated = float(item.get("updated_at") or 0)
             try:
@@ -158,7 +158,7 @@ class NexusApp(NexusAppBase):
         send_btn = self.chat_screen.ids.get("send_btn")
         if send_btn is not None:
             send_btn.disabled = True
-            send_btn.text = "…"
+            send_btn.text = ""
 
         field.text = ""
         self.pending_attachments = []
@@ -181,7 +181,7 @@ class NexusApp(NexusAppBase):
         send_btn = self.chat_screen.ids.get("send_btn")
         if send_btn is not None:
             send_btn.disabled = False
-            send_btn.text = "➤"
+            send_btn.text = ""
 
     def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot):
         base = str(settings_snapshot.get("api_url", "")).rstrip("/")
