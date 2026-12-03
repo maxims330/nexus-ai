@@ -87,8 +87,13 @@ for _name in (
     "_refresh_attachment_bar",
     "_remove_attachment",
     "_compose_outgoing",
-    "send_message",
+    "_collect_local_crash_diagnostics",
+    "_prepare_outgoing_worker",
+    "_finish_outgoing_preparation",
+    "_finish_outgoing_preparation_impl",
     "_request_reply",
+    "_request_reply_impl",
+    "send_message",
 ):
     setattr(NexusApp, _name, getattr(RuntimeFixesMixin, _name))
 
