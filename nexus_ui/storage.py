@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -40,8 +42,21 @@ def load_json(path: Path, default):
 
 
 def save_json(path: Path, data) -> None:
+    """Write JSON atomically so a process exit cannot leave a half-written file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+    try:
+        payload = json.dumps(data, ensure_ascii=False, indent=2)
+        with temporary.open("w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(str(temporary), str(path))
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def is_valid_backend_url(value: str) -> bool:
