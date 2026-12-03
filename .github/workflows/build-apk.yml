@@ -115,11 +115,18 @@ jobs:
           KIVY_NO_ARGS=1 python - <<'PY'
           from kivy.lang import Builder
           from kivy.factory import Factory
-          from nexus_ui.widgets import NexusLogo, NexusIconButton
+          import nexus_ui.widgets as widgets
           from nexus_ui.kv_layout import KV
 
-          Factory.register("NexusLogo", cls=NexusLogo)
-          Factory.register("NexusIconButton", cls=NexusIconButton)
+          widget_names = (
+              "ChatEntry", "ChatScreen", "HistoryScreen", "SettingsDrawer",
+              "SettingsScreen", "SplashScreen", "NexusLogo", "NexusIconButton",
+          )
+          for name in widget_names:
+              try:
+                  Factory.get(name)
+              except Exception:
+                  Factory.register(name, cls=getattr(widgets, name))
           Builder.load_string(KV, filename="nexus_ui/kv_layout.py")
           required = (
               "NexusLogo", "NexusIconButton", "NexusSettingsCard",
