@@ -1,5 +1,8 @@
+import os
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 from nexus_ghost.sessions import SessionManager
@@ -62,6 +65,37 @@ class SecurityTests(unittest.TestCase):
         store2 = GhostHandStore(self.db)
         c2 = GhostHandController(self.tmp, session, store2)
         self.assertEqual(c2.confirmed_plan_id, plan["plan_id"])
+
+    def test_worktree_tests_do_not_receive_production_secrets(self):
+        wt = self.tmp / "worktree"
+        (wt / "tests").mkdir(parents=True)
+        (wt / "tests" / "test_ghost_hand_safe.py").write_text(
+            "import unittest\\nclass T(unittest.TestCase):\\n    def test_ok(self): self.assertTrue(True)\\n"
+        )
+        ctrl = GhostHandController(self.tmp, "isolated-test-session", self.store)
+        ctrl.worktree_path = wt
+        seen = {}
+
+        def fake_run(args, **kwargs):
+            if "compileall" in args:
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            seen.update(kwargs.get("env") or {})
+            return SimpleNamespace(returncode=0, stdout="Ran 1 test\\nOK\\n", stderr="")
+
+        secret_env = {
+            "NEXUS_GITHUB_TOKEN": "github-secret",
+            "NEXUS_CLIENT_TOKEN": "client-secret",
+            "OPENROUTER_API_KEY": "provider-secret",
+            "GROQ_API_KEY": "groq-secret",
+        }
+        with patch.dict(os.environ, secret_env):
+            with patch("nexus_ghost.controller.subprocess.run", side_effect=fake_run):
+                result = ctrl.run_tests_in_worktree()
+
+        self.assertTrue(result["passed"])
+        for key in secret_env:
+            self.assertNotIn(key, seen)
+        self.assertNotIn("PYTHONPATH", seen)
 
     def test_manager_uses_env_path(self):
         import os
