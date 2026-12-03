@@ -76,6 +76,18 @@ class TestDocumentExtract(unittest.TestCase):
         self.assertEqual(text, "")
         self.assertTrue(notes)
 
+    def test_docx_zip_bomb_is_rejected_before_extraction(self):
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("word/document.xml", b"A" * (9 * 1024 * 1024))
+        text, notes = extract_document_text(
+            buf.getvalue(),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "oversized.docx",
+        )
+        self.assertEqual(text, "")
+        self.assertTrue(any("rozpakowanego" in note.lower() for note in notes))
     def test_pdf_with_text_when_pypdf_available(self):
         try:
             from pypdf import PdfWriter
