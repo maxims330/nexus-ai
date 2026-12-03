@@ -63,8 +63,7 @@ async def handle_ghost_hand_message(
                                         "\nPoprawka została wypchnięta na osobną gałąź "
                                         + publication["branch"]
                                         + ". GitHub Actions automatycznie buduje APK. "
-                                        + "Link do pobrania w Chrome (aktywny po zakończeniu builda): "
-                                        + publication["release_url"]
+                                        + "NEXUS pokaże bezpośredni link do Chrome dopiero po potwierdzeniu, że plik APK istnieje."
                                         + "\nStatus kompilacji: "
                                         + publication["actions_url"]
                                     )
