@@ -3,11 +3,14 @@ import logging
 import os
 import re
 import subprocess
+import json
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from typing import Any, Literal
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Header
 from pydantic import BaseModel, Field, field_validator
 
 from backend.attachments import build_user_content, sanitize_attachments
@@ -118,6 +121,8 @@ class ChatResponse(BaseModel):
     synthesis_model: str | None = None
     errors: list[dict] = Field(default_factory=list)
     attachment_notes: list[str] = Field(default_factory=list)
+    build_commit: str | None = None
+    build_branch: str | None = None
 
 
 @lru_cache(maxsize=1)
@@ -208,6 +213,112 @@ def issue_ghost_session(request: Request):
     except RuntimeError:
         raise HTTPException(status_code=429, detail="Rate limit exceeded for session issuance")
     return {"session_token": token, "note": "Treat this token as a secret. Do not log it."}
+
+
+def _github_api_get(path: str, token: str):
+    url = "https://api.github.com/repos/maxims330/nexus-ai/" + path.lstrip("/")
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": "Bearer " + token,
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "NEXUS-AutoRepair",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+
+
+@app.get("/ghost/build-status/{commit_sha}")
+def ghost_build_status(
+    commit_sha: str,
+    x_ghost_session: str = Header(default="", alias="X-Ghost-Session"),
+):
+    """Return a real build/release state. Never expose a download URL before the APK asset exists."""
+    if not re.fullmatch(r"[a-fA-F0-9]{40}", commit_sha or ""):
+        raise HTTPException(status_code=400, detail="Invalid commit SHA")
+    workspace = Path(__file__).resolve().parent.parent
+    db_path = Path(os.environ.get(
+        "NEXUS_GHOST_DB_PATH",
+        str(workspace / "scripts" / "reports" / "ghost_hand.db"),
+    ))
+    if not get_session_manager(db_path).validate(x_ghost_session):
+        raise HTTPException(status_code=401, detail="Invalid Ghost Hand session")
+    token = os.environ.get("NEXUS_GITHUB_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(status_code=503, detail="GitHub publishing token is not configured")
+    repository = os.environ.get("NEXUS_GITHUB_REPOSITORY", "maxims330/nexus-ai").strip()
+    if repository != "maxims330/nexus-ai":
+        raise HTTPException(status_code=503, detail="Repository is not allowed")
+
+    try:
+        runs_payload = _github_api_get(
+            "actions/runs?head_sha=" + commit_sha + "&per_page=20", token
+        ) or {}
+        runs = runs_payload.get("workflow_runs", [])
+        run = next(
+            (item for item in runs if item.get("name") == "Build NEXUS AI APK"),
+            None,
+        )
+        if not run:
+            return {"status": "queued", "commit": commit_sha}
+        run_url = run.get("html_url")
+        if run.get("status") != "completed":
+            return {
+                "status": "building",
+                "commit": commit_sha,
+                "run_url": run_url,
+                "run_status": run.get("status"),
+            }
+        if run.get("conclusion") != "success":
+            return {
+                "status": "failed",
+                "commit": commit_sha,
+                "run_url": run_url,
+                "conclusion": run.get("conclusion"),
+            }
+
+        tag = "nexus-autorepair-" + commit_sha
+        release = _github_api_get("releases/tags/" + tag, token)
+        if not release:
+            return {
+                "status": "failed",
+                "commit": commit_sha,
+                "run_url": run_url,
+                "error": "Build passed but the GitHub Release was not created.",
+            }
+        asset = next(
+            (
+                item for item in release.get("assets", [])
+                if item.get("name") == "nexus-ai.apk"
+                and item.get("state") == "uploaded"
+                and int(item.get("size") or 0) > 0
+            ),
+            None,
+        )
+        if not asset or not asset.get("browser_download_url"):
+            return {
+                "status": "failed",
+                "commit": commit_sha,
+                "run_url": run_url,
+                "error": "Release exists but the verified APK asset is missing.",
+            }
+        return {
+            "status": "ready",
+            "commit": commit_sha,
+            "run_url": run_url,
+            "download_url": asset["browser_download_url"],
+            "asset_size": asset.get("size"),
+        }
+    except (OSError, ValueError, urllib.error.URLError, urllib.error.HTTPError) as exc:
+        logger.warning("Ghost Hand build status lookup failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Could not verify GitHub build status") from exc
 
 
 @app.get("/models")
