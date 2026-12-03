@@ -207,24 +207,22 @@ class RuntimeFixesMixin:
         return note
 
     def send_message(self) -> None:
+        """Prepare attachments off the UI thread, then start the network request."""
         if self.request_in_progress:
             return
         field = self.chat_screen.ids.message_input
         message = field.text.strip()
         pending = list(getattr(self, "pending_attachments", []) or [])
-        api_attachments, load_errors = build_chat_attachments(pending)
-        if load_errors:
+        if len(message) > 4000:
+            self.popup("Za długa wiadomość", "Limit to 4000 znaków. Skróć wiadomość przed wysłaniem.")
+            return
+        if len(pending) > 3:
             self.popup(
-                "Załączniki",
-                "Nie udało się odczytać: " + "; ".join(load_errors[:3])
-                + ". Załączniki pozostały na liście. Usuń niedostępny plik lub wybierz go ponownie.",
+                "Za dużo załączników",
+                "Jedna wiadomość może zawierać maksymalnie 3 pliki. Usuń nadmiarowe załączniki.",
             )
             return
-        if not message and not api_attachments:
-            return
-        if not message:
-            message = "Przeanalizuj załączony plik." if api_attachments else ""
-        if not message:
+        if not message and not pending:
             return
 
         self.request_in_progress = True
@@ -232,14 +230,67 @@ class RuntimeFixesMixin:
         if send_btn is not None:
             send_btn.disabled = True
             send_btn.text = "…"
+        self.chat_screen.status_text = "Przygotowuję załączniki..."
+        threading.Thread(
+            target=self._prepare_outgoing_worker,
+            args=(message, pending),
+            daemon=True,
+            name="NEXUS-attachment-prepare",
+        ).start()
 
-        field.text = ""
-        self.pending_attachments = []
+    def _prepare_outgoing_worker(self, message: str, pending: list[dict]) -> None:
+        try:
+            api_attachments, load_errors = build_chat_attachments(pending)
+            Clock.schedule_once(
+                lambda _dt: self._finish_outgoing_preparation(
+                    message, pending, api_attachments, load_errors
+                ),
+                0,
+            )
+        except Exception as exc:
+            logging.getLogger("NEXUS.runtime").exception("Attachment preparation failed")
+            Clock.schedule_once(
+                lambda _dt, error=type(exc).__name__: self._show_error(
+                    "Nie udało się przygotować załączników (" + error + ")."
+                ),
+                0,
+            )
+
+    def _finish_outgoing_preparation(
+        self, message: str, pending: list[dict], api_attachments: list[dict], load_errors: list[str]
+    ) -> None:
+        if load_errors:
+            self.popup(
+                "Załączniki",
+                "Nie udało się odczytać: " + "; ".join(load_errors[:3])
+                + ". Pliki pozostały na liście. Usuń niedostępny plik lub wybierz go ponownie.",
+            )
+            self._unlock_send()
+            return
+        if not message and not api_attachments:
+            self._unlock_send()
+            return
+        outgoing = message or "Przeanalizuj załączony plik."
+        field = self.chat_screen.ids.message_input
+        # Do not erase text typed while attachment bytes were being prepared.
+        if field.text.strip() == message:
+            field.text = ""
+
+        # Remove only the attachments included in this request. Any newly added
+        # items remain queued for the next message.
+        remaining = list(self.pending_attachments)
+        for item in pending:
+            try:
+                remaining.remove(item)
+            except ValueError:
+                pass
+        self.pending_attachments = remaining
         self._refresh_attachment_bar()
 
-        display = self._compose_outgoing(message) if not api_attachments else message
+        display = outgoing
         if api_attachments:
-            display = message + "\n[" + ", ".join(a["name"] for a in api_attachments) + "]"
+            display += "
+[" + ", ".join(a["name"] for a in api_attachments) + "]"
         self.history.append({"role": "user", "content": display[:4000]})
         self.add_bubble(display[:2000] + ("…" if len(display) > 2000 else ""), "user")
         self.persist()
@@ -249,17 +300,27 @@ class RuntimeFixesMixin:
         memory_snapshot = list(self.memory[:50])
         threading.Thread(
             target=self._request_reply,
-            args=(
-                message[:4000],
-                history_snapshot,
-                memory_snapshot,
-                settings_snapshot,
-                api_attachments,
-            ),
+            args=(outgoing[:4000], history_snapshot, memory_snapshot, settings_snapshot, api_attachments),
             daemon=True,
+            name="NEXUS-chat-request",
         ).start()
 
-    def _request_reply(
+    def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot, api_attachments=None):
+        """Guard the worker boundary so an unexpected exception never strands the UI."""
+        try:
+            self._request_reply_impl(
+                message, history_snapshot, memory_snapshot, settings_snapshot, api_attachments
+            )
+        except Exception as exc:
+            logging.getLogger("NEXUS.runtime").exception("Unhandled chat worker failure")
+            Clock.schedule_once(
+                lambda _dt, error=type(exc).__name__: self._show_error(
+                    "Wystąpił nieoczekiwany błąd NEXUS (" + error + ")."
+                ),
+                0,
+            )
+
+    def _request_reply_impl(
         self, message, history_snapshot, memory_snapshot, settings_snapshot, api_attachments=None
     ):
         self.last_operation = "chat_request"
@@ -288,10 +349,22 @@ class RuntimeFixesMixin:
             "attachments": api_attachments or [],
         }
         # Attach Ghost Hand session token only for repair-related messages
+        # Keep worker-side session updates isolated from live UI settings.
+        working_settings = dict(settings_snapshot or {})
         def _save(s):
-            if hasattr(self, "settings_path"):
-                save_json(self.settings_path, s)
-        ghost_payload, ghost_err = prepare_chat_payload(base, message, self.settings, _save)
+            token = str(s.get("ghost_session_token") or "").strip()
+            def _save_on_ui(_dt):
+                if token:
+                    self.settings["ghost_session_token"] = token
+                try:
+                    if hasattr(self, "settings_path"):
+                        save_json(self.settings_path, self.settings)
+                except Exception:
+                    logging.getLogger("NEXUS.runtime").exception(
+                        "Could not persist Ghost Hand session token"
+                    )
+            Clock.schedule_once(_save_on_ui, 0)
+        ghost_payload, ghost_err = prepare_chat_payload(base, message, working_settings, _save)
         if ghost_err:
             Clock.schedule_once(lambda _dt: self._show_error(ghost_err), 0)
             self.request_in_progress = False
@@ -314,7 +387,7 @@ class RuntimeFixesMixin:
 
         try:
             response, retry_err = handle_invalid_session_retry(
-                base, payload, self.settings, _save, requests.post
+                base, payload, working_settings, _save, requests.post
             )
             if retry_err:
                 Clock.schedule_once(lambda _dt: self._show_error(retry_err), 0)
