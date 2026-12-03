@@ -93,7 +93,21 @@ $env:NEXUS_FREE_MODELS = ConvertTo-NexusModelsJson -Name "openrouter-free" -Base
 $env:NEXUS_JUDGE_PROVIDER = "openrouter-free"
 Write-Host "Provider: OpenRouter free (key only in this session; value not printed)." -ForegroundColor Green
 
-# Drop plaintext copy ASAP (child process inherits env at start).
+# Generate a per-session client token. Copy it into NEXUS app Settings.
+$randomBytes = New-Object byte[] 48
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $rng.GetBytes($randomBytes)
+}
+finally {
+    $rng.Dispose()
+}
+$clientToken = [Convert]::ToBase64String($randomBytes).TrimEnd("=").Replace("+", "-").Replace("/", "_")
+$env:NEXUS_CLIENT_TOKEN = $clientToken
+Write-Host "Private NEXUS client token (copy into app Settings): $clientToken" -ForegroundColor Yellow
+$randomBytes = $null
+
+# Drop plaintext API key copy ASAP (child process inherits env at start).
 $plainKey = $null
 
 Write-Host ""
