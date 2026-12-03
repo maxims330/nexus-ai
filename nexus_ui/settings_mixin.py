@@ -106,7 +106,9 @@ class SettingsMixin:
             Clock.schedule_once(lambda _dt: self._set_models_hint("Brak adresu serwera."), 0)
             return
         try:
-            response = requests.get(base + "/models", timeout=15)
+            token = str(self.settings.get("client_token") or "").strip()
+            headers = {"X-NEXUS-Client-Token": token} if token else {}
+            response = requests.get(base + "/models", headers=headers, timeout=15)
             if response.status_code == 404:
                 Clock.schedule_once(
                     lambda _dt: self._set_models_hint(
