@@ -62,6 +62,7 @@ jobs:
           test -f nexus_ui/app_base.py
           test -f nexus_ui/kv_layout.py
           echo "Building the tracked repository source: $(git rev-parse --short HEAD)"
+          echo "Temporary pull-request validation branch"
 
       - name: Validate mobile app source
         run: |
