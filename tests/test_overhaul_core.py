@@ -35,7 +35,9 @@ class TestThemes(unittest.TestCase):
 
     def test_labels(self):
         self.assertEqual(label_to_key("INDIGO CORE"), "mint")
-        self.assertEqual(label_to_key("PHANTOM"), "phantom")
+        self.assertEqual(label_to_key("DEEP SPACE"), "phantom")
+        for key in THEME_ORDER:
+            self.assertEqual(label_to_key(THEMES[key]["label"]), key)
 
     def test_indigo_accent_is_purple_dominant(self):
         r, g, b, a = THEMES["mint"]["accent"]
