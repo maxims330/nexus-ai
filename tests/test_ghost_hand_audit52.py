@@ -17,6 +17,7 @@ class Audit52Tests(unittest.TestCase):
         # Force singleton to use our db
         import os
         self._old_client_token = os.environ.get("NEXUS_CLIENT_TOKEN")
+        self._old_ghost_db_path = os.environ.get("NEXUS_GHOST_DB_PATH")
         os.environ["NEXUS_CLIENT_TOKEN"] = "T" * 48
         os.environ["NEXUS_GHOST_DB_PATH"] = str(self.db)
         self.auth_headers = {"X-NEXUS-Client-Token": "T" * 48}
@@ -28,6 +29,10 @@ class Audit52Tests(unittest.TestCase):
             os.environ.pop("NEXUS_CLIENT_TOKEN", None)
         else:
             os.environ["NEXUS_CLIENT_TOKEN"] = self._old_client_token
+        if self._old_ghost_db_path is None:
+            os.environ.pop("NEXUS_GHOST_DB_PATH", None)
+        else:
+            os.environ["NEXUS_GHOST_DB_PATH"] = self._old_ghost_db_path
 
     def test_rate_limit_via_http_endpoint(self):
         # 10 should succeed
