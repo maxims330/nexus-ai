@@ -340,8 +340,8 @@ class GhostHandController:
                 text=True,
                 timeout=180,
             )
-            test_output = (result.stdout or "") + "\\n" + (result.stderr or "")
-            ran_match = re.search(r"Ran\\s+(\\d+)\\s+tests?", test_output)
+            test_output = (result.stdout or "") + "\n" + (result.stderr or "")
+            ran_match = re.search(r"Ran\s+(\d+)\s+tests?", test_output)
             tests_run = int(ran_match.group(1)) if ran_match else 0
             # A zero-test discovery run is not a successful verification.
             tests_passed = result.returncode == 0 and tests_run > 0
