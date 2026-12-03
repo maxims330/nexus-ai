@@ -440,16 +440,16 @@ KV = r"""
                     halign: "left"
                     valign: "top"
                     text_size: self.size
-            NexusButton:
-                text: "Nowa"
-                size_hint_x: None
-                width: dp(74)
+            NexusIconButton:
+                icon: "plus"
                 accent: True
+                size_hint: None, None
+                size: dp(44), dp(44)
                 on_release: app.new_conversation()
-            NexusButton:
-                text: "Wróć"
-                size_hint_x: None
-                width: dp(66)
+            NexusIconButton:
+                icon: "back"
+                size_hint: None, None
+                size: dp(44), dp(44)
                 on_release: app.go_chat()
         NexusField:
             id: search_field
@@ -504,10 +504,10 @@ KV = r"""
                     halign: "left"
                     valign: "top"
                     text_size: self.size
-            NexusButton:
-                text: "Wróć"
-                size_hint_x: None
-                width: dp(72)
+            NexusIconButton:
+                icon: "back"
+                size_hint: None, None
+                size: dp(44), dp(44)
                 on_release: app.go_chat()
         ScrollView:
             do_scroll_x: False
