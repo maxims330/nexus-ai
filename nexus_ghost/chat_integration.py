@@ -59,6 +59,8 @@ async def handle_ghost_hand_message(
                                         + ". GitHub Actions automatycznie buduje APK. "
                                         + "Link do pobrania w Chrome (aktywny po zakończeniu builda): "
                                         + publication["release_url"]
+                                        + "\\nStatus kompilacji: "
+                                        + publication["actions_url"]
                                     )
                                 else:
                                     status = "fixed_unpublished"
