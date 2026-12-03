@@ -52,7 +52,7 @@ class GhostHandTests(unittest.TestCase):
     def test_detached_head_with_ambiguous_allowed_branches_is_rejected(self):
         responses = iter([
             "HEAD",
-            "  origin/feature/nexus-models-ghost-hand\\n  origin/feature/nexus-ui-redesign-phase1",
+            "  origin/feature/nexus-models-ghost-hand\n  origin/feature/nexus-ui-redesign-phase1",
         ])
         self.ctrl._run_git = lambda args: next(responses)
         with self.assertRaises(GhostHandError):
