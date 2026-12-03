@@ -31,6 +31,6 @@ It becomes active only after the release step succeeds. CI validation branches b
 
 ## Runtime prerequisites
 
-The Render service must run from an allowed Git branch and retain the repository's `.git` metadata so Git worktrees can be created. The currently allowed base branches are declared in `nexus_ghost/controller.py`. If `/health` reports `autorepair_ready: false`, check `git_workspace_available` and `github_publish_configured` before testing AutoRepair.
+The Render service must run from an allowed Git branch and retain the repository's `.git` metadata so Git worktrees can be created. The currently allowed base branches are declared in `nexus_ghost/controller.py`. If `/health` reports `autorepair_ready: false`, check `git_workspace_available`, `git_branch_allowed`, `git_branch`, and `github_publish_configured` before testing AutoRepair.
 
 No repair is pushed to `main` or production directly. A patch is applied and tested in a separate branch first. The APK release is built from that branch.
