@@ -600,8 +600,17 @@ KV = r"""
                         multiline: False
                         size_hint_y: None
                         height: dp(48)
+                    NexusCaption:
+                        text: "Prywatny token klienta. Ten sam token ustaw jako NEXUS_CLIENT_TOKEN w Render. Nie udostępniaj go."
+                    NexusField:
+                        id: client_token
+                        hint_text: "Wklej prywatny token klienta (min. 32 znaki)"
+                        multiline: False
+                        password: True
+                        size_hint_y: None
+                        height: dp(48)
                     NexusButton:
-                        text: "Zapisz adres i sprawdź połączenie"
+                        text: "Zapisz adres i zabezpieczenie"
                         accent: True
                         size_hint_y: None
                         height: dp(48)
