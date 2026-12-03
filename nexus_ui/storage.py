@@ -19,6 +19,7 @@ DEFAULT_SETTINGS = {
     "multi_brain": False,
     "theme": "mint",
     "ghost_session_token": "",
+    "client_token": "",
 }
 
 
