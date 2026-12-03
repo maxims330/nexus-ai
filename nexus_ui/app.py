@@ -206,6 +206,7 @@ class NexusApp(NexusAppBase):
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
             "preferred_model": settings_snapshot.get("preferred_model", "auto"),
             "response_length": length,
+            "multi_brain": bool(settings_snapshot.get("multi_brain", False)),
         }
         lower_message = message.lower()
         repair_intent = any(term in lower_message for term in (
