@@ -76,6 +76,15 @@ class GhostHandController:
             "fix the error",
             "fix bug",
             "napraw to",
+            "mam błąd",
+            "mam blad",
+            "nie działa",
+            "nie dziala",
+            "crash",
+            "wywala",
+            "bug",
+            "error",
+            "raport diagnostyczny",
         )
         return any(t in text for t in triggers)
 
