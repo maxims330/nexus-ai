@@ -439,6 +439,8 @@ class GhostHandController:
 
         if not self.worktree_path or not self.worktree_path.exists() or not self.worktree_branch:
             return {"published": False, "error": "Brak aktywnego worktree."}
+        if not re.fullmatch(r"ghost-hand-[a-f0-9]{8}", self.worktree_branch):
+            return {"published": False, "error": "Niedozwolona gałąź publikacji."}
         if self.operation_status != "preflight_passed" or not self.patch_applied_this_operation:
             return {"published": False, "error": "Publikacja wymaga poprawki i zaliczonej kontroli składni."}
         token = os.environ.get("NEXUS_GITHUB_TOKEN", "").strip()
@@ -453,12 +455,26 @@ class GhostHandController:
                 cwd=self.worktree_path, check=True, capture_output=True, text=True,
             ).stdout.splitlines()
             changed = []
+            worktree_root = self.worktree_path.resolve()
             for line in status:
                 path = line[3:].strip()
-                if not path or not any(path.startswith(prefix) for prefix in (
-                    "nexus_ui/", "nexus_core/", "backend/", "nexus_ghost/", "tests/"
-                )):
+                relative = Path(path)
+                if (
+                    not path
+                    or relative.is_absolute()
+                    or ".." in relative.parts
+                    or not any(path.startswith(prefix) for prefix in (
+                        "nexus_ui/", "nexus_core/", "backend/", "nexus_ghost/", "tests/"
+                    ))
+                ):
                     return {"published": False, "error": "Wykryto zmianę poza dozwolonymi katalogami."}
+                candidate = worktree_root / relative
+                try:
+                    resolved = candidate.resolve(strict=False)
+                except OSError:
+                    return {"published": False, "error": "Nie można bezpiecznie rozwiązać ścieżki zmienionego pliku."}
+                if candidate.is_symlink() or not resolved.is_relative_to(worktree_root):
+                    return {"published": False, "error": "Wykryto dowiązanie symboliczne poza izolowanym worktree."}
                 changed.append(path)
             if not changed:
                 return {"published": False, "error": "Brak zmian do opublikowania."}
@@ -472,7 +488,7 @@ class GhostHandController:
                 cwd=self.worktree_path, check=True, capture_output=True,
             )
             subprocess.run(
-                ["git", "commit", "-m", "NEXUS AutoRepair: verified fix"],
+                ["git", "-c", "core.hooksPath=/dev/null", "commit", "-m", "NEXUS AutoRepair: verified fix"],
                 cwd=self.worktree_path, check=True, capture_output=True, text=True,
             )
             commit_sha = subprocess.run(
@@ -482,11 +498,16 @@ class GhostHandController:
             auth = base64.b64encode(("x-access-token:" + token).encode()).decode()
             remote = f"https://github.com/{repository}.git"
             push_env = os.environ.copy()
-            push_env["GIT_CONFIG_COUNT"] = "1"
+            push_env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+            push_env["GIT_CONFIG_SYSTEM"] = "/dev/null"
+            push_env["GIT_CONFIG_NOSYSTEM"] = "1"
+            push_env["GIT_CONFIG_COUNT"] = "2"
             push_env["GIT_CONFIG_KEY_0"] = "http.extraheader"
             push_env["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + auth
+            push_env["GIT_CONFIG_KEY_1"] = "core.hooksPath"
+            push_env["GIT_CONFIG_VALUE_1"] = "/dev/null"
             subprocess.run(
-                ["git", "push", remote, f"HEAD:refs/heads/{self.worktree_branch}"],
+                ["git", "-c", "core.hooksPath=/dev/null", "push", remote, f"HEAD:refs/heads/{self.worktree_branch}"],
                 cwd=self.worktree_path, env=push_env, check=True,
                 capture_output=True, text=True, timeout=90,
             )
