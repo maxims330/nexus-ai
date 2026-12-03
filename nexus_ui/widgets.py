@@ -54,7 +54,7 @@ class ChatEntry(BoxLayout):
             safe = escape_markup(str(self.content or ""))
         except Exception:
             safe = str(self.content or "").replace("[", "&bl;").replace("]", "&br;")
-        pattern = re.compile(r"https?://[^\\s<>]+")
+        pattern = re.compile(r"https?://[^\s<>]+")
         def linkify(match):
             raw = match.group(0)
             url = raw.rstrip(".,;:!?)]}")
