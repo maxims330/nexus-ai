@@ -16,6 +16,8 @@ Base: `feature/nexus-models-ghost-hand` at `da2c9f97ca8947776bd3a8b685362e15dd47
 - Rebuilt the mobile chat layout with a branded header, clearer navigation, a centered empty-chat welcome view, quick prompt starters, and a simplified composer.
 - Removed the generic overflow menu from the composer; assistant answer actions remain available through the existing long-press interaction.
 - Reorganized history and settings into clearer sections with consistent spacing, typography, rounded surfaces, and descriptions.
+- Grouped settings into dedicated visual cards for appearance, assistant profile, models, connection, and memory/history.
+- Preserved live conversation search while rebuilding the history screen.
 - Corrected the `mint` palette to dark graphite with mint accents.
 - Kept the existing application IDs and callbacks used by chat, history, model selection, attachments, settings, memory, and backend configuration.
 - Bumped the Android package version to 1.0.8.
