@@ -16,19 +16,9 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 
-_FREE_HOSTS = {
-    "openrouter.ai",
-    "api.cloudflare.com",
-}
+_FREE_HOSTS = {"openrouter.ai"}
 _ALLOWED_HOSTS = _FREE_HOSTS
 
-_CLOUDFLARE_FREE_MODELS = {
-    "@cf/zai-org/glm-4.7-flash",
-    "@cf/google/gemma-4-26b-a4b-it",
-    "@cf/qwen/qwen3.8-27b",
-    "@cf/openai/gpt-oss-120b",
-    "@cf/openai/gpt-oss-20b",
-}
 
 _FREE_TIER_NOTICE = (
     "Działa na modelach skonfigurowanych na serwerze. "
@@ -66,20 +56,6 @@ class ProviderConfig:
             self.model.endswith(":free") or self.model == "openrouter/free"
         ):
             raise ValueError("OpenRouter model must be a :free model or openrouter/free")
-        if host == "api.cloudflare.com":
-            if self.model not in _CLOUDFLARE_FREE_MODELS:
-                raise ValueError("Cloudflare model is not on the NEXUS verified free-model allowlist")
-            path_parts = parsed.path.strip("/").split("/")
-            account_id = path_parts[3] if len(path_parts) == 6 else ""
-            if (
-                len(path_parts) != 6
-                or path_parts[:3] != ["client", "v4", "accounts"]
-                or path_parts[4:] != ["ai", "v1"]
-                or not re.fullmatch(r"[a-fA-F0-9]{32}", account_id)
-            ):
-                raise ValueError(
-                    "Cloudflare base_url must contain a valid 32-character account ID and end in /ai/v1"
-                )
 
 
 class NexusCoreError(RuntimeError):
