@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.button import Button
+from kivy.factory import Factory
 from kivy.uix.widget import Widget
 
 from nexus_ui.themes import THEME_ORDER, THEMES, normalize_theme
@@ -47,13 +47,9 @@ class SettingsActionsMixin:
                     )
 
             swatch.bind(pos=_paint, size=_paint)
-            btn = Button(
-                text=("● " if selected else "○ ") + palette["label"],
-                background_normal="",
-                background_color=list(palette["card"]),
-                color=list(palette["text"]),
-                bold=selected,
-                font_size="13sp",
+            btn = Factory.NexusButton(
+                text=("✓  " if selected else "○  ") + palette["label"],
+                accent=selected,
             )
             btn.bind(on_release=lambda _b, k=key: self.select_theme_instant(k))
             line.add_widget(swatch)
