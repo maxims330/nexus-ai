@@ -282,6 +282,77 @@ class NexusCoreTests(unittest.TestCase):
         asyncio.run(core.answer("Wyjaśnij prosto.", response_length="short"))
         self.assertEqual(seen, [450])
 
+
+    def test_quick_chat_fails_over_when_primary_provider_is_down(self):
+        core = NexusCore([self.provider("primary"), self.provider("backup")])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            if provider.name == "primary":
+                raise NexusCoreError("primary unavailable")
+            return "Odpowiedź zapasowego modelu"
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Hej"))
+
+        self.assertEqual(calls, ["primary", "backup"])
+        self.assertEqual(result["answer"], "Odpowiedź zapasowego modelu")
+        self.assertEqual(result["models_used"], ["backup"])
+        self.assertEqual(result["errors"][0]["model"], "primary")
+
+    def test_image_request_uses_only_vision_capable_provider(self):
+        primary = self.provider("text-only")
+        vision = ProviderConfig(
+            name="vision",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            api_key="test-key",
+            model="gemini-2.0-flash",
+            free_tier_only=False,
+            supports_vision=True,
+        )
+        core = NexusCore([primary, vision])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            return "Na obrazie jest kot."
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer(
+            "Co jest na zdjęciu?",
+            user_content_override=[{"type": "text", "text": "Opisz obraz"}],
+        ))
+
+        self.assertEqual(calls, ["vision"])
+        self.assertEqual(result["models_used"], ["vision"])
+
+    def test_image_request_rejects_selected_non_vision_model(self):
+        core = NexusCore([self.provider("text-only")])
+        with self.assertRaises(NexusCoreError):
+            asyncio.run(core.answer(
+                "Co jest na zdjęciu?",
+                preferred_model="text-only",
+                user_content_override=[{"type": "text", "text": "Opisz obraz"}],
+            ))
+
+    def test_multi_brain_forces_multiple_models_for_short_message(self):
+        core = NexusCore([self.provider("one"), self.provider("two")])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            if "połączyć odpowiedzi kilku modeli" in messages[0]["content"].lower():
+                return "Wspólna odpowiedź"
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Hej", multi_brain=True))
+
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(set(result["models_used"]), {"one", "two"})
+        self.assertEqual(result["answer"], "Wspólna odpowiedź")
+
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])
         with self.assertRaises(ValueError):
