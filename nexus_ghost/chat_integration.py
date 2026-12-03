@@ -61,7 +61,7 @@ async def handle_ghost_hand_message(
                     if applied:
                         test_result = controller.run_tests_in_worktree()
                         status = test_result.get("status", "failed")
-                        msg = f"Plan {plan_id}. Patch zastosowany. Status testów: {status}."
+                        msg = f"Plan {plan_id}. Patch zastosowany. Wstępna kontrola składni: {status}. Pełne testy wykona GitHub Actions przed publikacją APK."
                         if status == "preflight_passed":
                             publication = controller.publish_worktree()
                             if publication.get("published"):
