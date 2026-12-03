@@ -63,6 +63,7 @@ jobs:
           test -f nexus_ui/kv_layout.py
           echo "Building the tracked repository source: $(git rev-parse --short HEAD)"
           echo "Temporary pull-request validation branch"
+          echo "Re-run after indigo regression assertion fix"
 
       - name: Validate mobile app source
         run: |
