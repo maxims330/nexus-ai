@@ -34,6 +34,7 @@ from nexus_ui.themes import (
 from nexus_ui.widgets import (
     ChatEntry,
     NexusLogo,
+    NexusIconButton,
     ChatScreen,
     HistoryScreen,
     SettingsDrawer,
