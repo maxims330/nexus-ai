@@ -70,8 +70,8 @@ class GhostHandController:
     def is_repair_request(self, message: str) -> bool:
         text = (message or "").lower()
         repair_command = re.search(
-            r"(?:^|[.!?]\\s*)(?:(?:proszę|prosze)\\s+)?napraw(?:ić|ic)?\\b"
-            r"|(?:chcę żebyś|chce zebys)\\s+napraw(?:ił|ila|ić|ic)\\b",
+            r"(?:^|[.!?]\s*)(?:(?:proszę|prosze)\s+)?napraw(?:ić|ic)?\b"
+            r"|(?:chcę żebyś|chce zebys)\s+napraw(?:ił|ila|ić|ic)\b",
             text,
         )
         triggers = (
