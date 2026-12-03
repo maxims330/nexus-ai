@@ -24,6 +24,18 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertIn("google/gemma-4-26b-a4b-it:free", models)
         self.assertIn("google/gemma-4-31b-it:free", models)
         self.assertIn("nvidia/nemotron-3.5-super-vl:free", models)
+    def test_render_config_contains_only_free_vision_models(self):
+        root = Path(__file__).resolve().parents[1]
+        lines = (root / "render.yaml").read_text(encoding="utf-8").splitlines()
+        index = next(i for i, line in enumerate(lines) if "key: NEXUS_FREE_MODELS" in line)
+        raw = lines[index + 1].split("value:", 1)[1].strip().strip("'")
+        providers = json.loads(raw)
+        self.assertEqual(len(providers), 4)
+        self.assertTrue(all(item["free_tier_only"] for item in providers))
+        self.assertTrue(all(item["supports_vision"] for item in providers))
+        self.assertTrue(all(item["base_url"] == "https://openrouter.ai/api/v1" for item in providers))
+        env_keys = [line for line in lines if "key: GROQ_API_KEY" in line or "key: CLOUDFLARE_API_TOKEN" in line]
+        self.assertEqual(env_keys, [])
     def test_empty_configured(self):
         annotated = annotate_availability(get_catalog(), [])
         self.assertTrue(all(not x["available"] for x in annotated))
