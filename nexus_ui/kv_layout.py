@@ -421,8 +421,11 @@ KV = r"""
                 size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(72)
+            height: dp(78)
             spacing: dp(10)
+            NexusLogo:
+                size_hint: None, None
+                size: dp(48), dp(48)
             BoxLayout:
                 orientation: "vertical"
                 Label:
