@@ -469,12 +469,16 @@ class GhostHandController:
                 ):
                     return {"published": False, "error": "Wykryto zmianę poza dozwolonymi katalogami."}
                 candidate = worktree_root / relative
-                try:
-                    resolved = candidate.resolve(strict=False)
-                except OSError:
-                    return {"published": False, "error": "Nie można bezpiecznie rozwiązać ścieżki zmienionego pliku."}
-                if candidate.is_symlink() or not resolved.is_relative_to(worktree_root):
-                    return {"published": False, "error": "Wykryto dowiązanie symboliczne poza izolowanym worktree."}
+                scan_paths = [candidate]
+                if candidate.is_dir() and not candidate.is_symlink():
+                    scan_paths.extend(candidate.rglob("*"))
+                for scan_path in scan_paths:
+                    try:
+                        resolved = scan_path.resolve(strict=False)
+                    except OSError:
+                        return {"published": False, "error": "Nie można bezpiecznie rozwiązać ścieżki zmienionego pliku."}
+                    if scan_path.is_symlink() or not resolved.is_relative_to(worktree_root):
+                        return {"published": False, "error": "Wykryto dowiązanie symboliczne poza izolowanym worktree."}
                 changed.append(path)
             if not changed:
                 return {"published": False, "error": "Brak zmian do opublikowania."}
