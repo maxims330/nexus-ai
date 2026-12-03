@@ -40,9 +40,10 @@ class GhostHandTests(unittest.TestCase):
         result = handle_ghost_hand_message("NEXUS, napraw błąd", self.ctrl)
         self.assertIsNotNone(result)
         self.assertTrue(result["ghost_hand"])
-        self.assertIn(result["status"], ("patch_required", "failed"))
+        self.assertEqual(result["status"], "awaiting_confirmation")
         self.assertIn("plan_id", result)
         self.assertIn("RAPORT DIAGNOSTYCZNY", result["message"])
+        self.assertFalse(self.ctrl.is_confirmed_for(result["plan_id"]))
 
     def test_chat_integration_ignores_normal(self):
         result = handle_ghost_hand_message("Jak działa historia?", self.ctrl)
