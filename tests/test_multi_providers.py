@@ -8,37 +8,16 @@ from nexus_core.engine import NexusCore, NexusCoreError, ProviderConfig
 
 
 class MultiProviderTests(unittest.TestCase):
-    def test_accepts_openai_xai_gemini_hosts(self):
+    def test_rejects_paid_provider_hosts(self):
         configs = [
-            ProviderConfig(
-                "openai",
-                "https://api.openai.com/v1",
-                "sk-test",
-                "gpt-4o-mini",
-                free_tier_only=False,
-            ),
-            ProviderConfig(
-                "grok",
-                "https://api.x.ai/v1",
-                "xai-test",
-                "grok-2-latest",
-                free_tier_only=False,
-            ),
-            ProviderConfig(
-                "gemini",
-                "https://generativelanguage.googleapis.com/v1beta/openai",
-                "google-test",
-                "gemini-2.0-flash",
-                free_tier_only=False,
-                supports_vision=True,
-            ),
+            ProviderConfig("openai", "https://api.openai.com/v1", "key", "gpt-4o-mini", free_tier_only=False),
+            ProviderConfig("grok", "https://api.x.ai/v1", "key", "grok-2-latest", free_tier_only=False),
+            ProviderConfig("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "key", "gemini-2.0-flash", free_tier_only=False, supports_vision=True),
         ]
-        core = NexusCore(configs)
-        self.assertEqual(len(core.providers), 3)
-        listed = core.list_models()
-        self.assertEqual({m["id"] for m in listed}, {"openai", "grok", "gemini"})
-        self.assertTrue(next(m for m in listed if m["id"] == "gemini")["supports_vision"])
-
+        for config in configs:
+            with self.subTest(provider=config.name):
+                with self.assertRaises(ValueError):
+                    NexusCore([config])
     def test_from_env_skips_missing_keys_keeps_configured(self):
         models = [
             {
@@ -95,9 +74,9 @@ class MultiProviderTests(unittest.TestCase):
             [
                 ProviderConfig(
                     "only",
-                    "https://api.groq.com/openai/v1",
+                    "https://openrouter.ai/api/v1",
                     "key",
-                    "openai/gpt-oss-20b",
+                    "openrouter/free",
                     free_tier_only=True,
                 )
             ]
