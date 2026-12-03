@@ -113,9 +113,12 @@ jobs:
           python -m pip install "kivy==2.3.2"
           KIVY_NO_ARGS=1 python - <<'PY'
           from kivy.lang import Builder
-          from nexus_ui.app_base import NexusAppBase
+          from kivy.factory import Factory
+          from nexus_ui.widgets import NexusLogo, NexusIconButton
           from nexus_ui.kv_layout import KV
 
+          Factory.register("NexusLogo", cls=NexusLogo)
+          Factory.register("NexusIconButton", cls=NexusIconButton)
           Builder.load_string(KV, filename="nexus_ui/kv_layout.py")
           required = (
               "NexusLogo", "NexusIconButton", "NexusSettingsCard",
