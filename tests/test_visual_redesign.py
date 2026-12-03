@@ -7,8 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class TestVisualRedesign(unittest.TestCase):
     def test_indigo_theme_is_not_green(self):
         source = (ROOT / "nexus_ui" / "themes.py").read_text(encoding="utf-8")
-        self.assertIn('"label": "INDIGO CORE"', source)
-        self.assertIn('"accent": (0.285, 0.185, 0.690, 1.0)', source)
+        self.assertIn('"label":"INDIGO CORE"', source)
+        self.assertIn('"accent":(0.285, 0.185, 0.690, 1.0)', source)
 
     def test_empty_chat_has_a_real_welcome_view(self):
         kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
