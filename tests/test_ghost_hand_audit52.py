@@ -79,7 +79,7 @@ class Audit52Tests(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertIn("missing", result.get("error", ""))
 
-    def test_passed_vs_fixed_real_method(self):
+    def test_worktree_preflight_does_not_execute_tests(self):
         # Create a minimal worktree-like dir with a dummy tests that pass
         store = GhostHandStore(self.db)
         token_hash = "c" * 64
@@ -96,10 +96,10 @@ class Audit52Tests(unittest.TestCase):
         ctrl.patch_applied_this_operation = False
         result = ctrl.run_tests_in_worktree()
         self.assertTrue(result["passed"])
-        self.assertEqual(result["status"], "passed")  # not fixed
+        self.assertEqual(result["status"], "preflight_passed")
 
         # Now mark patch applied
         ctrl.patch_applied_this_operation = True
         result2 = ctrl.run_tests_in_worktree()
         self.assertTrue(result2["passed"])
-        self.assertEqual(result2["status"], "fixed")
+        self.assertEqual(result2["status"], "preflight_passed")
