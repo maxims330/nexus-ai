@@ -15,7 +15,7 @@ import re
 from typing import Any, Dict, Optional
 
 from nexus_ghost.controller import GhostHandController
-from nexus_ghost.patch_generator import generate_patch_for_plan, describe_limitation
+from nexus_ghost.patch_generator import generate_patch_for_plan, diagnose_plan, describe_limitation
 
 
 async def handle_ghost_hand_message(
@@ -103,6 +103,7 @@ async def handle_ghost_hand_message(
     if controller.is_repair_request(text):
         diag = controller.collect_diagnostics(logs=logs)
         plan = controller.analyze_and_plan(text, diag)
+        diagnostic_report = await diagnose_plan(plan, diag, core=core)
         # A repair request authorizes work in an isolated branch. Main and production
         # remain untouched; only a tested branch can trigger the APK workflow.
         result = await handle_ghost_hand_message(
@@ -117,9 +118,10 @@ async def handle_ghost_hand_message(
             }
             result["message"] = (
                 "RAPORT DIAGNOSTYCZNY\\n"
+                + diagnostic_report + "\\n\\n"
                 + "Gałąź bazowa: " + str(diag.get("current_branch") or "nieznana") + "\\n"
                 + "Logi aplikacji: " + ("zebrane" if diag.get("logs_provided") else "brak lokalnych logów") + "\\n"
-                + "Pliki źródłowe do analizy: " + str(len(diag.get("source_context") or {})) + "\\n"
+                + "Pliki źródłowe do analizy: " + str(len(diag.get("source_context") or {})) + "\\n\\n"
                 + result.get("message", "")
             )
             return result
