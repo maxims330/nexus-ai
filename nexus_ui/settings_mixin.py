@@ -53,11 +53,14 @@ class SettingsMixin:
                 except ValueError:
                     payload = {}
                 ready = payload.get("core_ready")
+                auth_configured = payload.get("client_auth_configured")
                 msg = "Serwer HTTPS odpowiada (HTTP 200)."
-                if ready is False:
-                    msg = "Serwer dziala, ale CORE nie ma skonfigurowanych modeli."
+                if auth_configured is False:
+                    msg = "Serwer działa, ale NEXUS_CLIENT_TOKEN nie jest skonfigurowany w Render."
+                elif ready is False:
+                    msg = "Serwer działa, ale CORE nie ma skonfigurowanych modeli."
                 elif ready is True:
-                    msg = "Serwer HTTPS i NEXUS CORE gotowe."
+                    msg = "Serwer HTTPS i NEXUS CORE gotowe. Token klienta wymagany do API."
                 Clock.schedule_once(lambda _dt, m=msg: self._set_connection_hint(m), 0)
                 if not silent and hasattr(self, "chat_screen"):
                     Clock.schedule_once(
@@ -112,8 +115,20 @@ class SettingsMixin:
             if response.status_code == 404:
                 Clock.schedule_once(
                     lambda _dt: self._set_models_hint(
-                        "Endpoint /models niedostepny. Uzyj trybu automatycznego."
+                        "Endpoint /models niedostępny. Użyj trybu automatycznego."
                     ),
+                    0,
+                )
+                return
+            if response.status_code == 401:
+                Clock.schedule_once(
+                    lambda _dt: self._set_models_hint("Brak lub nieprawidłowy token klienta. Sprawdź Ustawienia i Render."),
+                    0,
+                )
+                return
+            if response.status_code == 503:
+                Clock.schedule_once(
+                    lambda _dt: self._set_models_hint("Backend nie ma skonfigurowanego NEXUS_CLIENT_TOKEN w Render."),
                     0,
                 )
                 return
