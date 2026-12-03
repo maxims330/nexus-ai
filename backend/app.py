@@ -402,6 +402,8 @@ async def chat(body: ChatRequest):
                     model_answers=[],
                     synthesis_model=None,
                     errors=[],
+                    build_commit=gh.get("build_commit"),
+                    build_branch=gh.get("build_branch"),
                 )
         except Exception as exc:
             logger.warning("Ghost Hand handling failed: %s", type(exc).__name__)
