@@ -78,14 +78,14 @@ KV = r"""
     height: dp(24)
     color: app.c_accent_line
     bold: True
-    font_size: "11sp"
+    font_size: "12sp"
     halign: "left"
     valign: "middle"
     text_size: self.size
 
 <NexusCaption@Label>:
     size_hint_y: None
-    height: dp(32)
+    height: dp(38)
     color: app.c_muted
     font_size: "11sp"
     halign: "left"
@@ -96,8 +96,8 @@ KV = r"""
     orientation: "vertical"
     size_hint_y: None
     height: self.minimum_height
-    padding: dp(14)
-    spacing: dp(8)
+    padding: dp(17)
+    spacing: dp(11)
     canvas.before:
         Color:
             rgba: app.c_card
@@ -482,12 +482,15 @@ KV = r"""
                 size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(60)
-            spacing: dp(8)
+            height: dp(78)
+            spacing: dp(10)
+            NexusLogo:
+                size_hint: None, None
+                size: dp(48), dp(48)
             BoxLayout:
                 orientation: "vertical"
                 Label:
-                    text: "PERSONALIZACJA"
+                    text: "USTAWIENIA"
                     font_size: "21sp"
                     bold: True
                     color: app.c_text
@@ -520,21 +523,21 @@ KV = r"""
                     NexusSectionLabel:
                         text: "01  /  WYGLĄD I MOTYW"
                     NexusCaption:
-                        text: "Paleta kolorystyczna jest stosowana natychmiast w całej aplikacji."
+                        text: "Wybierz jedną z pięciu odmian czerni, indygo i fioletu. Zmiana działa od razu."
                     GridLayout:
                         id: theme_tiles
-                        cols: 1
+                        cols: 2
                         size_hint_y: None
                         height: self.minimum_height
-                        spacing: dp(7)
-                        row_default_height: dp(52)
+                        spacing: dp(9)
+                        row_default_height: dp(56)
                         row_force_default: True
 
                 NexusSettingsCard:
                     NexusSectionLabel:
                         text: "02  /  PROFIL ASYSTENTA"
                     NexusCaption:
-                        text: "Ustaw tożsamość, styl rozmowy i własne reguły działania."
+                        text: "Twoja nazwa asystenta i instrukcje są zapisywane automatycznie."
                     NexusField:
                         id: assistant_name
                         hint_text: "Nazwa asystenta"
@@ -554,7 +557,7 @@ KV = r"""
                     NexusSectionLabel:
                         text: "03  /  INTELIGENCJA I MODELE"
                     NexusCaption:
-                        text: "Dobierz model, głębokość analizy i sposób generowania odpowiedzi."
+                        text: "Kontroluj dobór modeli, długość odpowiedzi i intensywność rozumowania."
                     NexusSpinner:
                         id: model_select
                         text: "Automatyczny (zalecany)"
@@ -585,7 +588,7 @@ KV = r"""
                     NexusSectionLabel:
                         text: "04  /  POŁĄCZENIE"
                     NexusCaption:
-                        text: "Bezpieczny adres API serwera NEXUS CORE."
+                        text: "Adres połączenia z backendem NEXUS CORE. Wymagany jest bezpieczny HTTPS."
                     NexusField:
                         id: api_url
                         hint_text: "https://adres-serwera"
