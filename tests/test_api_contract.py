@@ -135,7 +135,7 @@ class ApiContractTests(unittest.TestCase):
             async def answer(
                 self, question, *, context="", instructions="",
                 preferred_model="auto", response_length="balanced",
-                user_content_override=None,
+                user_content_override=None, multi_brain=False,
             ):
                 raise NexusCoreError("all models failed")
 
