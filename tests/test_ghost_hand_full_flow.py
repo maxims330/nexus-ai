@@ -24,12 +24,14 @@ class FullFlowCorePassingTests(unittest.TestCase):
 
     def test_diagnostics_redact_tokens_and_include_logs(self):
         diag = self.ctrl.collect_diagnostics(
-            logs="Authorization: Bearer supersecretvalue api_key=anothersecret"
+            logs="Authorization: Bearer supersecretvalue api_key=anothersecret sk-abcdefghijk or-v1-abcdefghijk"
         )
         self.assertTrue(diag["logs_provided"])
         self.assertIn("[REDACTED]", diag["logs_excerpt"])
         self.assertNotIn("supersecretvalue", diag["logs_excerpt"])
         self.assertNotIn("anothersecret", diag["logs_excerpt"])
+        self.assertNotIn("sk-abcdefghijk", diag["logs_excerpt"])
+        self.assertNotIn("or-v1-abcdefghijk", diag["logs_excerpt"])
 
     def test_plan_retains_source_context_for_patch_generation(self):
         source_dir = self.tmp / "nexus_ui"
