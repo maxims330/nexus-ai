@@ -62,17 +62,17 @@ async def handle_ghost_hand_message(
                         test_result = controller.run_tests_in_worktree()
                         status = test_result.get("status", "failed")
                         msg = f"Plan {plan_id}. Patch zastosowany. Status testów: {status}."
-                        if status == "fixed":
+                        if status == "preflight_passed":
                             publication = controller.publish_worktree()
                             if publication.get("published"):
                                 status = "build_queued"
                                 msg += (
-                                    "\nPoprawka została wypchnięta na osobną gałąź "
+                                    "\nWstępna kontrola składni przeszła, a poprawka została wypchnięta na osobną gałąź "
                                     + publication["branch"]
-                                    + ". GitHub Actions automatycznie buduje APK. "
-                                    + "Link do pobrania w Chrome będzie aktywny dopiero po publikacji Release: "
+                                    + ". Pełne testy i budowanie APK wykonuje teraz odizolowany GitHub Actions. Release pojawi się wyłącznie po zaliczeniu całego CI. "
+                                    + "Link do pobrania w Chrome będzie aktywny po publikacji Release: "
                                     + publication["release_url"]
-                                    + "\nStatus kompilacji: "
+                                    + "\nStatus CI: "
                                     + publication["actions_url"]
                                 )
                             else:
