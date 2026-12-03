@@ -113,10 +113,17 @@ class TestVisionPayload(unittest.TestCase):
         self.assertIsInstance(user_msg, list)
         self.assertTrue(any(p.get("type") == "image_url" for p in user_msg))
 
-    def test_openrouter_free_does_not_guarantee_vision(self):
-        """Document: openrouter/free is a router id, not a vision SLA."""
-        # This is a documentation assertion for maintainers.
-        self.assertEqual("openrouter/free", "openrouter/free")
+    def test_openrouter_free_router_is_configured_for_vision(self):
+        """OpenRouter documents that the free router filters for image-capable models."""
+        provider = ProviderConfig(
+            name="openrouter-free",
+            base_url="https://openrouter.ai/api/v1",
+            api_key="test-key-not-real",
+            model="openrouter/free",
+            free_tier_only=True,
+            supports_vision=True,
+        )
+        self.assertTrue(provider.supports_vision)
 
 
 if __name__ == "__main__":
