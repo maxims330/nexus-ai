@@ -33,95 +33,95 @@ async def handle_ghost_hand_message(
     # Confirmation requires the exact explicit command. Ordinary phrases such as
     # "potwierdzonego problemu" must never consume a pending repair plan.
     match = re.search(
-        r"(?:^|\\s)(?:potwierdź|potwierdz|confirm)\\s+plan_id\\s*[:=]\\s*([a-f0-9]{8,})\\b",
+        r"(?:^|\s)(?:potwierdź|potwierdz|confirm)\s+plan_id\s*[:=]\s*([a-f0-9]{8,})\b",
         text,
         re.IGNORECASE,
     )
     if match:
         plan_id = match.group(1)
         if controller.confirm_plan(plan_id):
-                worktree_created = False
-                try:
-                    branch = f"ghost-hand-{plan_id[:8]}"
-                    wt = controller.create_isolated_worktree(branch)
-                    worktree_created = True
-                    if not controller.consume_confirmation(plan_id):
-                        raise RuntimeError("Nie udało się bezpiecznie zużyć potwierdzenia planu.")
-                    patch = await generate_patch_for_plan(
-                        controller.pending_plan or {},
-                        (controller.pending_plan or {}).get("diagnostics", {}),
-                        core=core,
-                    )
-                    if patch:
-                        applied = controller.apply_patch_in_worktree(patch, plan_id)
-                        if applied:
-                            test_result = controller.run_tests_in_worktree()
-                            status = test_result.get("status", "failed")
-                            msg = f"Plan {plan_id}. Patch zastosowany. Status testów: {status}."
-                            if status == "fixed":
-                                publication = controller.publish_worktree()
-                                if publication.get("published"):
-                                    status = "build_queued"
-                                    msg += (
-                                        "\nPoprawka została wypchnięta na osobną gałąź "
-                                        + publication["branch"]
-                                        + ". GitHub Actions automatycznie buduje APK. "
-                                        + "Link do pobrania w Chrome będzie aktywny dopiero po publikacji Release: "
-                                        + publication["release_url"]
-                                        + "\nStatus kompilacji: "
-                                        + publication["actions_url"]
-                                    )
-                                else:
-                                    status = "fixed_unpublished"
-                                    msg += (
-                                        "\nTesty przeszły, ale publikacja/build nie wystartowały: "
-                                        + str(publication.get("error", "nieznany błąd"))
-                                    )
+            worktree_created = False
+            try:
+                branch = f"ghost-hand-{plan_id[:8]}"
+                wt = controller.create_isolated_worktree(branch)
+                worktree_created = True
+                if not controller.consume_confirmation(plan_id):
+                    raise RuntimeError("Nie udało się bezpiecznie zużyć potwierdzenia planu.")
+                patch = await generate_patch_for_plan(
+                    controller.pending_plan or {},
+                    (controller.pending_plan or {}).get("diagnostics", {}),
+                    core=core,
+                )
+                if patch:
+                    applied = controller.apply_patch_in_worktree(patch, plan_id)
+                    if applied:
+                        test_result = controller.run_tests_in_worktree()
+                        status = test_result.get("status", "failed")
+                        msg = f"Plan {plan_id}. Patch zastosowany. Status testów: {status}."
+                        if status == "fixed":
+                            publication = controller.publish_worktree()
+                            if publication.get("published"):
+                                status = "build_queued"
+                                msg += (
+                                    "\nPoprawka została wypchnięta na osobną gałąź "
+                                    + publication["branch"]
+                                    + ". GitHub Actions automatycznie buduje APK. "
+                                    + "Link do pobrania w Chrome będzie aktywny dopiero po publikacji Release: "
+                                    + publication["release_url"]
+                                    + "\nStatus kompilacji: "
+                                    + publication["actions_url"]
+                                )
                             else:
-                                controller.rollback()
-                                worktree_created = False
-                                msg += "\nNieudana poprawka została wycofana z izolowanego środowiska."
+                                status = "fixed_unpublished"
+                                msg += (
+                                    "\nTesty przeszły, ale publikacja/build nie wystartowały: "
+                                    + str(publication.get("error", "nieznany błąd"))
+                                )
                         else:
-                            status = "failed"
-                            msg = f"Plan {plan_id} potwierdzony, ale kontrola lub zastosowanie patcha nie powiodły się."
                             controller.rollback()
                             worktree_created = False
+                            msg += "\nNieudana poprawka została wycofana z izolowanego środowiska."
                     else:
-                        status = "patch_required"
-                        msg = (
-                            f"Plan {plan_id}: model nie wygenerował poprawnego patcha. "
-                            + describe_limitation()
-                        )
+                        status = "failed"
+                        msg = f"Plan {plan_id} potwierdzony, ale kontrola lub zastosowanie patcha nie powiodły się."
                         controller.rollback()
                         worktree_created = False
-                    return {
-                        "ghost_hand": True,
-                        "status": status,
-                        "message": msg,
-                        "plan_id": plan_id,
-                        "worktree": str(wt) if worktree_created else None,
-                    }
-                except Exception as exc:
-                    if worktree_created:
-                        try:
-                            controller.rollback()
-                        except Exception:
-                            pass
-                    controller.history.append({"action": "execute_failed", "error": type(exc).__name__})
-                    controller._save_state()
-                    return {
-                        "ghost_hand": True,
-                        "status": "failed",
-                        "message": f"Nie udało się przygotować środowiska dla planu {plan_id} ({type(exc).__name__}).",
-                        "plan_id": plan_id,
-                    }
-            else:
+                else:
+                    status = "patch_required"
+                    msg = (
+                        f"Plan {plan_id}: model nie wygenerował poprawnego patcha. "
+                        + describe_limitation()
+                    )
+                    controller.rollback()
+                    worktree_created = False
                 return {
                     "ghost_hand": True,
-                    "status": "confirm_rejected",
-                    "message": f"Nie można potwierdzić planu {plan_id}. Plan jest nieaktualny, należy do innej sesji, został anulowany lub już wykonany.",
+                    "status": status,
+                    "message": msg,
+                    "plan_id": plan_id,
+                    "worktree": str(wt) if worktree_created else None,
+                }
+            except Exception as exc:
+                if worktree_created:
+                    try:
+                        controller.rollback()
+                    except Exception:
+                        pass
+                controller.history.append({"action": "execute_failed", "error": type(exc).__name__})
+                controller._save_state()
+                return {
+                    "ghost_hand": True,
+                    "status": "failed",
+                    "message": f"Nie udało się przygotować środowiska dla planu {plan_id} ({type(exc).__name__}).",
                     "plan_id": plan_id,
                 }
+        else:
+            return {
+                "ghost_hand": True,
+                "status": "confirm_rejected",
+                "message": f"Nie można potwierdzić planu {plan_id}. Plan jest nieaktualny, należy do innej sesji, został anulowany lub już wykonany.",
+                "plan_id": plan_id,
+            }
 
     # New repair request
     if controller.is_repair_request(text):
