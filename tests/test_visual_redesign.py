@@ -5,15 +5,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestVisualRedesign(unittest.TestCase):
-    def test_mint_theme_is_not_crimson(self):
+    def test_indigo_theme_is_not_green(self):
         source = (ROOT / "nexus_ui" / "themes.py").read_text(encoding="utf-8")
-        self.assertIn('"label": "NEXUS MINT"', source)
-        self.assertIn('"accent": (0.080, 0.460, 0.390, 1.0)', source)
+        self.assertIn('"label": "INDIGO CORE"', source)
+        self.assertIn('"accent": (0.285, 0.185, 0.690, 1.0)', source)
 
     def test_empty_chat_has_a_real_welcome_view(self):
         kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
         base = (ROOT / "nexus_ui" / "app_base.py").read_text(encoding="utf-8")
         self.assertIn("id: welcome_panel", kv)
+        self.assertIn("NexusLogo:", kv)
+        self.assertIn("INDIGO CORE", (ROOT / "nexus_ui" / "themes.py").read_text(encoding="utf-8"))
         self.assertIn("def _set_chat_empty_state", base)
         self.assertIn("def set_prompt", base)
 
