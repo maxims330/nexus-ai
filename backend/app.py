@@ -124,6 +124,18 @@ def get_nexus_core() -> NexusCore:
     return NexusCore.from_env()
 
 
+def _ghost_hand_status() -> dict:
+    workspace = Path(__file__).resolve().parent.parent
+    git_available = (workspace / ".git").exists()
+    github_token_configured = bool(os.environ.get("NEXUS_GITHUB_TOKEN", "").strip())
+    return {
+        "ghost_hand_enabled": True,
+        "git_workspace_available": git_available,
+        "github_publish_configured": github_token_configured,
+        "autorepair_ready": git_available and github_token_configured,
+    }
+
+
 def _core_status() -> dict:
     try:
         nexus = get_nexus_core()
@@ -152,6 +164,7 @@ def health():
         "api_version": app.version,
     }
     payload.update(_core_status())
+    payload.update(_ghost_hand_status())
     return payload
 
 
