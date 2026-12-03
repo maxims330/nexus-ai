@@ -1,4 +1,4 @@
-"""Verified free-tier model catalog for NEXUS CORE (December 2026).
+"""Verified zero-priced OpenRouter model catalog for NEXUS CORE (December 2026).
 
 Availability is determined by configured credentials; it does not claim live provider reachability.
 """
@@ -8,24 +8,6 @@ from __future__ import annotations
 from typing import Dict, List
 
 MODEL_CATALOG: List[Dict[str, str]] = [
-    {
-        "id": "cf-glm",
-        "provider": "cloudflare",
-        "model": "@cf/zai-org/glm-4.7-flash",
-        "label": "GLM 4.7 Flash (Cloudflare Free)",
-        "category": "general",
-        "free_confirmed": "yes",
-        "source": "Cloudflare Workers AI Free tier",
-    },
-    {
-        "id": "cf-gemma",
-        "provider": "cloudflare",
-        "model": "@cf/google/gemma-4-26b-a4b-it",
-        "label": "Gemma 4 26B (Cloudflare Free)",
-        "category": "general",
-        "free_confirmed": "yes",
-        "source": "Cloudflare Workers AI Free tier",
-    },
     {
         "id": "or-free-router",
         "provider": "openrouter",
