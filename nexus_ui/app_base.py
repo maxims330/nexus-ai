@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import logging
+import sys
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -84,6 +85,18 @@ class NexusAppBase(SettingsActionsMixin, SettingsMixin, App):
             runtime_handler.setLevel(logging.ERROR)
             runtime_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
             self.runtime_logger.addHandler(runtime_handler)
+        previous_excepthook = sys.excepthook
+        self._previous_excepthook = previous_excepthook
+
+        def capture_uncaught_exception(exc_type, exc_value, traceback):
+            self.runtime_logger.critical(
+                "Unhandled NEXUS runtime exception",
+                exc_info=(exc_type, exc_value, traceback),
+            )
+            if previous_excepthook is not capture_uncaught_exception:
+                previous_excepthook(exc_type, exc_value, traceback)
+
+        sys.excepthook = capture_uncaught_exception
         self.settings_path = data_dir / "settings.json"
         self.history_path = data_dir / "history.json"
         self.memory_path = data_dir / "memory.json"
