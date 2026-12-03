@@ -1,5 +1,6 @@
 import threading
 import logging
+import time
 from pathlib import Path
 
 import requests
@@ -276,6 +277,17 @@ class NexusApp(NexusAppBase):
                 "errors": data.get("errors", []),
             }
             Clock.schedule_once(lambda _dt: self._show_reply(answer, report), 0)
+            build_commit = str(data.get("build_commit") or "").strip()
+            if build_commit and session_token:
+                Clock.schedule_once(
+                    lambda _dt: setattr(self.chat_screen, "status_text", "NEXUS buduje i weryfikuje APK..."),
+                    0,
+                )
+                threading.Thread(
+                    target=self._poll_ghost_build,
+                    args=(base, build_commit, session_token),
+                    daemon=True,
+                ).start()
         except requests.exceptions.SSLError:
             logging.getLogger("NEXUS.runtime").exception("NEXUS backend SSL failure")
             Clock.schedule_once(
@@ -304,6 +316,43 @@ class NexusApp(NexusAppBase):
                 lambda _dt, e=str(exc)[:180]: self._show_error("Błąd odpowiedzi: " + e),
                 0,
             )
+
+    def _poll_ghost_build(self, base: str, commit_sha: str, session_token: str) -> None:
+        """Poll until GitHub confirms the APK asset exists in a Release."""
+        status_url = base.rstrip("/") + "/ghost/build-status/" + commit_sha
+        headers = {"X-Ghost-Session": session_token}
+        for _attempt in range(120):
+            try:
+                response = requests.get(status_url, headers=headers, timeout=20)
+                if response.status_code in (401, 503):
+                    message = "Nie można zweryfikować APK. Sprawdź sesję Ghost Hand i konfigurację tokenu GitHub na serwerze."
+                    Clock.schedule_once(lambda _dt, text=message: self._show_reply(text, self.last_model_report), 0)
+                    return
+                response.raise_for_status()
+                result = response.json()
+                state = result.get("status")
+                if state == "ready":
+                    download_url = str(result.get("download_url") or "").strip()
+                    if download_url.startswith("https://github.com/") and download_url.endswith("/nexus-ai.apk"):
+                        message = "APK GOTOWY. Bezpośredni plik do pobrania w Chrome:\n" + download_url
+                    else:
+                        message = "Build zakończony, ale adres APK nie przeszedł walidacji. Nie pobieraj pliku."
+                    Clock.schedule_once(lambda _dt, text=message: self._show_reply(text, self.last_model_report), 0)
+                    return
+                if state == "failed":
+                    run_url = str(result.get("run_url") or "")
+                    message = "Budowanie APK nie powiodło się. Nie udostępniam niezweryfikowanego pliku."
+                    if run_url.startswith("https://github.com/"):
+                        message += "\nLog kompilacji: " + run_url
+                    Clock.schedule_once(lambda _dt, text=message: self._show_reply(text, self.last_model_report), 0)
+                    return
+            except (requests.RequestException, ValueError):
+                logging.getLogger("NEXUS.runtime").exception("Ghost Hand build status polling failed")
+            time.sleep(10)
+        Clock.schedule_once(
+            lambda _dt: setattr(self.chat_screen, "status_text", "Build nadal trwa. NEXUS sprawdzi wynik przy kolejnym odświeżeniu."),
+            0,
+        )
 
     def _save_ghost_session_token(self, token: str) -> None:
         if token and len(token) >= 32:
