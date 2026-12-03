@@ -25,3 +25,5 @@ Base: `feature/nexus-models-ghost-hand` at `da2c9f97ca8947776bd3a8b685362e15dd47
 - GitHub Actions must pass source checks, regression tests, APK build, package/permission checks, and signature verification.
 - Android runtime behavior and final appearance must still be checked on the target HyperOS device.
 - No claim is made that CI can prove device-specific keyboard, touch, or rendering behavior.
+
+CI note: legacy theme assertion updated to validate the mint palette in this branch.
