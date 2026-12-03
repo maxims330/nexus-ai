@@ -366,19 +366,25 @@ class GhostHandController:
             return False
 
     def run_tests_in_worktree(self) -> Dict[str, Any]:
+        """Compile the isolated worktree without executing model-generated code.
+
+        Full unit tests run in GitHub Actions, where the runner has no production
+        provider/GitHub credentials and the build job is read-only.
+        """
         if not self.worktree_path or not self.worktree_path.exists():
             return {"passed": False, "error": "worktree missing or removed", "status": "failed"}
         try:
-            # Render installs backend runtime dependencies, not the Android/Kivy
-            # build toolchain. Run the server-side Ghost Hand regression suite here;
-            # the full mobile + backend suite is run by GitHub Actions before APK build.
             test_files = list((self.worktree_path / "tests").glob("test_ghost_hand*.py"))
             if not test_files:
                 raise GhostHandError("Nie znaleziono testów regresyjnych Ghost Hand.")
-            # Do not expose production credentials or Python injection hooks to
-            # model-generated test code executed inside the repair worktree.
-            test_env = os.environ.copy()
-            for key in list(test_env):
+            source_dirs = [
+                name for name in ("nexus_ui", "nexus_core", "backend", "nexus_ghost", "tests")
+                if (self.worktree_path / name).is_dir()
+            ]
+            if not source_dirs:
+                raise GhostHandError("Nie znaleziono katalogów źródłowych do kontroli składni.")
+            compile_env = os.environ.copy()
+            for key in list(compile_env):
                 upper = key.upper()
                 if any(marker in upper for marker in (
                     "API_KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH",
@@ -388,68 +394,44 @@ class GhostHandController:
                     "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONINSPECT",
                     "LD_PRELOAD", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
                 )):
-                    test_env.pop(key, None)
-            compile_result = subprocess.run(
-                [
-                    "python3", "-m", "compileall", "-q",
-                    "nexus_ghost", "backend", "nexus_core",
-                ],
+                    compile_env.pop(key, None)
+            result = subprocess.run(
+                ["python3", "-m", "compileall", "-q"] + source_dirs,
                 cwd=self.worktree_path,
                 capture_output=True,
                 text=True,
                 timeout=60,
-                env=test_env,
+                env=compile_env,
             )
-            if compile_result.returncode != 0:
+            if result.returncode != 0:
                 raise GhostHandError(
                     "Kontrola składni nie przeszła: "
-                    + (compile_result.stderr or compile_result.stdout)[-1200:]
+                    + (result.stderr or result.stdout)[-1200:]
                 )
-            result = subprocess.run(
-                [
-                    "python3", "-m", "unittest", "discover",
-                    "-s", "tests", "-p", "test_ghost_hand*.py", "-v",
-                ],
-                cwd=self.worktree_path,
-                capture_output=True,
-                text=True,
-                timeout=180,
-                env=test_env,
-            )
-            test_output = (result.stdout or "") + "\n" + (result.stderr or "")
-            ran_match = re.search(r"Ran\s+(\d+)\s+tests?", test_output)
-            tests_run = int(ran_match.group(1)) if ran_match else 0
-            # A zero-test discovery run is not a successful verification.
-            tests_passed = result.returncode == 0 and tests_run > 0
-            patch_this = getattr(self, "patch_applied_this_operation", False)
-            if tests_passed and patch_this:
-                status = "fixed"
-            elif tests_passed:
-                status = "passed"
-            else:
-                status = "failed"
-            self.operation_status = status
+            # This is only a syntax preflight. The isolated GitHub workflow is
+            # the authoritative test/build gate before any APK Release is created.
+            self.operation_status = "preflight_passed"
             summary = {
                 "returncode": result.returncode,
-                "tests_run": tests_run,
-                "compile_passed": compile_result.returncode == 0,
-                "passed": tests_passed,
-                "status": status,
-                "patch_applied_this_operation": patch_this,
+                "tests_run": 0,
+                "compile_passed": True,
+                "passed": True,
+                "status": "preflight_passed",
+                "full_ci_required": True,
+                "patch_applied_this_operation": getattr(self, "patch_applied_this_operation", False),
                 "operation_id": getattr(self, "current_operation_id", None),
                 "stdout_tail": result.stdout[-1200:],
                 "stderr_tail": result.stderr[-1200:],
                 "attempt": self.attempts,
             }
-            self.history.append({"action": "tests", "result": summary})
+            self.history.append({"action": "syntax_preflight", "result": summary})
             self._save_state()
             return summary
         except Exception as exc:
             summary = {"passed": False, "error": str(exc), "status": "failed", "attempt": self.attempts}
-            self.history.append({"action": "tests", "result": summary})
+            self.history.append({"action": "syntax_preflight", "result": summary})
             self._save_state()
             return summary
-
     def publish_worktree(self) -> Dict[str, Any]:
         """Commit and push a tested repair branch; never push to the base branch."""
         import base64
@@ -457,8 +439,8 @@ class GhostHandController:
 
         if not self.worktree_path or not self.worktree_path.exists() or not self.worktree_branch:
             return {"published": False, "error": "Brak aktywnego worktree."}
-        if self.operation_status != "fixed" or not self.patch_applied_this_operation:
-            return {"published": False, "error": "Publikacja wymaga poprawki i zaliczonych testów."}
+        if self.operation_status != "preflight_passed" or not self.patch_applied_this_operation:
+            return {"published": False, "error": "Publikacja wymaga poprawki i zaliczonej kontroli składni."}
         token = os.environ.get("NEXUS_GITHUB_TOKEN", "").strip()
         repository = os.environ.get("NEXUS_GITHUB_REPOSITORY", "maxims330/nexus-ai").strip()
         if not token:
