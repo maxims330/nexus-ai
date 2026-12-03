@@ -35,7 +35,7 @@ class Audit52Tests(unittest.TestCase):
             r = self.client.post("/ghost/session", headers=self.auth_headers)
             self.assertEqual(r.status_code, 200, msg=f"request {i} failed: {r.text}")
         # 11th should be rate limited
-        r = self.client.post("/ghost/session")
+        r = self.client.post("/ghost/session", headers=self.auth_headers)
         self.assertEqual(r.status_code, 429)
 
     def test_rate_limit_per_ip(self):
@@ -81,6 +81,8 @@ class Audit52Tests(unittest.TestCase):
         ctrl = GhostHandController(self.tmp, token_hash, store)
         wt = self.tmp / "wt"
         wt.mkdir()
+        for package in ("nexus_ghost", "backend", "nexus_core"):
+            (wt / package).mkdir()
         (wt / "tests").mkdir()
         (wt / "tests" / "__init__.py").write_text("")
         (wt / "tests" / "test_ghost_hand_ok.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n")
