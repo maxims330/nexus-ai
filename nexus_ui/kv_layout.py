@@ -182,7 +182,9 @@ KV = r"""
         text_size: self.size
         padding: dp(8), 0
     Label:
-        text: root.content
+        text: root.markup_content
+        markup: True
+        on_ref_press: root.open_link(args[1])
         size_hint_y: None
         height: self.texture_size[1] + dp(12)
         text_size: self.width - dp(24), None
