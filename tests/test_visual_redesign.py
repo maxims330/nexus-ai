@@ -72,6 +72,23 @@ class TestVisualRedesign(unittest.TestCase):
         self.assertIn("def go_settings", (ROOT / "nexus_ui" / "app_base.py").read_text(encoding="utf-8"))
         self.assertIn("id: theme_tiles", kv)
 
+    def test_all_kv_callbacks_exist_on_the_live_app(self):
+        import re
+        kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
+        modules = (
+            "app.py", "app_base.py", "settings_mixin.py", "settings_actions.py"
+        )
+        source = "\\n".join(
+            (ROOT / "nexus_ui" / name).read_text(encoding="utf-8")
+            for name in modules
+        )
+        callbacks = set(re.findall(
+            r"(?:on_release|on_text|on_press|on_touch_down):\\s*app\\.([A-Za-z_]\\w*)",
+            kv,
+        ))
+        methods = set(re.findall(r"^\\s+def\\s+([A-Za-z_]\\w*)\\s*\\(", source, re.M))
+        self.assertEqual(callbacks - methods, set())
+
     def test_existing_settings_and_navigation_ids_are_preserved(self):
         kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
         for element_id in (
