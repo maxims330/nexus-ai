@@ -6,14 +6,17 @@ from nexus_core.model_catalog import get_catalog, annotate_availability
 class ModelCatalogTests(unittest.TestCase):
     def test_annotate_marks_only_configured(self):
         cat = get_catalog()
-        annotated = annotate_availability(cat, ["openai/gpt-oss-20b"])
+        annotated = annotate_availability(cat, ["openrouter/free"])
         available = [x for x in annotated if x["available"]]
         self.assertEqual(len(available), 1)
-        self.assertEqual(available[0]["model"], "openai/gpt-oss-20b")
+        self.assertEqual(available[0]["model"], "openrouter/free")
         for item in annotated:
             if not item["available"]:
                 self.assertEqual(item["status"], "not_configured")
 
+    def test_catalog_does_not_label_paid_groq_models_as_free(self):
+        providers = {item["provider"] for item in get_catalog()}
+        self.assertNotIn("groq", providers)
     def test_empty_configured(self):
         annotated = annotate_availability(get_catalog(), [])
         self.assertTrue(all(not x["available"] for x in annotated))
