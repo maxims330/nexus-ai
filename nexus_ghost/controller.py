@@ -147,6 +147,7 @@ class GhostHandController:
                 "current_branch": diagnostics.get("current_branch", "")[:200],
                 "head": diagnostics.get("head", "")[:100],
                 "recent_commits": diagnostics.get("recent_commits", "")[:1200],
+                "source_context": diagnostics.get("source_context", {}),
             },
         }
         self.pending_plan = plan
