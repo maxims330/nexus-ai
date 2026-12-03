@@ -173,11 +173,11 @@ class GhostHandController:
 
     def confirm_plan(self, plan_id: str) -> bool:
         """Atomically confirm and consume the plan for this session."""
-        if hasattr(self.store, "atomic_confirm_and_consume"):
-            ok = self.store.atomic_confirm_and_consume(self.session_id, plan_id)
+        if hasattr(self.store, "atomic_confirm_plan"):
+            ok = self.store.atomic_confirm_plan(self.session_id, plan_id)
             if ok:
                 self._load_state()
-                self.history.append({"action": "confirmed_and_consumed", "plan_id": plan_id})
+                self.history.append({"action": "confirmed", "plan_id": plan_id})
                 self._save_state()
                 return True
             self.history.append({"action": "confirm_rejected", "reason": "atomic_fail", "plan_id": plan_id})
@@ -191,6 +191,22 @@ class GhostHandController:
         self.confirmed_plan_id = plan_id
         self.pending_plan["confirmed"] = True
         self.pending_plan["consumed"] = True
+        self._save_state()
+        return True
+
+    def consume_confirmation(self, plan_id: str) -> bool:
+        """Consume explicit consent only after isolated setup has succeeded."""
+        if hasattr(self.store, "atomic_consume_confirmation"):
+            ok = self.store.atomic_consume_confirmation(self.session_id, plan_id)
+            if ok:
+                self._load_state()
+                self.history.append({"action": "confirmation_consumed", "plan_id": plan_id})
+                self._save_state()
+            return ok
+        if not self.is_confirmed_for(plan_id) or self.pending_plan.get("consumed"):
+            return False
+        self.pending_plan["consumed"] = True
+        self.pending_plan["status"] = "executing"
         self._save_state()
         return True
 
