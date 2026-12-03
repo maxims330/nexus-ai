@@ -96,7 +96,7 @@ W oknie backendu: **Ctrl+C**.
 ```powershell
 python -m pip install -r backend\requirements.txt
 $env:OPENROUTER_API_KEY = "…"   # tylko w tej sesji
-$env:NEXUS_FREE_MODELS = '[{"name":"openrouter-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"openrouter/free","free_tier_only":true,"timeout_seconds":45}]'
+$env:NEXUS_FREE_MODELS = '[{"name":"openrouter-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"openrouter/free","free_tier_only":true,"supports_vision":true,"timeout_seconds":45}]'
 $env:NEXUS_JUDGE_PROVIDER = "openrouter-free"
 python -m uvicorn backend.app:app --host 127.0.0.1 --port 8765
 ```
