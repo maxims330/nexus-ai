@@ -19,6 +19,11 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(providers, {"openrouter"})
         self.assertNotIn("groq", providers)
         self.assertNotIn("cloudflare", providers)
+        models = {item["model"] for item in get_catalog()}
+        self.assertIn("openrouter/free", models)
+        self.assertIn("google/gemma-4-26b-a4b-it:free", models)
+        self.assertIn("google/gemma-4-31b-it:free", models)
+        self.assertIn("nvidia/nemotron-3.5-super-vl:free", models)
     def test_empty_configured(self):
         annotated = annotate_availability(get_catalog(), [])
         self.assertTrue(all(not x["available"] for x in annotated))
