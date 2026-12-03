@@ -26,6 +26,24 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "free_confirmed": "yes",
         "source": "OpenRouter free model listing",
     },
+    {
+        "id": "or-gemma-4-31b",
+        "provider": "openrouter",
+        "model": "google/gemma-4-31b-it:free",
+        "label": "Gemma 4 31B (OpenRouter Free)",
+        "category": "general",
+        "free_confirmed": "yes",
+        "source": "OpenRouter free model listing",
+    },
+    {
+        "id": "or-nemotron-35-vl",
+        "provider": "openrouter",
+        "model": "nvidia/nemotron-3.5-super-vl:free",
+        "label": "Nemotron 3.5 Super VL (OpenRouter Free)",
+        "category": "vision",
+        "free_confirmed": "yes",
+        "source": "OpenRouter free model listing",
+    },
 ]
 
 
