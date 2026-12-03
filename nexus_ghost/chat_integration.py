@@ -38,7 +38,11 @@ async def handle_ghost_hand_message(
                     branch = f"ghost-hand-{plan_id[:8]}"
                     wt = controller.create_isolated_worktree(branch)
                     # core is optional; pass if the caller provides it
-                    patch = await generate_patch_for_plan(controller.pending_plan or {}, {}, core=core)
+                    patch = await generate_patch_for_plan(
+                        controller.pending_plan or {},
+                        (controller.pending_plan or {}).get("diagnostics", {}),
+                        core=core,
+                    )
                     if patch:
                         applied = controller.apply_patch_in_worktree(patch, plan_id)
                         if applied:
