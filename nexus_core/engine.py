@@ -22,7 +22,7 @@ _ALLOWED_HOSTS = _FREE_HOSTS
 
 _FREE_TIER_NOTICE = (
     "Działa na modelach skonfigurowanych na serwerze. "
-    "Limity dostawców i cennik providerów nadal obowiązują."
+    "Obowiązują limity darmowych endpointów i dostępność dostawców może się zmieniać."
 )
 
 
