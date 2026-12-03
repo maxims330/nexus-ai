@@ -24,8 +24,8 @@ logger = logging.getLogger("nexus.backend")
 
 def _client_auth_error(provided_token: str | None):
     expected = os.environ.get("NEXUS_CLIENT_TOKEN", "").strip()
-    if not expected:
-        return 503, "Uwierzytelnianie klienta nie jest skonfigurowane na serwerze."
+    if len(expected) < 32:
+        return 503, "Token klienta na serwerze nie jest skonfigurowany lub jest zbyt krótki."
     provided = (provided_token or "").strip()
     if not provided or not hmac.compare_digest(provided, expected):
         return 401, "Brak lub nieprawidłowy token klienta NEXUS."
@@ -203,7 +203,7 @@ def health():
         "service": "nexus-ai",
         "engine": "NEXUS CORE",
         "api_version": app.version,
-        "client_auth_configured": bool(os.environ.get("NEXUS_CLIENT_TOKEN", "").strip()),
+        "client_auth_configured": len(os.environ.get("NEXUS_CLIENT_TOKEN", "").strip()) >= 32,
     }
     payload.update(_core_status())
     payload.update(_ghost_hand_status())
