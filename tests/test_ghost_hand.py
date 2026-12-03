@@ -32,6 +32,32 @@ class GhostHandTests(unittest.TestCase):
         self.assertIsNotNone(self.ctrl.pending_plan)
         self.assertFalse(self.ctrl.is_confirmed_for(plan["plan_id"]))
 
+    def test_detached_head_resolves_only_to_allowlisted_containing_branch(self):
+        responses = iter([
+            "HEAD",
+            "  origin/feature/nexus-models-ghost-hand",
+        ])
+        self.ctrl._run_git = lambda args: next(responses)
+        self.assertEqual(
+            self.ctrl._check_base_branch(),
+            "feature/nexus-models-ghost-hand",
+        )
+
+    def test_detached_head_without_allowlisted_branch_is_rejected(self):
+        responses = iter(["HEAD", "  origin/main"])
+        self.ctrl._run_git = lambda args: next(responses)
+        with self.assertRaises(GhostHandError):
+            self.ctrl._check_base_branch()
+
+    def test_detached_head_with_ambiguous_allowed_branches_is_rejected(self):
+        responses = iter([
+            "HEAD",
+            "  origin/feature/nexus-models-ghost-hand\\n  origin/feature/nexus-ui-redesign-phase1",
+        ])
+        self.ctrl._run_git = lambda args: next(responses)
+        with self.assertRaises(GhostHandError):
+            self.ctrl._check_base_branch()
+
     def test_apply_without_confirmation_returns_false(self):
         result = self.ctrl.apply_patch_in_worktree("dummy patch", "nonexistent")
         self.assertFalse(result)
