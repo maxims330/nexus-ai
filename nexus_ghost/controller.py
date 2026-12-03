@@ -416,6 +416,7 @@ class GhostHandController:
                 "commit": commit_sha,
                 "changed_files": changed,
                 "release_url": f"https://github.com/{repository}/releases/download/nexus-autorepair-{commit_sha}/nexus-ai.apk",
+                "actions_url": f"https://github.com/{repository}/actions?query=branch%3A{self.worktree_branch}",
             }
         except Exception as exc:
             self.history.append({"action": "publish_failed", "error": type(exc).__name__})
