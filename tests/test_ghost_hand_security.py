@@ -75,12 +75,12 @@ class SecurityTests(unittest.TestCase):
         ctrl = GhostHandController(self.tmp, "isolated-test-session", self.store)
         ctrl.worktree_path = wt
         seen = {}
+        commands = []
 
         def fake_run(args, **kwargs):
-            if "compileall" in args:
-                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            commands.append(list(args))
             seen.update(kwargs.get("env") or {})
-            return SimpleNamespace(returncode=0, stdout="Ran 1 test\\nOK\\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
 
         secret_env = {
             "NEXUS_GITHUB_TOKEN": "github-secret",
@@ -93,6 +93,10 @@ class SecurityTests(unittest.TestCase):
                 result = ctrl.run_tests_in_worktree()
 
         self.assertTrue(result["passed"])
+        self.assertEqual(result["status"], "preflight_passed")
+        self.assertEqual(len(commands), 1)
+        self.assertIn("compileall", commands[0])
+        self.assertNotIn("unittest", commands[0])
         for key in secret_env:
             self.assertNotIn(key, seen)
         self.assertNotIn("PYTHONPATH", seen)
