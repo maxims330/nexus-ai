@@ -49,6 +49,15 @@ class TestVisualRedesign(unittest.TestCase):
         self.assertIn("app.send_message()", composer)
         self.assertNotIn("app.open_message_menu()", composer)
 
+    def test_settings_actions_are_mixed_into_live_app(self):
+        base = (ROOT / "nexus_ui" / "app_base.py").read_text(encoding="utf-8")
+        actions = (ROOT / "nexus_ui" / "settings_actions.py").read_text(encoding="utf-8")
+        self.assertIn("from nexus_ui.settings_actions import SettingsActionsMixin", base)
+        self.assertIn("class NexusAppBase(SettingsActionsMixin, SettingsMixin, App)", base)
+        for callback in ("select_theme_instant", "autosave_from_spinners",
+                         "autosave_profile_fields", "save_connection_settings"):
+            self.assertIn("def " + callback, actions)
+
     def test_settings_no_longer_references_removed_theme_spinner(self):
         app = (ROOT / "nexus_ui" / "app.py").read_text(encoding="utf-8")
         kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
