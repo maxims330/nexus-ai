@@ -1,7 +1,7 @@
-"""NEXUS CORE: multi-provider orchestration with free and optional paid keys.
+"""NEXUS CORE: free-tier-only multi-provider orchestration.
 
 API keys belong on the backend, never in the Android APK.
-Only providers with a non-empty API key in the server environment are loaded.
+Only verified free-compatible providers with a non-empty server key are loaded.
 """
 from __future__ import annotations
 
@@ -18,22 +18,10 @@ from urllib.parse import urlparse
 
 _FREE_HOSTS = {
     "openrouter.ai",
-    "api.groq.com",
     "api.cloudflare.com",
 }
-_PAID_COMPAT_HOSTS = {
-    "api.openai.com",
-    "api.x.ai",
-    "generativelanguage.googleapis.com",
-}
-_ALLOWED_HOSTS = _FREE_HOSTS | _PAID_COMPAT_HOSTS
+_ALLOWED_HOSTS = _FREE_HOSTS
 
-_GROQ_FREE_MODELS = {
-    "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
-    "qwen/qwen3.8-27b",
-    "openai/gpt-oss-safeguard-20b",
-}
 _CLOUDFLARE_FREE_MODELS = {
     "@cf/zai-org/glm-4.7-flash",
     "@cf/google/gemma-4-26b-a4b-it",
@@ -72,17 +60,12 @@ class ProviderConfig:
         if self.timeout_seconds <= 0:
             raise ValueError("Provider timeout must be greater than zero")
 
-        if host in _PAID_COMPAT_HOSTS:
-            return
-
         if not self.free_tier_only:
             raise ValueError("Free-compatible hosts must be marked free_tier_only")
         if host == "openrouter.ai" and not (
             self.model.endswith(":free") or self.model == "openrouter/free"
         ):
             raise ValueError("OpenRouter model must be a :free model or openrouter/free")
-        if host == "api.groq.com" and self.model not in _GROQ_FREE_MODELS:
-            raise ValueError("Groq model is not on the NEXUS verified free-model allowlist")
         if host == "api.cloudflare.com":
             if self.model not in _CLOUDFLARE_FREE_MODELS:
                 raise ValueError("Cloudflare model is not on the NEXUS verified free-model allowlist")
