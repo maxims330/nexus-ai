@@ -76,7 +76,7 @@ class TestMainPyStructure(unittest.TestCase):
             self.assertIn(name, self.source)
 
     def test_version_bumped(self):
-        self.assertIn('__version__ = "1.0.8"', self.source)
+        self.assertIn('__version__ = "1.0.9"', self.source)
 
     def test_hub_entry_removed(self):
         self.assertNotIn("go_hub", self.source)
