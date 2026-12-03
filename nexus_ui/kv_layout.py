@@ -449,6 +449,7 @@ KV = r"""
             id: search_field
             hint_text: "Szukaj w rozmowach..."
             multiline: False
+            on_text: app.refresh_history_list()
             size_hint_y: None
             height: dp(48)
         ScrollView:

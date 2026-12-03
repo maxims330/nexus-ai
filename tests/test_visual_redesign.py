@@ -38,6 +38,7 @@ class TestVisualRedesign(unittest.TestCase):
             "attach_bar", "messages", "scroll",
         ):
             self.assertIn("id: " + element_id, kv)
+        self.assertIn("on_text: app.refresh_history_list()", kv)
 
 
 if __name__ == "__main__":
