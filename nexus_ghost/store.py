@@ -110,7 +110,8 @@ class GhostHandStore:
                     conn.rollback()
                     return False
                 plan = json.loads(row["pending_plan_json"])
-                if plan.get("plan_id") != plan_id or plan.get("session_id") != session_id or plan.get("consumed"):
+                if (plan.get("plan_id") != plan_id or plan.get("session_id") != session_id
+                        or plan.get("confirmed") or plan.get("consumed")):
                     conn.rollback()
                     return False
                 plan["confirmed"] = True
@@ -141,7 +142,7 @@ class GhostHandStore:
                     conn.rollback()
                     return False
                 plan["consumed"] = True
-                plan["status"] = "executing"
+                plan["status"] = "consumed"
                 conn.execute(
                     """UPDATE sessions SET pending_plan_json = ?, updated_at = datetime('now')
                        WHERE session_id = ?""",
