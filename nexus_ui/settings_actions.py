@@ -48,7 +48,7 @@ class SettingsActionsMixin:
 
             swatch.bind(pos=_paint, size=_paint)
             btn = Factory.NexusButton(
-                text=("✓  " if selected else "○  ") + palette["label"],
+                text=palette["label"],
                 accent=selected,
             )
             btn.bind(on_release=lambda _b, k=key: self.select_theme_instant(k))
