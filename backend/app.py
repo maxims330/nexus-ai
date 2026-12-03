@@ -94,6 +94,7 @@ class ChatRequest(BaseModel):
     preferred_model: str = Field(default="auto", max_length=160)
     response_length: Literal["short", "balanced", "detailed"] = "balanced"
     attachments: list[ChatAttachment] = Field(default_factory=list, max_length=3)
+    diagnostics: str = Field(default="", max_length=20000)
 
     @field_validator("message")
     @classmethod
@@ -224,7 +225,7 @@ def available_models():
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest):
     # Ghost Hand — requires server-issued session token
-    if body.message and any(w in body.message.lower() for w in ("napraw", "potwierd", "confirm", "plan_id")):
+    if body.message and any(w in body.message.lower() for w in ("napraw", "potwierd", "confirm", "plan_id", "mam błąd", "mam blad", "nie działa", "nie dziala", "crash", "wywala", "bug", "error", "raport diagnostyczny")):
         workspace = Path(__file__).resolve().parent.parent
         db_path = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(workspace / "scripts" / "reports" / "ghost_hand.db")))
         sm = get_session_manager(db_path)
@@ -246,7 +247,9 @@ async def chat(body: ChatRequest):
                 core = get_nexus_core()
             except Exception:
                 core = None
-            gh = await handle_ghost_hand_message(body.message, controller, core=core)
+            gh = await handle_ghost_hand_message(
+                body.message, controller, logs=body.diagnostics, core=core
+            )
             if gh:
                 reply = gh["message"]
                 if gh.get("plan_id"):
