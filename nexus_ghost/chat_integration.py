@@ -59,7 +59,7 @@ async def handle_ghost_hand_message(
                                         + ". GitHub Actions automatycznie buduje APK. "
                                         + "Link do pobrania w Chrome (aktywny po zakończeniu builda): "
                                         + publication["release_url"]
-                                        + "\\nStatus kompilacji: "
+                                        + "\nStatus kompilacji: "
                                         + publication["actions_url"]
                                     )
                                 else:
@@ -119,11 +119,11 @@ async def handle_ghost_hand_message(
                 "source_files_included": list((diag.get("source_context") or {}).keys()),
             }
             result["message"] = (
-                "RAPORT DIAGNOSTYCZNY\\n"
-                + diagnostic_report + "\\n\\n"
-                + "Gałąź bazowa: " + str(diag.get("current_branch") or "nieznana") + "\\n"
-                + "Logi aplikacji: " + ("zebrane" if diag.get("logs_provided") else "brak lokalnych logów") + "\\n"
-                + "Pliki źródłowe do analizy: " + str(len(diag.get("source_context") or {})) + "\\n\\n"
+                "RAPORT DIAGNOSTYCZNY\n"
+                + diagnostic_report + "\n\n"
+                + "Gałąź bazowa: " + str(diag.get("current_branch") or "nieznana") + "\n"
+                + "Logi aplikacji: " + ("zebrane" if diag.get("logs_provided") else "brak lokalnych logów") + "\n"
+                + "Pliki źródłowe do analizy: " + str(len(diag.get("source_context") or {})) + "\n\n"
                 + result.get("message", "")
             )
             return result
