@@ -39,7 +39,11 @@ async def handle_ghost_hand_message(
     )
     if match:
         plan_id = match.group(1)
-        if controller.confirm_plan(plan_id):
+        already_confirmed = (
+            controller.is_confirmed_for(plan_id)
+            and not (controller.pending_plan or {}).get("consumed")
+        )
+        if controller.confirm_plan(plan_id) or already_confirmed:
             worktree_created = False
             try:
                 branch = f"ghost-hand-{plan_id[:8]}"
