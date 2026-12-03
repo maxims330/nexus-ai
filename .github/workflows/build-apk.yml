@@ -111,8 +111,10 @@ jobs:
 
       - name: Parse Kivy UI layout on the build host
         run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libmtdev1
           python -m pip install "kivy==2.3.2"
-          KIVY_NO_ARGS=1 python - <<'PY'
+          xvfb-run -a env KIVY_NO_ARGS=1 python - <<'PY'
           from pathlib import Path
 
           widgets_source = Path("nexus_ui/widgets.py").read_text(encoding="utf-8")
