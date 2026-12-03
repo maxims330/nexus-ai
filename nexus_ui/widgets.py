@@ -11,6 +11,7 @@ from kivy.uix.button import Button
 from kivy.graphics import RoundedRectangle
 from kivy.uix.widget import Widget
 from kivy.graphics import Color, Ellipse, Line
+import re
 
 
 class ChatInput(TextInput):
@@ -37,10 +38,49 @@ class ChatInput(TextInput):
 class ChatEntry(BoxLayout):
     role = StringProperty("assistant")
     content = StringProperty("")
+    markup_content = StringProperty("")
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.history_index = -1
+        self._refresh_markup()
+
+    def on_content(self, *_args):
+        self._refresh_markup()
+
+    def _refresh_markup(self):
+        try:
+            from kivy.utils import escape_markup
+            safe = escape_markup(str(self.content or ""))
+        except Exception:
+            safe = str(self.content or "").replace("[", "&bl;").replace("]", "&br;")
+        pattern = re.compile(r"https?://[^\\s<>]+")
+        def linkify(match):
+            raw = match.group(0)
+            url = raw.rstrip(".,;:!?)]}")
+            suffix = raw[len(url):]
+            return "[ref=" + url + "][color=#B9A5FF]" + url + "[/color][/ref]" + suffix
+        self.markup_content = pattern.sub(linkify, safe)
+
+    def open_link(self, url: str):
+        value = str(url or "").strip()
+        if not value.startswith(("https://", "http://")):
+            return
+        try:
+            from jnius import autoclass
+            activity = autoclass("org.kivy.android.PythonActivity").mActivity
+            Intent = autoclass("android.content.Intent")
+            Uri = autoclass("android.net.Uri")
+            intent = Intent(Intent.ACTION_VIEW, Uri.parse(value))
+            intent.setPackage("com.android.chrome")
+            try:
+                activity.startActivity(intent)
+            except Exception:
+                fallback = Intent(Intent.ACTION_VIEW, Uri.parse(value))
+                activity.startActivity(fallback)
+        except Exception:
+            import webbrowser
+            webbrowser.open(value)
         self._hold_event = None
         self._hold_touch_uid = None
 
