@@ -49,7 +49,7 @@ async def generate_patch_for_plan(plan: dict, diagnostics: dict, core=None) -> O
             "Zmieniaj tylko pliki w nexus_ui/, nexus_core/, backend/, nexus_ghost/ lub tests/. "
             "Nie używaj ścieżek absolutnych ani .. . Zwróć wyłącznie patch.\n\n"
             f"Plan: {plan.get('message_excerpt', '')}\n"
-            f"Diagnostyka: {str(diagnostics)[:2000]}"
+            f"Diagnostyka i kontekst kodu: {str(diagnostics)[:18000]}"
         )
         result = await core.answer(prompt, preferred_model="auto")
         text = (result.get("answer") or result.get("reply") or "") if isinstance(result, dict) else str(result)
