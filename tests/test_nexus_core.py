@@ -45,7 +45,7 @@ class NexusCoreTests(unittest.TestCase):
 
     def test_rejects_groq_even_when_model_is_listed_as_free(self):
         groq = ProviderConfig(
-            "openrouter", "https://openrouter.ai/api/v1", "key", "openrouter/free",
+            "groq", "https://api.groq.com/openai/v1", "key", "openai/gpt-oss-20b",
             free_tier_only=True,
         )
         with self.assertRaises(ValueError):
@@ -91,7 +91,7 @@ class NexusCoreTests(unittest.TestCase):
 
     def test_rejects_provider_not_marked_free_on_free_host(self):
         bad = ProviderConfig(
-            "groq", "https://api.groq.com/openai/v1", "key", "openai/gpt-oss-20b",
+            "openrouter", "https://openrouter.ai/api/v1", "key", "openrouter/free",
             free_tier_only=False,
         )
         with self.assertRaises(ValueError):
