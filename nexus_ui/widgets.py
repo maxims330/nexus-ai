@@ -7,6 +7,8 @@ from kivy.properties import StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.screenmanager import Screen
 from kivy.uix.textinput import TextInput
+from kivy.uix.widget import Widget
+from kivy.graphics import Color, Ellipse, Line
 
 
 class ChatInput(TextInput):
@@ -87,3 +89,31 @@ class SettingsDrawer(BoxLayout):
     """Legacy side drawer kept for compatibility during transition."""
 
     pass
+
+
+class NexusLogo(Widget):
+    """Resolution-independent NEXUS monogram used across the redesigned app."""
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.bind(pos=self._redraw, size=self._redraw)
+        Clock.schedule_once(self._redraw, 0)
+
+    def _redraw(self, *_args):
+        self.canvas.clear()
+        x, y, w, h = self.x, self.y, self.width, self.height
+        if w <= 0 or h <= 0:
+            return
+        cx, cy = x + w / 2, y + h / 2
+        r = min(w, h) * 0.47
+        with self.canvas:
+            Color(0.055, 0.035, 0.13, 1)
+            Ellipse(pos=(cx-r, cy-r), size=(2*r, 2*r))
+            Color(0.48, 0.36, 0.96, 1)
+            Line(circle=(cx, cy, r*0.88), width=max(1.2, dp(1.5)))
+            Color(0.78, 0.70, 1.0, 1)
+            Line(points=[cx-r*0.40, cy-r*0.48, cx-r*0.40, cy+r*0.48,
+                         cx+r*0.40, cy-r*0.48, cx+r*0.40, cy+r*0.48],
+                 width=max(2.2, dp(3.2)), cap="round", joint="round")
+            Color(0.58, 0.43, 1.0, 1)
+            Line(points=[cx-r*0.40, cy+r*0.48, cx+r*0.40, cy-r*0.48],
+                 width=max(2.2, dp(3.2)), cap="round")
