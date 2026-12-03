@@ -3,7 +3,7 @@ services:
     name: nexus-ai-backend
     runtime: python
     plan: free
-    branch: feature/nexus-mobile-integration
+    branch: feature/nexus-models-ghost-hand
     buildCommand: pip install -r backend/requirements.txt
     startCommand: uvicorn backend.app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
@@ -17,3 +17,7 @@ services:
         sync: false
       - key: NEXUS_JUDGE_PROVIDER
         value: openrouter-free
+      - key: NEXUS_GITHUB_REPOSITORY
+        value: maxims330/nexus-ai
+      - key: NEXUS_GITHUB_TOKEN
+        sync: false
