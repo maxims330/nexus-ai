@@ -28,6 +28,13 @@ class TestVisualRedesign(unittest.TestCase):
         for glyph in ("⚙", "◷", "↑", "⌂", "☰", "➤"):
             self.assertNotIn(glyph, kv)
 
+    def test_font_dependent_action_glyphs_are_removed(self):
+        app = (ROOT / "nexus_ui" / "app.py").read_text(encoding="utf-8")
+        actions = (ROOT / "nexus_ui" / "settings_actions.py").read_text(encoding="utf-8")
+        for glyph in ("➤", "…", "◆", "✓", "○"):
+            self.assertNotIn(glyph, app)
+            self.assertNotIn(glyph, actions)
+
     def test_empty_chat_has_a_real_welcome_view(self):
         kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
         base = (ROOT / "nexus_ui" / "app_base.py").read_text(encoding="utf-8")
