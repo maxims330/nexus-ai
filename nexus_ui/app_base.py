@@ -17,6 +17,7 @@ from kivy.uix.widget import Widget
 from nexus_ui.conversations import ConversationStore
 from nexus_ui.kv_layout import KV
 from nexus_ui.settings_mixin import SettingsMixin
+from nexus_ui.settings_actions import SettingsActionsMixin
 from nexus_ui.storage import (
     DEFAULT_SETTINGS,
     is_valid_backend_url,
@@ -43,7 +44,7 @@ from nexus_ui.widgets import (
 )
 
 
-class NexusAppBase(SettingsMixin, App):
+class NexusAppBase(SettingsActionsMixin, SettingsMixin, App):
     title = "NEXUS AI"
 
     c_bg = ListProperty([0.018, 0.012, 0.040, 1])
