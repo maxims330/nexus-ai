@@ -31,6 +31,14 @@ class FullFlowCorePassingTests(unittest.TestCase):
         self.assertNotIn("supersecretvalue", diag["logs_excerpt"])
         self.assertNotIn("anothersecret", diag["logs_excerpt"])
 
+    def test_plan_retains_source_context_for_patch_generation(self):
+        source_dir = self.tmp / "nexus_ui"
+        source_dir.mkdir()
+        (source_dir / "app.py").write_text("def example():\\n    return True\\n")
+        diag = self.ctrl.collect_diagnostics(logs="RuntimeError: example")
+        plan = self.ctrl.analyze_and_plan("napraw błąd", diag)
+        self.assertIn("nexus_ui/app.py", plan["diagnostics"]["source_context"])
+
     def test_passed_core_reaches_generator(self):
         """Prove the exact same CORE object is passed through to the generator."""
         core = MagicMock()
