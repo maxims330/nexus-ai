@@ -62,6 +62,28 @@ async def generate_patch_for_plan(plan: dict, diagnostics: dict, core=None) -> O
         return None
 
 
+async def diagnose_plan(plan: dict, diagnostics: dict, core=None) -> str:
+    """Return a concise, evidence-based Polish diagnosis before attempting a patch."""
+    if core is None or not hasattr(core, "answer"):
+        return "Nie można jeszcze wskazać przyczyny: NEXUS CORE nie jest dostępny."
+    try:
+        prompt = (
+            "Przeanalizuj diagnostykę aplikacji Android/Python. Napisz po polsku krótki raport: "
+            "1) co faktycznie nie działa, 2) dowody z logów/kodu, 3) najbardziej prawdopodobna "
+            "przyczyna, 4) zakres bezpiecznej poprawki. Oddziel fakty od hipotez. "
+            "Jeśli danych brakuje, napisz to wprost. Nie twierdź, że naprawa już się udała. "
+            "Maksymalnie 5 punktów.\n\n"
+            f"Zgłoszenie: {plan.get('message_excerpt', '')}\n"
+            f"Diagnostyka: {str(diagnostics)[:18000]}"
+        )
+        result = await core.answer(prompt, preferred_model="auto")
+        report = (result.get("answer") or result.get("reply") or "") if isinstance(result, dict) else str(result)
+        report = report.strip()
+        return report[:2200] if report else "Model nie zwrócił raportu diagnostycznego."
+    except Exception as exc:
+        return "Analiza diagnostyczna nie powiodła się (" + type(exc).__name__ + ")."
+
+
 def describe_limitation() -> str:
     return (
         "Ghost Hand przygotował izolowane środowisko. "
