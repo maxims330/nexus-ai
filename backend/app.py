@@ -94,6 +94,7 @@ class ChatRequest(BaseModel):
     custom_instructions: str = Field(default="", max_length=2000)
     preferred_model: str = Field(default="auto", max_length=160)
     response_length: Literal["short", "balanced", "detailed"] = "balanced"
+    multi_brain: bool = False
     attachments: list[ChatAttachment] = Field(default_factory=list, max_length=3)
     diagnostics: str = Field(default="", max_length=20000)
 
@@ -381,6 +382,7 @@ async def chat(body: ChatRequest):
             preferred_model=body.preferred_model,
             response_length=body.response_length,
             user_content_override=user_content,
+            multi_brain=body.multi_brain,
         )
     except NexusCoreError as exc:
         safe = sanitize_provider_error_for_log(str(exc))
