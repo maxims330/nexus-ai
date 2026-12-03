@@ -2,12 +2,14 @@ from functools import lru_cache
 import logging
 import os
 import re
+import hmac
 import subprocess
 from datetime import datetime, timezone
 from typing import Any, Literal
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from backend.attachments import build_user_content, sanitize_attachments
@@ -19,6 +21,26 @@ from nexus_ghost.sessions import get_session_manager
 
 app = FastAPI(title="NEXUS AI Backend", version="0.5.0")
 logger = logging.getLogger("nexus.backend")
+
+def _client_auth_error(provided_token: str | None):
+    expected = os.environ.get("NEXUS_CLIENT_TOKEN", "").strip()
+    if not expected:
+        return 503, "Uwierzytelnianie klienta nie jest skonfigurowane na serwerze."
+    provided = (provided_token or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        return 401, "Brak lub nieprawidłowy token klienta NEXUS."
+    return None
+
+
+@app.middleware("http")
+async def enforce_client_auth(request: Request, call_next):
+    if request.url.path in {"/chat", "/models", "/ghost/session"}:
+        failure = _client_auth_error(request.headers.get("x-nexus-client-token"))
+        if failure:
+            status_code, detail = failure
+            code = "client_auth_not_configured" if status_code == 503 else "invalid_client_token"
+            return JSONResponse(status_code=status_code, content={"detail": detail, "code": code})
+    return await call_next(request)
 
 _PROVIDER_ERROR_LOG_MAX = 400
 
@@ -181,6 +203,7 @@ def health():
         "service": "nexus-ai",
         "engine": "NEXUS CORE",
         "api_version": app.version,
+        "client_auth_configured": bool(os.environ.get("NEXUS_CLIENT_TOKEN", "").strip()),
     }
     payload.update(_core_status())
     payload.update(_ghost_hand_status())
