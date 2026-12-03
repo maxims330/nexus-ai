@@ -1,4 +1,6 @@
 import asyncio
+
+# CI validation branch for current AutoRepair implementation.
 import unittest
 from unittest.mock import AsyncMock, MagicMock
 
