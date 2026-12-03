@@ -102,7 +102,7 @@ class NexusAppBase(SettingsActionsMixin, SettingsMixin, App):
         self.history = list(active.get("messages") or [])
         legacy_memory = sanitize_memory(load_json(self.memory_path, []))
         self.memory_store = LongTermMemory(data_dir / "nexus_memory.sqlite3")
-        if legacy_memory and not self.memory_store.list(1):
+        if legacy_memory:
             self.memory_store.import_legacy(legacy_memory)
         self.memory = [item["content"] for item in self.memory_store.list(50)]
         self.pending_attachments: list[dict] = []
