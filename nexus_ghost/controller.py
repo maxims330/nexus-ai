@@ -89,9 +89,21 @@ class GhostHandController:
         return any(t in text for t in triggers)
 
     def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
+        safe_logs = re.sub(
+            r"(?i)(bearer\s+|api[_-]?key\s*[:=]\s*|token\s*[:=]\s*)([^\s,;]+)",
+            r"\1[REDACTED]",
+            (logs or ""),
+        )
+        for secret_pattern in (
+            r"(?i)sk-[a-zA-Z0-9_-]{8,}",
+            r"(?i)or-v1-[a-zA-Z0-9_-]{8,}",
+            r"(?i)gsk_[a-zA-Z0-9_-]{8,}",
+            r"(?i)xai-[a-zA-Z0-9_-]{8,}",
+        ):
+            safe_logs = re.sub(secret_pattern, "[REDACTED]", safe_logs)
         diag: Dict[str, Any] = {
             "logs_provided": bool(logs),
-            "logs_excerpt": re.sub(r"(?i)(bearer\s+|api[_-]?key\s*[:=]\s*|token\s*[:=]\s*)([^\s,;]+)", r"\1[REDACTED]", (logs or ""))[:8000],
+            "logs_excerpt": safe_logs[:8000],
             "git_status": self._run_git(["status", "--porcelain"]),
             "current_branch": self._run_git(["rev-parse", "--abbrev-ref", "HEAD"]),
             "head": self._run_git(["rev-parse", "HEAD"]),
