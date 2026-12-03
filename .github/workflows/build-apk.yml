@@ -21,6 +21,7 @@ on:
       - integration/nexus-unified-2026-11
       - feature/nexus-mobile-integration
       - feature/nexus-personality-v1
+      - feature/nexus-models-ghost-hand
       - fix/chat-keyboard-ux
 
 jobs:
