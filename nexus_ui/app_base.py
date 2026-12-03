@@ -6,6 +6,7 @@ from pathlib import Path
 import logging
 import sys
 import threading
+import faulthandler
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -79,13 +80,28 @@ class NexusAppBase(SettingsActionsMixin, SettingsMixin, App):
         data_dir.mkdir(parents=True, exist_ok=True)
         self.runtime_log_path = data_dir / "nexus_runtime.log"
         self.runtime_logger = logging.getLogger("NEXUS.runtime")
-        self.runtime_logger.setLevel(logging.ERROR)
+        self.runtime_logger.setLevel(logging.INFO)
         self.runtime_logger.propagate = False
         if not any(getattr(h, "baseFilename", None) == str(self.runtime_log_path) for h in self.runtime_logger.handlers):
             runtime_handler = logging.FileHandler(self.runtime_log_path, encoding="utf-8")
-            runtime_handler.setLevel(logging.ERROR)
-            runtime_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+            runtime_handler.setLevel(logging.INFO)
+            runtime_handler.setFormatter(logging.Formatter(
+                "%(asctime)s %(levelname)s [%(threadName)s] %(message)s"
+            ))
             self.runtime_logger.addHandler(runtime_handler)
+
+        # Keep a process-fatal/native crash log open inside Android's private
+        # app data directory. faulthandler writes there even when Python hooks
+        # cannot run (for example SIGSEGV or a native extension abort).
+        self.native_crash_log_path = data_dir / "nexus-native-crash.log"
+        try:
+            self._native_crash_log_handle = self.native_crash_log_path.open("a", encoding="utf-8")
+            faulthandler.enable(file=self._native_crash_log_handle, all_threads=True)
+        except Exception:
+            self.runtime_logger.exception("Could not enable native crash traceback capture")
+
+        self.last_operation = "app_startup"
+        self.runtime_logger.info("NEXUS runtime started")
         previous_excepthook = sys.excepthook
         self._previous_excepthook = previous_excepthook
 
@@ -192,6 +208,8 @@ class NexusAppBase(SettingsActionsMixin, SettingsMixin, App):
         return self.root_layout
 
     def _run_startup_task(self, task_name: str, callback) -> None:
+        self.last_operation = "startup:" + str(task_name)
+        self.runtime_logger.info("Starting operation: %s", self.last_operation)
         try:
             callback()
         except Exception:
