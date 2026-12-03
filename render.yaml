@@ -17,6 +17,8 @@ services:
         sync: false
       - key: NEXUS_JUDGE_PROVIDER
         value: openrouter-free
+      - key: NEXUS_CLIENT_TOKEN
+        sync: false
       - key: NEXUS_GITHUB_REPOSITORY
         value: maxims330/nexus-ai
       - key: NEXUS_GITHUB_TOKEN
