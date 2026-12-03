@@ -39,3 +39,5 @@ CI note: legacy theme assertion updated to validate the mint palette in this bra
 - Added regression checks for settings callback wiring, stale IDs, and legacy icon glyphs.
 - Android build and device runtime validation remain pending.
 - CI now parses the KV layout with Kivy on the build host before running regression tests and building the APK.
+
+CI trigger after 1.0.9 merge: build the merged app source on the model-integration branch, including Kivy KV parsing, Python regression tests, APK signing/package checks and artifact upload. Device runtime validation remains a separate required check.
