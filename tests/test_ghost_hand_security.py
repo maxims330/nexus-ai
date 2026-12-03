@@ -26,7 +26,8 @@ class SecurityTests(unittest.TestCase):
     def test_cannot_guess_or_hijack(self):
         token = self.sm.issue_token()
         self.assertFalse(self.sm.validate(token + "x"))
-        self.assertFalse(self.sm.validate(token[:-1] + "A"))
+        replacement = "A" if token[-1] != "A" else "B"
+        self.assertFalse(self.sm.validate(token[:-1] + replacement))
 
     def test_atomic_confirm_single_use(self):
         session = self.sm.issue_token()
