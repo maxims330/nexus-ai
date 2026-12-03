@@ -38,6 +38,26 @@ class CoreIntegrationTests(unittest.TestCase):
         )
         self.assertIsNone(result)
 
+    def test_rejects_unsafe_old_file_path(self):
+        bad_patch = """diff --git a/nexus_ui/safe.py b/nexus_ui/safe.py
+--- a/../../outside.py
++++ b/nexus_ui/safe.py
+@@ -1 +1 @@
+-old
++new
+"""
+        self.assertFalse(validate_unified_diff(bad_patch)[0])
+
+    def test_rejects_traversal_in_git_diff_header(self):
+        bad_patch = """diff --git a/../../outside.py b/nexus_ui/safe.py
+--- a/nexus_ui/safe.py
++++ b/nexus_ui/safe.py
+@@ -1 +1 @@
+-old
++new
+"""
+        self.assertFalse(validate_unified_diff(bad_patch)[0])
+
     def test_no_core_returns_none(self):
         result = asyncio.new_event_loop().run_until_complete(
             generate_patch_for_plan({}, {})

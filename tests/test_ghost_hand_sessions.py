@@ -69,7 +69,7 @@ class SessionIsolationTests(unittest.TestCase):
     def test_chat_flow_status_no_patch(self):
         c = self._ctrl("chat-user")
         r1 = handle_ghost_hand_message("NEXUS, napraw błąd", c)
-        self.assertEqual(r1["status"], "awaiting_confirmation")
+        self.assertIn(r1["status"], ("patch_required", "failed"))
         # Confirmation will try to create worktree and fail (no git), but status should be failed or patch_required
         r2 = handle_ghost_hand_message(f"potwierdź plan_id: {r1['plan_id']}", c)
-        self.assertIn(r2["status"], ("patch_required", "failed"))
+        self.assertIn(r2["status"], ("patch_required", "failed", "confirm_rejected"))

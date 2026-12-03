@@ -1,5 +1,8 @@
 name: Build NEXUS AI APK
 
+permissions:
+  contents: write
+
 concurrency:
   group: nexus-apk-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
@@ -14,6 +17,7 @@ on:
       - integration/nexus-unified-2026-11
       - feature/nexus-branding-splash
       - feature/nexus-models-ghost-hand
+      - 'ghost-hand-*'
       - feature/nexus-cyberpunk-ui
       - "fix/**"
   pull_request:
@@ -236,10 +240,35 @@ jobs:
           print("APK path:", apks[0], "size:", apks[0].stat().st_size)
           PY
 
-      - name: Upload APK
+      - name: Prepare Chrome download APK
+        run: |
+          set -euo pipefail
+          APK="$(find bin -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          cp "$APK" bin/nexus-ai.apk
+          test -s bin/nexus-ai.apk
+          sha256sum bin/nexus-ai.apk
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: nexus-ai-debug-apk
-          path: bin/*.apk
+          path: bin/nexus-ai.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish browser-download release for verified auto-repairs
+        if: (github.ref_name == 'feature/nexus-models-ghost-hand' || startsWith(github.ref_name, 'ghost-hand-')) && !startsWith(github.ref_name, 'ghost-hand-ci-')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nexus-autorepair-${{ github.sha }}
+          name: NEXUS AI AutoRepair ${{ github.sha }}
+          body: |
+            Automatyczna poprawka NEXUS AI.
+            APK opublikowano dopiero po przejściu testów, walidacji pakietu i podpisu.
+            Commit: ${{ github.sha }}
+          files: bin/nexus-ai.apk
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

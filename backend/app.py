@@ -2,6 +2,7 @@ from functools import lru_cache
 import logging
 import os
 import re
+import subprocess
 from datetime import datetime, timezone
 from typing import Any, Literal
 from pathlib import Path
@@ -94,6 +95,7 @@ class ChatRequest(BaseModel):
     preferred_model: str = Field(default="auto", max_length=160)
     response_length: Literal["short", "balanced", "detailed"] = "balanced"
     attachments: list[ChatAttachment] = Field(default_factory=list, max_length=3)
+    diagnostics: str = Field(default="", max_length=20000)
 
     @field_validator("message")
     @classmethod
@@ -121,6 +123,35 @@ class ChatResponse(BaseModel):
 @lru_cache(maxsize=1)
 def get_nexus_core() -> NexusCore:
     return NexusCore.from_env()
+
+
+def _ghost_hand_status() -> dict:
+    workspace = Path(__file__).resolve().parent.parent
+    git_available = (workspace / ".git").exists()
+    github_token_configured = bool(os.environ.get("NEXUS_GITHUB_TOKEN", "").strip())
+    branch = ""
+    if git_available:
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=workspace, capture_output=True, text=True, timeout=5,
+            )
+            if result.returncode == 0:
+                branch = result.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            branch = ""
+    branch_allowed = branch in (
+        "feature/nexus-models-ghost-hand",
+        "feature/nexus-ui-redesign-phase1",
+    )
+    return {
+        "ghost_hand_enabled": True,
+        "git_workspace_available": git_available,
+        "git_branch": branch or None,
+        "git_branch_allowed": branch_allowed,
+        "github_publish_configured": github_token_configured,
+        "autorepair_ready": git_available and branch_allowed and github_token_configured,
+    }
 
 
 def _core_status() -> dict:
@@ -151,6 +182,7 @@ def health():
         "api_version": app.version,
     }
     payload.update(_core_status())
+    payload.update(_ghost_hand_status())
     return payload
 
 
@@ -224,7 +256,7 @@ def available_models():
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest):
     # Ghost Hand — requires server-issued session token
-    if body.message and any(w in body.message.lower() for w in ("napraw", "potwierd", "confirm", "plan_id")):
+    if body.message and any(w in body.message.lower() for w in ("napraw", "potwierd", "confirm", "plan_id", "mam błąd", "mam blad", "nie działa", "nie dziala", "crash", "wywala", "bug", "error", "raport diagnostyczny")):
         workspace = Path(__file__).resolve().parent.parent
         db_path = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(workspace / "scripts" / "reports" / "ghost_hand.db")))
         sm = get_session_manager(db_path)
@@ -246,7 +278,9 @@ async def chat(body: ChatRequest):
                 core = get_nexus_core()
             except Exception:
                 core = None
-            gh = await handle_ghost_hand_message(body.message, controller, core=core)
+            gh = await handle_ghost_hand_message(
+                body.message, controller, logs=body.diagnostics, core=core
+            )
             if gh:
                 reply = gh["message"]
                 if gh.get("plan_id"):

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
+import re
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -75,19 +76,66 @@ class GhostHandController:
             "fix the error",
             "fix bug",
             "napraw to",
+            "mam błąd",
+            "mam blad",
+            "nie działa",
+            "nie dziala",
+            "crash",
+            "wywala",
+            "bug",
+            "error",
+            "raport diagnostyczny",
         )
         return any(t in text for t in triggers)
 
     def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
+        safe_logs = re.sub(
+            r"(?i)(bearer\s+|api[_-]?key\s*[:=]\s*|token\s*[:=]\s*)([^\s,;]+)",
+            r"\1[REDACTED]",
+            (logs or ""),
+        )
+        for secret_pattern in (
+            r"(?i)sk-[a-zA-Z0-9_-]{8,}",
+            r"(?i)or-v1-[a-zA-Z0-9_-]{8,}",
+            r"(?i)gsk_[a-zA-Z0-9_-]{8,}",
+            r"(?i)xai-[a-zA-Z0-9_-]{8,}",
+        ):
+            safe_logs = re.sub(secret_pattern, "[REDACTED]", safe_logs)
         diag: Dict[str, Any] = {
             "logs_provided": bool(logs),
-            "logs_excerpt": (logs or "")[:1500],
+            "logs_excerpt": safe_logs[:8000],
             "git_status": self._run_git(["status", "--porcelain"]),
             "current_branch": self._run_git(["rev-parse", "--abbrev-ref", "HEAD"]),
             "head": self._run_git(["rev-parse", "HEAD"]),
             "recent_commits": self._run_git(["log", "--oneline", "-5"]),
         }
-        self.history.append({"action": "diagnostics", "data": diag})
+        # Give the repair model real, bounded source context instead of asking it to
+        # invent a patch from an error message alone.
+        source_context = {}
+        total_chars = 0
+        for relative in (
+            "nexus_ui/app.py",
+            "nexus_ui/app_base.py",
+            "nexus_ui/storage.py",
+            "nexus_ghost/chat_integration.py",
+            "nexus_ghost/controller.py",
+            "backend/app.py",
+        ):
+            candidate = self.workspace / relative
+            try:
+                if candidate.is_file():
+                    source = candidate.read_text(encoding="utf-8", errors="replace")
+                    source = source[:5000]
+                    if total_chars + len(source) > 18000:
+                        break
+                    source_context[relative] = source
+                    total_chars += len(source)
+            except OSError:
+                continue
+        diag["source_context"] = source_context
+        self.history.append({"action": "diagnostics", "data": {
+            key: value for key, value in diag.items() if key != "source_context"
+        }})
         self._save_state()
         return diag
 
@@ -104,10 +152,22 @@ class GhostHandController:
             "requires_confirmation": True,
             "confirmed": False,
             "max_attempts": self.MAX_ATTEMPTS,
+            "diagnostics": {
+                "logs_excerpt": diagnostics.get("logs_excerpt", ""),
+                "logs_provided": bool(diagnostics.get("logs_provided")),
+                "git_status": diagnostics.get("git_status", "")[:2000],
+                "current_branch": diagnostics.get("current_branch", "")[:200],
+                "head": diagnostics.get("head", "")[:100],
+                "recent_commits": diagnostics.get("recent_commits", "")[:1200],
+                "source_context": diagnostics.get("source_context", {}),
+            },
         }
         self.pending_plan = plan
         self.confirmed_plan_id = None
-        self.history.append({"action": "plan", "plan": plan})
+        self.history.append({
+            "action": "plan",
+            "plan": {key: value for key, value in plan.items() if key != "diagnostics"},
+        })
         self._save_state()
         return plan
 
@@ -284,6 +344,85 @@ class GhostHandController:
             self._save_state()
             return summary
 
+    def publish_worktree(self) -> Dict[str, Any]:
+        """Commit and push a tested repair branch; never push to the base branch."""
+        import base64
+        import os
+
+        if not self.worktree_path or not self.worktree_path.exists() or not self.worktree_branch:
+            return {"published": False, "error": "Brak aktywnego worktree."}
+        if self.operation_status != "fixed" or not self.patch_applied_this_operation:
+            return {"published": False, "error": "Publikacja wymaga poprawki i zaliczonych testów."}
+        token = os.environ.get("NEXUS_GITHUB_TOKEN", "").strip()
+        repository = os.environ.get("NEXUS_GITHUB_REPOSITORY", "maxims330/nexus-ai").strip()
+        if not token:
+            return {"published": False, "error": "Brak NEXUS_GITHUB_TOKEN w konfiguracji backendu."}
+        if repository != "maxims330/nexus-ai":
+            return {"published": False, "error": "Repozytorium docelowe nie jest dozwolone."}
+        try:
+            status = subprocess.run(
+                ["git", "status", "--porcelain"],
+                cwd=self.worktree_path, check=True, capture_output=True, text=True,
+            ).stdout.splitlines()
+            changed = []
+            for line in status:
+                path = line[3:].strip()
+                if not path or not any(path.startswith(prefix) for prefix in (
+                    "nexus_ui/", "nexus_core/", "backend/", "nexus_ghost/", "tests/"
+                )):
+                    return {"published": False, "error": "Wykryto zmianę poza dozwolonymi katalogami."}
+                changed.append(path)
+            if not changed:
+                return {"published": False, "error": "Brak zmian do opublikowania."}
+            subprocess.run(["git", "add", "--"] + changed, cwd=self.worktree_path, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "config", "user.name", "NEXUS AutoRepair"],
+                cwd=self.worktree_path, check=True, capture_output=True,
+            )
+            subprocess.run(
+                ["git", "config", "user.email", "nexus-autorepair@users.noreply.github.com"],
+                cwd=self.worktree_path, check=True, capture_output=True,
+            )
+            subprocess.run(
+                ["git", "commit", "-m", "NEXUS AutoRepair: verified fix"],
+                cwd=self.worktree_path, check=True, capture_output=True, text=True,
+            )
+            commit_sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=self.worktree_path,
+                check=True, capture_output=True, text=True,
+            ).stdout.strip()
+            auth = base64.b64encode(("x-access-token:" + token).encode()).decode()
+            remote = f"https://github.com/{repository}.git"
+            push_env = os.environ.copy()
+            push_env["GIT_CONFIG_COUNT"] = "1"
+            push_env["GIT_CONFIG_KEY_0"] = "http.extraheader"
+            push_env["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + auth
+            subprocess.run(
+                ["git", "push", remote, f"HEAD:refs/heads/{self.worktree_branch}"],
+                cwd=self.worktree_path, env=push_env, check=True,
+                capture_output=True, text=True, timeout=90,
+            )
+            self.operation_status = "published"
+            self.history.append({
+                "action": "repair_branch_published",
+                "branch": self.worktree_branch,
+                "commit": commit_sha,
+                "changed_files": changed,
+            })
+            self._save_state()
+            return {
+                "published": True,
+                "branch": self.worktree_branch,
+                "commit": commit_sha,
+                "changed_files": changed,
+                "release_url": f"https://github.com/{repository}/releases/download/nexus-autorepair-{commit_sha}/nexus-ai.apk",
+                "actions_url": f"https://github.com/{repository}/actions?query=branch%3A{self.worktree_branch}",
+            }
+        except Exception as exc:
+            self.history.append({"action": "publish_failed", "error": type(exc).__name__})
+            self._save_state()
+            return {"published": False, "error": f"Nie udało się opublikować poprawki ({type(exc).__name__})."}
+
     def rollback(self) -> None:
         """Remove worktree and the branch we created, if safe."""
         if self.worktree_path and self.worktree_path.exists():
@@ -335,8 +474,9 @@ class GhostHandController:
             "max_attempts": self.MAX_ATTEMPTS,
             "session_id": self.session_id,
             "note": "Ghost Hand nie deklaruje sukcesu bez zastosowanego patcha i przejścia testów. "
-                    "Zmiany pozostają w izolowanym worktree. Main i produkcja nie są modyfikowane. "
-                    "Automatyczne generowanie patchy nie jest zaimplementowane.",
+                    "Patch jest przygotowywany przez NEXUS CORE w izolowanym worktree. "
+                    "Po zaliczeniu testów może zostać wypchnięty na osobną gałąź i uruchomić GitHub Actions. "
+                    "Main i produkcja nie są modyfikowane automatycznie.",
         }
 
     def _run_git(self, args: List[str]) -> str:

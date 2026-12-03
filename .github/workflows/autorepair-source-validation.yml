@@ -1,0 +1,68 @@
+name: NEXUS AutoRepair Source Validation
+
+on:
+  push:
+    branches:
+      - "ci-autorepair-check-*"
+  pull_request:
+    branches:
+      - feature/nexus-models-ghost-hand
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Compile mobile Python source
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import py_compile
+          for path in sorted(Path("nexus_ui").glob("*.py")):
+              py_compile.compile(str(path), doraise=True)
+          py_compile.compile("main.py", doraise=True)
+          print("Python source syntax passed.")
+          PY
+
+      - name: Run regression suite
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m pip install requests httpx2
+          python -m unittest discover -s tests -v
+
+      - name: Parse complete Kivy layout
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libmtdev1
+          python -m pip install "kivy==2.3.2"
+          xvfb-run -a env KIVY_NO_ARGS=1 python - <<'PY'
+          from pathlib import Path
+          from kivy.lang import Builder
+          from kivy.factory import Factory
+          import nexus_ui.widgets as widgets
+          from nexus_ui.kv_layout import KV
+
+          names = (
+              "ChatEntry", "ChatScreen", "HistoryScreen", "SettingsDrawer",
+              "SettingsScreen", "SplashScreen", "NexusLogo", "NexusIconButton",
+          )
+          for name in names:
+              try:
+                  Factory.get(name)
+              except Exception:
+                  Factory.register(name, cls=getattr(widgets, name))
+          Builder.load_string(KV, filename="nexus_ui/kv_layout.py")
+          assert "on_ref_press: root.open_link(args[1])" in KV
+          assert "setPackage(\"com.android.chrome\")" in Path("nexus_ui/widgets.py").read_text(encoding="utf-8")
+          print("Kivy layout and Chrome link interaction parsed.")
+          PY

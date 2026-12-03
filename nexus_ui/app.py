@@ -1,4 +1,5 @@
 import threading
+import logging
 from pathlib import Path
 
 import requests
@@ -206,7 +207,33 @@ class NexusApp(NexusAppBase):
             "preferred_model": settings_snapshot.get("preferred_model", "auto"),
             "response_length": length,
         }
+        lower_message = message.lower()
+        repair_intent = any(term in lower_message for term in (
+            "napraw", "mam błąd", "mam blad", "nie działa", "nie dziala",
+            "crash", "wywala", "bug", "error", "raport diagnostyczny",
+        ))
         try:
+            session_token = str(settings_snapshot.get("ghost_session_token") or "").strip()
+            if repair_intent and not session_token:
+                session_response = requests.post(base + "/ghost/session", timeout=20)
+                session_response.raise_for_status()
+                session_token = str(session_response.json().get("session_token") or "").strip()
+                if len(session_token) < 32:
+                    raise ValueError("Serwer nie zwrócił prawidłowej sesji autonaprawy.")
+                Clock.schedule_once(
+                    lambda _dt, token=session_token: self._save_ghost_session_token(token), 0
+                )
+            if session_token:
+                payload["session_id"] = session_token
+            if repair_intent:
+                log_path = getattr(self, "runtime_log_path", None)
+                if log_path and Path(log_path).is_file():
+                    try:
+                        with Path(log_path).open("r", encoding="utf-8", errors="replace") as handle:
+                            handle.seek(max(0, Path(log_path).stat().st_size - 14000))
+                            payload["diagnostics"] = handle.read()[-12000:]
+                    except OSError:
+                        payload["diagnostics"] = ""
             response = requests.post(base + "/chat", json=payload, timeout=90)
             if response.status_code >= 400:
                 detail = ""
@@ -219,6 +246,24 @@ class NexusApp(NexusAppBase):
                     response=response,
                 )
             data = response.json()
+            if any(
+                isinstance(item, dict) and item.get("code") == "invalid_session"
+                for item in (data.get("errors") or [])
+            ):
+                # Render may restart and lose its ephemeral Ghost Hand SQLite file.
+                # Refresh the opaque token once, then retry the same request.
+                session_response = requests.post(base + "/ghost/session", timeout=20)
+                session_response.raise_for_status()
+                session_token = str(session_response.json().get("session_token") or "").strip()
+                if len(session_token) < 32:
+                    raise ValueError("Nie udało się odnowić sesji autonaprawy.")
+                payload["session_id"] = session_token
+                Clock.schedule_once(
+                    lambda _dt, token=session_token: self._save_ghost_session_token(token), 0
+                )
+                response = requests.post(base + "/chat", json=payload, timeout=90)
+                response.raise_for_status()
+                data = response.json()
             answer = normalize_reply(str(data.get("reply", "")))
             if not is_usable_reply(answer):
                 raise ValueError(
@@ -232,6 +277,7 @@ class NexusApp(NexusAppBase):
             }
             Clock.schedule_once(lambda _dt: self._show_reply(answer, report), 0)
         except requests.exceptions.SSLError:
+            logging.getLogger("NEXUS.runtime").exception("NEXUS backend SSL failure")
             Clock.schedule_once(
                 lambda _dt: self._show_error(
                     "Błąd SSL przy połączeniu HTTPS. Sprawdź certyfikat serwera."
@@ -239,6 +285,7 @@ class NexusApp(NexusAppBase):
                 0,
             )
         except requests.exceptions.ConnectionError:
+            logging.getLogger("NEXUS.runtime").exception("NEXUS backend connection failure")
             Clock.schedule_once(
                 lambda _dt: self._show_error(
                     "Brak połączenia z backendem. Sprawdź internet i adres HTTPS."
@@ -246,15 +293,22 @@ class NexusApp(NexusAppBase):
                 0,
             )
         except requests.exceptions.Timeout:
+            logging.getLogger("NEXUS.runtime").exception("NEXUS backend request timeout")
             Clock.schedule_once(
                 lambda _dt: self._show_error("Serwer nie odpowiedział na czas (timeout)."),
                 0,
             )
         except (requests.RequestException, ValueError) as exc:
+            logging.getLogger("NEXUS.runtime").exception("NEXUS request failed")
             Clock.schedule_once(
                 lambda _dt, e=str(exc)[:180]: self._show_error("Błąd odpowiedzi: " + e),
                 0,
             )
+
+    def _save_ghost_session_token(self, token: str) -> None:
+        if token and len(token) >= 32:
+            self.settings["ghost_session_token"] = token
+            self.persist()
 
     def _show_reply(self, answer, report=None) -> None:
         self.last_model_report = report or self.last_model_report
