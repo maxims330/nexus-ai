@@ -6,6 +6,8 @@ Statuses used:
 - patch_required
 - testing
 - fixed
+- fixed_unpublished
+- build_queued
 - failed
 """
 
