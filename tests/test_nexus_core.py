@@ -50,15 +50,16 @@ class NexusCoreTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             NexusCore([groq])
-    def test_accepts_verified_cloudflare_free_model(self):
+    def test_rejects_quota_based_cloudflare_free_tier(self):
         cloudflare = ProviderConfig(
             "cloudflare",
             "https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1",
             "token",
             "@cf/zai-org/glm-4.7-flash",
+            free_tier_only=True,
         )
-        self.assertEqual(NexusCore([cloudflare]).providers[0].name, "cloudflare")
-
+        with self.assertRaises(ValueError):
+            NexusCore([cloudflare])
     def test_rejects_placeholder_cloudflare_account_id(self):
         bad = ProviderConfig(
             "cloudflare",
