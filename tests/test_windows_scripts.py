@@ -149,8 +149,17 @@ class WindowsScriptsTests(unittest.TestCase):
         self.assertIn("8765", text)
         self.assertIn("SecureStringToBSTR", text)
         self.assertIn("ZeroFreeBSTR", text)
+        self.assertIn("RandomNumberGenerator", text)
+        self.assertIn("$env:NEXUS_CLIENT_TOKEN", text)
         self.assertNotRegex(text, r"Set-Content.*API_KEY", re.I)
         self.assertNotIn(".env", text)
+
+    def test_personality_tester_prompts_for_client_token(self):
+        text = self._read("run-personality-test.ps1")
+        self.assertIn("client_auth_configured", text)
+        self.assertIn("Read-Host", text)
+        self.assertIn("NEXUS_CLIENT_TOKEN", text)
+        self.assertIn("SecureStringToBSTR", text)
 
     def test_start_backend_provider_json_matches_engine_allowlist(self):
         text = self._read("start-backend.ps1")
