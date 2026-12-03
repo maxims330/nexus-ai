@@ -157,9 +157,11 @@ class WindowsScriptsTests(unittest.TestCase):
         self.assertIn("openrouter/free", text)
         self.assertIn("https://openrouter.ai/api/v1", text)
         self.assertIn("OPENROUTER_API_KEY", text)
-        self.assertIn("openai/gpt-oss-20b", text)
-        self.assertIn("https://api.groq.com/openai/v1", text)
-        self.assertIn("GROQ_API_KEY", text)
+        self.assertIn("openrouter/free", text)
+        self.assertIn("https://openrouter.ai/api/v1", text)
+        self.assertIn("OPENROUTER_API_KEY", text)
+        self.assertIn("supports_vision", text)
+        self.assertNotIn("api.groq.com", text)
 
     def test_check_env_does_not_echo_secret_values(self):
         text = self._read("check-env.ps1")
