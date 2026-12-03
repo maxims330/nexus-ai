@@ -166,6 +166,9 @@ class NexusIconButton(Button):
                     a = math.radians(angle)
                     Line(points=[cx+math.cos(a)*s*0.92, cy+math.sin(a)*s*0.92,
                                  cx+math.cos(a)*s*1.28, cy+math.sin(a)*s*1.28], width=width, cap="round")
+            elif self.icon == "back":
+                Line(points=[cx+s*0.9, cy, cx-s*0.9, cy, cx-s*0.15, cy+s*0.75], width=width, cap="round", joint="round")
+                Line(points=[cx-s*0.9, cy, cx-s*0.15, cy-s*0.75], width=width, cap="round", joint="round")
             elif self.icon == "send":
                 Line(points=[cx-s*1.1, cy, cx+s*1.05, cy, cx+s*0.25, cy+s*0.8], width=width, cap="round", joint="round")
                 Line(points=[cx+s*1.05, cy, cx+s*0.25, cy-s*0.8], width=width, cap="round", joint="round")
