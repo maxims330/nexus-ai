@@ -78,6 +78,8 @@ class RuntimeFixesMixin:
         ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
         if "api_url" in ids:
             ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
+        if "client_token" in ids:
+            ids.client_token.text = self.settings.get("client_token", "")
         if "custom_instructions" in ids:
             ids.custom_instructions.text = self.settings.get("custom_instructions", "")
         if "theme_select" in ids:
