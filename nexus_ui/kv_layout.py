@@ -18,12 +18,12 @@ KV = r"""
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(16)]
+            radius: [dp(19)]
     canvas.after:
         Color:
             rgba: app.c_accent_line if self.accent else app.c_divider
         Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(16))
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(19))
             width: dp(1.0)
 
 <NexusField@TextInput>:
@@ -42,12 +42,12 @@ KV = r"""
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(14)]
+            radius: [dp(17)]
     canvas.after:
         Color:
             rgba: app.c_divider
         Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(14))
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(17))
             width: dp(0.9)
 
 <NexusSpinner@Spinner>:
@@ -100,16 +100,16 @@ KV = r"""
     spacing: dp(8)
     canvas.before:
         Color:
-            rgba: app.c_panel
+            rgba: app.c_card
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(18)]
+            radius: [dp(22)]
     canvas.after:
         Color:
             rgba: app.c_divider
         Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(18))
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(22))
             width: dp(0.8)
 
 <SplashScreen>:
@@ -125,13 +125,10 @@ KV = r"""
                 pos: self.pos
                 size: self.size
         Widget:
-        Image:
-            source: "assets/nexus_icon.png"
+        NexusLogo:
             size_hint: None, None
-            size: dp(112), dp(112)
+            size: dp(124), dp(124)
             pos_hint: {"center_x": 0.5}
-            allow_stretch: True
-            keep_ratio: True
         Label:
             text: "NEXUS"
             font_size: "30sp"
@@ -140,7 +137,7 @@ KV = r"""
             size_hint_y: None
             height: dp(42)
         Label:
-            text: "TWÓJ ASYSTENT AI"
+            text: "INTELIGENTNY SYSTEM OSOBISTY"
             font_size: "11sp"
             bold: True
             color: app.c_accent_line
@@ -148,7 +145,7 @@ KV = r"""
             height: dp(22)
         Label:
             id: startup_error
-            text: "Uruchamiam..."
+            text: "ŁĄCZĘ MODUŁY NEXUS CORE"
             font_size: "11sp"
             color: app.c_muted
             size_hint_y: None
@@ -210,8 +207,8 @@ KV = r"""
 
         BoxLayout:
             size_hint_y: None
-            height: dp(62)
-            spacing: dp(9)
+            height: dp(72)
+            spacing: dp(10)
             padding: dp(8), dp(6)
             canvas.before:
                 Color:
@@ -220,12 +217,9 @@ KV = r"""
                     pos: self.pos
                     size: self.size
                     radius: [dp(18)]
-            Image:
-                source: "assets/nexus_icon.png"
+            NexusLogo:
                 size_hint: None, None
-                size: dp(38), dp(38)
-                allow_stretch: True
-                keep_ratio: True
+                size: dp(44), dp(44)
             BoxLayout:
                 orientation: "vertical"
                 spacing: dp(1)
@@ -245,10 +239,10 @@ KV = r"""
                     valign: "top"
                     text_size: self.size
             NexusButton:
-                text: "◷"
-                font_size: "19sp"
+                text: "HIST"
+                font_size: "10sp"
                 size_hint_x: None
-                width: dp(40)
+                width: dp(48)
                 on_release: app.go_history()
             NexusButton:
                 text: "+"
@@ -258,10 +252,10 @@ KV = r"""
                 accent: True
                 on_release: app.new_conversation()
             NexusButton:
-                text: "⚙"
-                font_size: "18sp"
+                text: "UST"
+                font_size: "10sp"
                 size_hint_x: None
-                width: dp(40)
+                width: dp(48)
                 on_release: app.go_settings()
 
         BoxLayout:
@@ -272,15 +266,12 @@ KV = r"""
             spacing: dp(10)
             Widget:
                 size_hint_y: 1
-            Image:
-                source: "assets/nexus_icon.png"
+            NexusLogo:
                 size_hint: None, None
-                size: dp(76), dp(76)
+                size: dp(92), dp(92)
                 pos_hint: {"center_x": 0.5}
-                allow_stretch: True
-                keep_ratio: True
             Label:
-                text: "Cześć. Jestem NEXUS."
+                text: "Witaj w NEXUS"
                 size_hint_y: None
                 height: dp(36)
                 font_size: "22sp"
@@ -289,7 +280,7 @@ KV = r"""
                 halign: "center"
                 text_size: self.size
             Label:
-                text: "Co dziś ogarniamy?"
+                text: "Jedno miejsce. Cały Twój workflow."
                 size_hint_y: None
                 height: dp(26)
                 font_size: "16sp"
@@ -297,7 +288,7 @@ KV = r"""
                 halign: "center"
                 text_size: self.size
             Label:
-                text: "Pisz normalnie. Pomogę Ci przeanalizować, zaplanować albo po prostu pogadać."
+                text: "Rozmawiaj, analizuj, twórz i ogarniaj projekty. Zaczynamy."
                 size_hint_y: None
                 height: dp(44)
                 font_size: "12sp"
@@ -350,7 +341,7 @@ KV = r"""
             id: status
             text: root.status_text
             size_hint_y: None
-            height: dp(22) if root.status_text.strip() else dp(0)
+            height: dp(26) if root.status_text.strip() else dp(0)
             font_size: "10sp"
             color: app.c_muted
             halign: "left"
@@ -367,8 +358,8 @@ KV = r"""
         BoxLayout:
             id: composer
             size_hint_y: None
-            height: dp(66)
-            spacing: dp(8)
+            height: dp(72)
+            spacing: dp(9)
             padding: dp(7), dp(7)
             canvas.before:
                 Color:
@@ -413,7 +404,7 @@ KV = r"""
                 on_release: app.send_message()
 
         Label:
-            text: "NEXUS AI  ·  Twoje miejsce do myślenia"
+            text: "N E X U S   /   INTELLIGENCE SYSTEM"
             size_hint_y: None
             height: dp(14)
             font_size: "9sp"
@@ -435,12 +426,12 @@ KV = r"""
                 size: self.size
         BoxLayout:
             size_hint_y: None
-            height: dp(60)
-            spacing: dp(8)
+            height: dp(72)
+            spacing: dp(10)
             BoxLayout:
                 orientation: "vertical"
                 Label:
-                    text: "Twoje rozmowy"
+                    text: "CENTRUM ROZMÓW"
                     font_size: "21sp"
                     bold: True
                     color: app.c_text
@@ -448,7 +439,7 @@ KV = r"""
                     valign: "bottom"
                     text_size: self.size
                 Label:
-                    text: "Wróć do wcześniejszych tematów"
+                    text: "Wszystkie zapisane konwersacje"
                     font_size: "11sp"
                     color: app.c_muted
                     halign: "left"
@@ -501,7 +492,7 @@ KV = r"""
             BoxLayout:
                 orientation: "vertical"
                 Label:
-                    text: "Ustawienia"
+                    text: "PERSONALIZACJA"
                     font_size: "21sp"
                     bold: True
                     color: app.c_text
@@ -509,7 +500,7 @@ KV = r"""
                     valign: "bottom"
                     text_size: self.size
                 Label:
-                    text: "Dopasuj NEXUSA do siebie"
+                    text: "Skonfiguruj swoje środowisko NEXUS"
                     font_size: "11sp"
                     color: app.c_muted
                     halign: "left"
@@ -532,9 +523,9 @@ KV = r"""
 
                 NexusSettingsCard:
                     NexusSectionLabel:
-                        text: "WYGLĄD"
+                        text: "01  /  WYGLĄD I MOTYW"
                     NexusCaption:
-                        text: "Wybierz klimat aplikacji. Zmiana działa od razu."
+                        text: "Paleta kolorystyczna jest stosowana natychmiast w całej aplikacji."
                     GridLayout:
                         id: theme_tiles
                         cols: 1
@@ -546,9 +537,9 @@ KV = r"""
 
                 NexusSettingsCard:
                     NexusSectionLabel:
-                        text: "TWÓJ ASYSTENT"
+                        text: "02  /  PROFIL ASYSTENTA"
                     NexusCaption:
-                        text: "Nadaj mu nazwę i własne instrukcje."
+                        text: "Ustaw tożsamość, styl rozmowy i własne reguły działania."
                     NexusField:
                         id: assistant_name
                         hint_text: "Nazwa asystenta"
@@ -566,9 +557,9 @@ KV = r"""
 
                 NexusSettingsCard:
                     NexusSectionLabel:
-                        text: "MODELE I ODPOWIEDZI"
+                        text: "03  /  INTELIGENCJA I MODELE"
                     NexusCaption:
-                        text: "Wybierz model lub zostaw inteligentny dobór."
+                        text: "Dobierz model, głębokość analizy i sposób generowania odpowiedzi."
                     NexusSpinner:
                         id: model_select
                         text: "Automatyczny (zalecany)"
@@ -597,9 +588,9 @@ KV = r"""
 
                 NexusSettingsCard:
                     NexusSectionLabel:
-                        text: "POŁĄCZENIE"
+                        text: "04  /  POŁĄCZENIE"
                     NexusCaption:
-                        text: "Adres backendu musi używać bezpiecznego HTTPS."
+                        text: "Bezpieczny adres API serwera NEXUS CORE."
                     NexusField:
                         id: api_url
                         hint_text: "https://adres-serwera"
@@ -615,7 +606,7 @@ KV = r"""
 
                 NexusSettingsCard:
                     NexusSectionLabel:
-                        text: "PAMIĘĆ I HISTORIA"
+                        text: "05  /  PAMIĘĆ I DANE"
                     NexusButton:
                         text: "Zarządzaj pamięcią"
                         size_hint_y: None
