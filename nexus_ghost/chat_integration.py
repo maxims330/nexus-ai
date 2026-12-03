@@ -122,32 +122,28 @@ async def handle_ghost_hand_message(
         diag = controller.collect_diagnostics(logs=logs)
         plan = controller.analyze_and_plan(text, diag)
         diagnostic_report = await diagnose_plan(plan, diag, core=core)
-        # A repair request authorizes work in an isolated branch. Main and production
-        # remain untouched; only a tested branch can trigger the APK workflow.
-        result = await handle_ghost_hand_message(
-            "potwierdź plan_id: " + plan["plan_id"], controller, logs=logs, core=core
-        )
-        if result:
-            result["diagnostics_summary"] = {
-                "logs_present": diag.get("logs_provided"),
-                "current_branch": diag.get("current_branch"),
-                "git_status": (diag.get("git_status") or "")[:200],
-                "source_files_included": list((diag.get("source_context") or {}).keys()),
-            }
-            result["message"] = (
+        # Creating a plan is not consent to execute it. Keep it pending until
+        # the user explicitly sends its plan_id back for confirmation.
+        return {
+            "ghost_hand": True,
+            "status": "awaiting_confirmation",
+            "message": (
                 "RAPORT DIAGNOSTYCZNY\n"
                 + diagnostic_report + "\n\n"
                 + "Gałąź bazowa: " + str(diag.get("current_branch") or "nieznana") + "\n"
                 + "Logi aplikacji: " + ("zebrane" if diag.get("logs_provided") else "brak lokalnych logów") + "\n"
                 + "Pliki źródłowe do analizy: " + str(len(diag.get("source_context") or {})) + "\n\n"
-                + result.get("message", "")
-            )
-            return result
-        return {
-            "ghost_hand": True,
-            "status": "failed",
-            "message": "Utworzono raport, ale nie udało się uruchomić izolowanej naprawy.",
+                + "Plan naprawy " + str(plan["plan_id"]) + " został przygotowany. "
+                + "Nie wprowadzono żadnych zmian. Aby rozpocząć, wyślij: potwierdź plan_id: "
+                + str(plan["plan_id"])
+            ),
             "plan_id": plan["plan_id"],
+            "diagnostics_summary": {
+                "logs_present": diag.get("logs_provided"),
+                "current_branch": diag.get("current_branch"),
+                "git_status": (diag.get("git_status") or "")[:200],
+                "source_files_included": list((diag.get("source_context") or {}).keys()),
+            },
         }
 
     return None
