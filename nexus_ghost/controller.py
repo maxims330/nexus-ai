@@ -374,6 +374,17 @@ class GhostHandController:
             test_files = list((self.worktree_path / "tests").glob("test_ghost_hand*.py"))
             if not test_files:
                 raise GhostHandError("Nie znaleziono testów regresyjnych Ghost Hand.")
+            # Do not expose production credentials or Python injection hooks to
+            # model-generated test code executed inside the repair worktree.
+            test_env = os.environ.copy()
+            for key in list(test_env):
+                upper = key.upper()
+                if any(marker in upper for marker in (
+                    "API_KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH",
+                    "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONINSPECT",
+                    "LD_PRELOAD", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                )):
+                    test_env.pop(key, None)
             compile_result = subprocess.run(
                 [
                     "python3", "-m", "compileall", "-q",
@@ -383,6 +394,7 @@ class GhostHandController:
                 capture_output=True,
                 text=True,
                 timeout=60,
+                env=test_env,
             )
             if compile_result.returncode != 0:
                 raise GhostHandError(
@@ -398,6 +410,7 @@ class GhostHandController:
                 capture_output=True,
                 text=True,
                 timeout=180,
+                env=test_env,
             )
             test_output = (result.stdout or "") + "\n" + (result.stderr or "")
             ran_match = re.search(r"Ran\s+(\d+)\s+tests?", test_output)
