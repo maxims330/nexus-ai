@@ -325,6 +325,7 @@ class NexusCore:
         preferred_model: str = "auto",
         response_length: str = "balanced",
         user_content_override: Any = None,
+        multi_brain: bool = False,
     ) -> Dict[str, Any]:
         question = (question or "").strip()
         if not question and user_content_override is None:
@@ -360,17 +361,24 @@ class NexusCore:
                 raise NexusCoreError("Selected model is not configured on this NEXUS server")
 
         is_multimodal = isinstance(user_content, list)
-        use_single_model = (
-            selected_provider is not None
-            or is_multimodal
-            or self._is_quick_message(question)
-            or not self._needs_deep_analysis(question)
-        )
-        selected_providers = (
-            [selected_provider]
-            if selected_provider is not None
-            else (self.providers[:1] if use_single_model else self.providers)
-        )
+        vision_providers = [p for p in self.providers if p.supports_vision]
+        if is_multimodal:
+            if selected_provider is not None and not selected_provider.supports_vision:
+                raise NexusCoreError(
+                    "Wybrany model nie obsługuje analizy obrazów. Wybierz model z obsługą vision lub tryb automatyczny."
+                )
+            if selected_provider is None and not vision_providers:
+                raise NexusCoreError(
+                    "Na serwerze nie skonfigurowano modelu z obsługą obrazów."
+                )
+            eligible_providers = [selected_provider] if selected_provider else vision_providers
+            selected_providers = eligible_providers if multi_brain else eligible_providers[:1]
+        elif selected_provider is not None:
+            selected_providers = [selected_provider]
+        elif multi_brain or self._needs_deep_analysis(question):
+            selected_providers = list(self.providers)
+        else:
+            selected_providers = self.providers[:1]
         tasks = [
             asyncio.to_thread(self._chat_completion, provider, messages, max_tokens)
             for provider in selected_providers
@@ -384,6 +392,25 @@ class NexusCore:
                 errors.append({"model": provider.name, "error": str(result)})
             else:
                 answers.append({"model": provider.name, "answer": result})
+
+        # Ordinary chat uses one primary model for speed, but a failed primary
+        # must not take down the whole assistant when another provider is configured.
+        # Image requests may only fail over to providers explicitly marked vision-capable.
+        if not answers and selected_provider is None:
+            fallback_pool = vision_providers if is_multimodal else self.providers
+            attempted = {p.name for p in selected_providers}
+            for provider in fallback_pool:
+                if provider.name in attempted:
+                    continue
+                try:
+                    fallback_answer = await asyncio.to_thread(
+                        self._chat_completion, provider, messages, max_tokens
+                    )
+                except Exception as err:
+                    errors.append({"model": provider.name, "error": str(err)})
+                    continue
+                answers.append({"model": provider.name, "answer": fallback_answer})
+                break
 
         if not answers:
             raise NexusCoreError(
