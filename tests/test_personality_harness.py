@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 
@@ -76,6 +78,35 @@ class PersonalityHarnessTests(unittest.TestCase):
             self.assertIn(item["role"], ("user", "assistant"))
             self.assertIsInstance(item["content"], str)
 
+    def test_post_chat_requires_and_sends_client_token(self):
+        original = self.mod.CLIENT_TOKEN
+        self.mod.CLIENT_TOKEN = "T" * 48
+        captured = {}
+        class Response:
+            def read(self):
+                return b"{}"
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+        def fake_urlopen(request, timeout=0):
+            captured["header"] = request.get_header("X-nexus-client-token")
+            return Response()
+        try:
+            with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                self.mod._post_chat({"message": "test"})
+            self.assertEqual(captured["header"], "T" * 48)
+        finally:
+            self.mod.CLIENT_TOKEN = original
+
+    def test_post_chat_rejects_missing_client_token(self):
+        original = self.mod.CLIENT_TOKEN
+        self.mod.CLIENT_TOKEN = ""
+        try:
+            with self.assertRaises(RuntimeError):
+                self.mod._post_chat({"message": "test"})
+        finally:
+            self.mod.CLIENT_TOKEN = original
     def test_redact_strips_secret_shaped_keys(self):
         sample = {"reply": "ok", "api_key": "sk-secret", "nested": {"token": "abc"}}
         redacted = self.mod._redact(sample)
