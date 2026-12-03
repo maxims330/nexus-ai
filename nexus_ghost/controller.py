@@ -6,6 +6,7 @@ and survives process restarts. Confirmation is bound to session_id + plan_id.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import re
