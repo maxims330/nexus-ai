@@ -30,17 +30,23 @@ async def handle_ghost_hand_message(
     text = (message or "").strip()
     lower = text.lower()
 
-    # Confirmation path
-    if any(w in lower for w in ("potwierdź", "potwierdz", "confirm", "tak")):
-        match = re.search(r"([a-f0-9]{8,})", text)
-        if match:
-            plan_id = match.group(1)
-            if controller.confirm_plan(plan_id):
+    # Confirmation requires the exact explicit command. Ordinary phrases such as
+    # "potwierdzonego problemu" must never consume a pending repair plan.
+    match = re.search(
+        r"(?:^|\\s)(?:potwierdź|potwierdz|confirm)\\s+plan_id\\s*[:=]\\s*([a-f0-9]{8,})\\b",
+        text,
+        re.IGNORECASE,
+    )
+    if match:
+        plan_id = match.group(1)
+        if controller.confirm_plan(plan_id):
                 worktree_created = False
                 try:
                     branch = f"ghost-hand-{plan_id[:8]}"
                     wt = controller.create_isolated_worktree(branch)
                     worktree_created = True
+                    if not controller.consume_confirmation(plan_id):
+                        raise RuntimeError("Nie udało się bezpiecznie zużyć potwierdzenia planu.")
                     patch = await generate_patch_for_plan(
                         controller.pending_plan or {},
                         (controller.pending_plan or {}).get("diagnostics", {}),
