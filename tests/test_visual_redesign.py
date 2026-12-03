@@ -10,6 +10,24 @@ class TestVisualRedesign(unittest.TestCase):
         self.assertIn('"label":"INDIGO CORE"', source)
         self.assertIn('"accent":(0.285, 0.185, 0.690, 1.0)', source)
 
+    def test_vector_logo_and_launcher_assets_are_indigo(self):
+        widgets = (ROOT / "nexus_ui" / "widgets.py").read_text(encoding="utf-8")
+        kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
+        icon = (ROOT / "assets" / "nexus_icon.svg").read_text(encoding="utf-8")
+        splash = (ROOT / "assets" / "nexus_background.svg").read_text(encoding="utf-8")
+        self.assertIn("class NexusLogo", widgets)
+        self.assertIn("class NexusIconButton", widgets)
+        self.assertIn('icon: "history"', kv)
+        self.assertIn('icon: "settings"', kv)
+        self.assertIn('icon: "send"', kv)
+        self.assertIn("#100a28", icon)
+        self.assertIn("#100a25", splash)
+
+    def test_legacy_symbol_icons_are_not_used_in_kv(self):
+        kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
+        for glyph in ("⚙", "◷", "↑", "⌂", "☰", "➤"):
+            self.assertNotIn(glyph, kv)
+
     def test_empty_chat_has_a_real_welcome_view(self):
         kv = (ROOT / "nexus_ui" / "kv_layout.py").read_text(encoding="utf-8")
         base = (ROOT / "nexus_ui" / "app_base.py").read_text(encoding="utf-8")
