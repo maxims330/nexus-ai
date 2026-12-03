@@ -92,6 +92,26 @@ KV = r"""
     valign: "middle"
     text_size: self.width, None
 
+<NexusSettingsCard@BoxLayout>:
+    orientation: "vertical"
+    size_hint_y: None
+    height: self.minimum_height
+    padding: dp(14)
+    spacing: dp(8)
+    canvas.before:
+        Color:
+            rgba: app.c_panel
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(18)]
+    canvas.after:
+        Color:
+            rgba: app.c_divider
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(18))
+            width: dp(0.8)
+
 <SplashScreen>:
     name: "splash"
     BoxLayout:
@@ -503,103 +523,109 @@ KV = r"""
         ScrollView:
             do_scroll_x: False
             bar_width: dp(3)
+            bar_color: app.c_divider
             BoxLayout:
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
                 spacing: dp(12)
 
-                NexusSectionLabel:
-                    text: "WYGLĄD"
-                NexusCaption:
-                    text: "Wybierz klimat aplikacji. Zmiana działa od razu."
-                GridLayout:
-                    id: theme_tiles
-                    cols: 1
-                    size_hint_y: None
-                    height: self.minimum_height
-                    spacing: dp(7)
-                    row_default_height: dp(52)
-                    row_force_default: True
+                NexusSettingsCard:
+                    NexusSectionLabel:
+                        text: "WYGLĄD"
+                    NexusCaption:
+                        text: "Wybierz klimat aplikacji. Zmiana działa od razu."
+                    GridLayout:
+                        id: theme_tiles
+                        cols: 1
+                        size_hint_y: None
+                        height: self.minimum_height
+                        spacing: dp(7)
+                        row_default_height: dp(52)
+                        row_force_default: True
 
-                NexusSectionLabel:
-                    text: "TWÓJ ASYSTENT"
-                NexusCaption:
-                    text: "Nadaj mu nazwę i własne instrukcje."
-                NexusField:
-                    id: assistant_name
-                    hint_text: "Nazwa asystenta"
-                    multiline: False
-                    size_hint_y: None
-                    height: dp(48)
-                    on_text: app.autosave_profile_fields()
-                NexusField:
-                    id: custom_instructions
-                    hint_text: "Jak NEXUS ma odpowiadać? Wpisz własne instrukcje..."
-                    multiline: True
-                    size_hint_y: None
-                    height: dp(104)
-                    on_text: app.autosave_profile_fields()
+                NexusSettingsCard:
+                    NexusSectionLabel:
+                        text: "TWÓJ ASYSTENT"
+                    NexusCaption:
+                        text: "Nadaj mu nazwę i własne instrukcje."
+                    NexusField:
+                        id: assistant_name
+                        hint_text: "Nazwa asystenta"
+                        multiline: False
+                        size_hint_y: None
+                        height: dp(48)
+                        on_text: app.autosave_profile_fields()
+                    NexusField:
+                        id: custom_instructions
+                        hint_text: "Jak NEXUS ma odpowiadać? Wpisz własne instrukcje..."
+                        multiline: True
+                        size_hint_y: None
+                        height: dp(104)
+                        on_text: app.autosave_profile_fields()
 
-                NexusSectionLabel:
-                    text: "MODELE I ODPOWIEDZI"
-                NexusCaption:
-                    text: "Wybierz model lub zostaw inteligentny dobór."
-                NexusSpinner:
-                    id: model_select
-                    text: "Automatyczny (zalecany)"
-                    values: ("Automatyczny (zalecany)",)
-                    on_text: app.autosave_from_spinners()
-                NexusButton:
-                    text: "Odśwież dostępne modele"
-                    size_hint_y: None
-                    height: dp(44)
-                    on_release: app.refresh_available_models()
-                NexusSpinner:
-                    id: response_length
-                    text: "Zwykła długość"
-                    values: ("Krótka odpowiedź", "Zwykła długość", "Szczegółowa odpowiedź")
-                    on_text: app.autosave_from_spinners()
-                NexusSpinner:
-                    id: thinking_mode
-                    text: "Tryb zwykły"
-                    values: ("Tryb szybki", "Tryb zwykły", "Tryb intensywny")
-                    on_text: app.autosave_from_spinners()
-                NexusSpinner:
-                    id: multi_brain
-                    text: "Wyłączone"
-                    values: ("Wyłączone", "Włączone")
-                    on_text: app.autosave_from_spinners()
+                NexusSettingsCard:
+                    NexusSectionLabel:
+                        text: "MODELE I ODPOWIEDZI"
+                    NexusCaption:
+                        text: "Wybierz model lub zostaw inteligentny dobór."
+                    NexusSpinner:
+                        id: model_select
+                        text: "Automatyczny (zalecany)"
+                        values: ("Automatyczny (zalecany)",)
+                        on_text: app.autosave_from_spinners()
+                    NexusButton:
+                        text: "Odśwież dostępne modele"
+                        size_hint_y: None
+                        height: dp(44)
+                        on_release: app.refresh_available_models()
+                    NexusSpinner:
+                        id: response_length
+                        text: "Zwykła długość"
+                        values: ("Krótka odpowiedź", "Zwykła długość", "Szczegółowa odpowiedź")
+                        on_text: app.autosave_from_spinners()
+                    NexusSpinner:
+                        id: thinking_mode
+                        text: "Tryb zwykły"
+                        values: ("Tryb szybki", "Tryb zwykły", "Tryb intensywny")
+                        on_text: app.autosave_from_spinners()
+                    NexusSpinner:
+                        id: multi_brain
+                        text: "Wyłączone"
+                        values: ("Wyłączone", "Włączone")
+                        on_text: app.autosave_from_spinners()
 
-                NexusSectionLabel:
-                    text: "POŁĄCZENIE"
-                NexusCaption:
-                    text: "Adres backendu musi używać bezpiecznego HTTPS."
-                NexusField:
-                    id: api_url
-                    hint_text: "https://adres-serwera"
-                    multiline: False
-                    size_hint_y: None
-                    height: dp(48)
-                NexusButton:
-                    text: "Zapisz adres i sprawdź połączenie"
-                    accent: True
-                    size_hint_y: None
-                    height: dp(48)
-                    on_release: app.save_connection_settings()
+                NexusSettingsCard:
+                    NexusSectionLabel:
+                        text: "POŁĄCZENIE"
+                    NexusCaption:
+                        text: "Adres backendu musi używać bezpiecznego HTTPS."
+                    NexusField:
+                        id: api_url
+                        hint_text: "https://adres-serwera"
+                        multiline: False
+                        size_hint_y: None
+                        height: dp(48)
+                    NexusButton:
+                        text: "Zapisz adres i sprawdź połączenie"
+                        accent: True
+                        size_hint_y: None
+                        height: dp(48)
+                        on_release: app.save_connection_settings()
 
-                NexusSectionLabel:
-                    text: "PAMIĘĆ I HISTORIA"
-                NexusButton:
-                    text: "Zarządzaj pamięcią"
-                    size_hint_y: None
-                    height: dp(44)
-                    on_release: app.open_memory_manager()
-                NexusButton:
-                    text: "Wyczyść aktywną rozmowę"
-                    size_hint_y: None
-                    height: dp(44)
-                    on_release: app.confirm_clear_history()
+                NexusSettingsCard:
+                    NexusSectionLabel:
+                        text: "PAMIĘĆ I HISTORIA"
+                    NexusButton:
+                        text: "Zarządzaj pamięcią"
+                        size_hint_y: None
+                        height: dp(44)
+                        on_release: app.open_memory_manager()
+                    NexusButton:
+                        text: "Wyczyść aktywną rozmowę"
+                        size_hint_y: None
+                        height: dp(44)
+                        on_release: app.confirm_clear_history()
                 Widget:
                     size_hint_y: None
                     height: dp(22)

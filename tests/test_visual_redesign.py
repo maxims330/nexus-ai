@@ -39,6 +39,7 @@ class TestVisualRedesign(unittest.TestCase):
         ):
             self.assertIn("id: " + element_id, kv)
         self.assertIn("on_text: app.refresh_history_list()", kv)
+        self.assertIn("<NexusSettingsCard@BoxLayout>", kv)
 
 
 if __name__ == "__main__":
