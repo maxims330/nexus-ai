@@ -63,6 +63,21 @@ class SessionIsolationTests(unittest.TestCase):
         c.invalidate_confirmation()
         self.assertFalse(c.is_confirmed_for(plan["plan_id"]))
 
+    def test_failed_setup_keeps_confirmation_retryable_without_reconfirming(self):
+        c = self._ctrl("retry-user")
+        plan = c.analyze_and_plan("napraw", c.collect_diagnostics())
+        command = f"potwierdź plan_id: {plan['plan_id']}"
+
+        first = handle_ghost_hand_message(command, c)
+        self.assertEqual(first["status"], "failed")
+        self.assertTrue(c.is_confirmed_for(plan["plan_id"]))
+        self.assertFalse(c.pending_plan.get("consumed", False))
+
+        second = handle_ghost_hand_message(command, c)
+        self.assertEqual(second["status"], "failed")
+        self.assertTrue(c.is_confirmed_for(plan["plan_id"]))
+        self.assertFalse(c.pending_plan.get("consumed", False))
+
     def test_manager_requires_real_session(self):
         mgr = GhostHandManager(self.workspace, self.db)
         with self.assertRaises(ValueError):
