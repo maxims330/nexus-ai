@@ -8,9 +8,9 @@ class NexusCoreTests(unittest.TestCase):
     def provider(self, name="test"):
         return ProviderConfig(
             name=name,
-            base_url="https://api.groq.com/openai/v1",
+            base_url="https://openrouter.ai/api/v1",
             api_key="test-key",
-            model="openai/gpt-oss-20b",
+            model="openrouter/free",
             free_tier_only=True,
         )
 
@@ -19,7 +19,7 @@ class NexusCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             NexusCore([bad])
 
-    def test_accepts_gemini_openai_compatible_endpoint(self):
+    def test_rejects_paid_gemini_endpoint(self):
         gemini = ProviderConfig(
             "gemini",
             "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -27,11 +27,11 @@ class NexusCoreTests(unittest.TestCase):
             "gemini-2.0-flash",
             free_tier_only=False,
         )
-        self.assertEqual(NexusCore([gemini]).providers[0].name, "gemini")
-
+        with self.assertRaises(ValueError):
+            NexusCore([gemini])
     def test_rejects_insecure_http_endpoint(self):
         bad = ProviderConfig(
-            "insecure", "http://api.groq.com/openai/v1", "key", "model"
+            "insecure", "http://openrouter.ai/api/v1", "key", "model"
         )
         with self.assertRaises(ValueError):
             NexusCore([bad])
@@ -43,13 +43,13 @@ class NexusCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             NexusCore([bad])
 
-    def test_rejects_paid_or_unknown_groq_model(self):
-        bad = ProviderConfig(
-            "groq-paid", "https://api.groq.com/openai/v1", "key", "llama-3.3-70b-versatile"
+    def test_rejects_groq_even_when_model_is_listed_as_free(self):
+        groq = ProviderConfig(
+            "openrouter", "https://openrouter.ai/api/v1", "key", "openrouter/free",
+            free_tier_only=True,
         )
         with self.assertRaises(ValueError):
-            NexusCore([bad])
-
+            NexusCore([groq])
     def test_accepts_verified_cloudflare_free_model(self):
         cloudflare = ProviderConfig(
             "cloudflare",
@@ -305,10 +305,10 @@ class NexusCoreTests(unittest.TestCase):
         primary = self.provider("text-only")
         vision = ProviderConfig(
             name="vision",
-            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            base_url="https://openrouter.ai/api/v1",
             api_key="test-key",
-            model="gemini-2.0-flash",
-            free_tier_only=False,
+            model="google/gemma-4-26b-a4b-it:free",
+            free_tier_only=True,
             supports_vision=True,
         )
         core = NexusCore([primary, vision])
