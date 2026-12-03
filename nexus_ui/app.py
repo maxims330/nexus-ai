@@ -311,14 +311,58 @@ class NexusApp(NexusAppBase):
             self.persist()
 
     def _show_reply(self, answer, report=None) -> None:
-        self.last_model_report = report or self.last_model_report
-        self.history.append({"role": "assistant", "content": answer})
-        self.persist()
-        self.add_bubble(answer, "assistant")
-        used = ", ".join(str(x) for x in (self.last_model_report.get("models_used") or [])[:3])
-        self.chat_screen.status_text = ("Model: " + used) if used else "Gotowy"
-        self._unlock_send()
-        Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.08)
+        """Render a completed reply defensively so a secondary UI/storage error
+        cannot terminate the conversation flow after the backend has responded.
+        """
+        try:
+            if isinstance(report, dict):
+                self.last_model_report = report
+            self.history.append({"role": "assistant", "content": answer})
+            try:
+                self.persist()
+            except Exception:
+                logging.getLogger("NEXUS.runtime").exception(
+                    "Reply received but conversation persistence failed"
+                )
+            try:
+                self.add_bubble(answer, "assistant")
+            except Exception:
+                logging.getLogger("NEXUS.runtime").exception(
+                    "Reply received but assistant bubble rendering failed"
+                )
+            try:
+                used = ", ".join(
+                    str(x) for x in (self.last_model_report.get("models_used") or [])[:3]
+                )
+                self.chat_screen.status_text = ("Model: " + used) if used else "Gotowy"
+            except Exception:
+                logging.getLogger("NEXUS.runtime").exception(
+                    "Reply received but chat status update failed"
+                )
+        except Exception:
+            logging.getLogger("NEXUS.runtime").exception(
+                "Unexpected failure while finalizing assistant reply"
+            )
+            try:
+                self.chat_screen.status_text = "Odpowiedź odebrana, wystąpił błąd wyświetlania."
+            except Exception:
+                pass
+        finally:
+            try:
+                self._unlock_send()
+            except Exception:
+                logging.getLogger("NEXUS.runtime").exception(
+                    "Failed to unlock send control after reply"
+                )
+        try:
+            Clock.schedule_once(
+                lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0),
+                0.08,
+            )
+        except Exception:
+            logging.getLogger("NEXUS.runtime").exception(
+                "Failed to schedule chat scroll after reply"
+            )
 
     def _show_error(self, message: str) -> None:
         self.chat_screen.status_text = message

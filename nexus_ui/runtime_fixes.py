@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import threading
+import logging
+import re
+from pathlib import Path
 
 import requests
 from nexus_ui.ghost_session import prepare_chat_payload, handle_invalid_session_retry
@@ -22,6 +25,50 @@ from nexus_ui.storage import DEFAULT_SETTINGS, save_json
 
 class RuntimeFixesMixin:
     """Overrides that fix crash paths and complete attachment send flow."""
+
+    def _collect_local_crash_diagnostics(self, limit: int = 18000) -> str:
+        """Read bounded local crash logs for an explicitly requested repair."""
+        candidates = []
+        runtime_path = getattr(self, "runtime_log_path", None)
+        if runtime_path:
+            candidates.append(("runtime", Path(runtime_path)))
+        data_dir = Path(getattr(self, "user_data_dir", "."))
+        candidates.extend((
+            ("python-crash", data_dir / "nexus-crash.log"),
+            ("native-crash", data_dir / "nexus-native-crash.log"),
+        ))
+        chunks = []
+        remaining = max(0, min(int(limit), 18000))
+        for label, path in candidates:
+            try:
+                if not path.is_file() or remaining <= 0:
+                    continue
+                with path.open("r", encoding="utf-8", errors="replace") as handle:
+                    tail_size = min(remaining, 7000)
+                    handle.seek(max(0, path.stat().st_size - tail_size))
+                    content = handle.read()[-tail_size:]
+                if not content.strip():
+                    continue
+                content = re.sub(
+                    r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+",
+                    r"\1[REDACTED]", content,
+                )
+                content = re.sub(
+                    r"(?i)((?:api[_-]?key|token|password|secret)\s*[:=]\s*)[^\s,;]+",
+                    r"\1[REDACTED]", content,
+                )
+                content = re.sub(
+                    r"(?i)\b(?:sk-[a-zA-Z0-9_-]{8,}|or-v1-[a-zA-Z0-9_-]{8,}|gsk_[a-zA-Z0-9_-]{8,}|xai-[a-zA-Z0-9_-]{8,})\b",
+                    "[REDACTED]", content,
+                )
+                chunks.append("=== {} ===\n{}".format(label, content))
+                remaining -= len(content)
+            except (OSError, ValueError):
+                logging.getLogger("NEXUS.runtime").exception(
+                    "Could not read local diagnostic source: %s", label
+                )
+        return "\n\n".join(chunks)[-limit:]
+
 
     def _fill_settings_screen(self) -> None:
         ids = self.settings_screen.ids
@@ -215,6 +262,8 @@ class RuntimeFixesMixin:
     def _request_reply(
         self, message, history_snapshot, memory_snapshot, settings_snapshot, api_attachments=None
     ):
+        self.last_operation = "chat_request"
+        logging.getLogger("NEXUS.runtime").info("Starting chat request")
         base = str(settings_snapshot.get("api_url", "")).rstrip("/")
         if not base:
             Clock.schedule_once(
@@ -248,6 +297,21 @@ class RuntimeFixesMixin:
             self.request_in_progress = False
             return
         payload.update(ghost_payload)
+
+        lower_message = (message or "").lower()
+        repair_intent = any(term in lower_message for term in (
+            "napraw", "mam błąd", "mam blad", "nie działa", "nie dziala",
+            "crash", "wywala", "bug", "error", "raport diagnostyczny",
+            "traceback", "logi",
+        ))
+        if repair_intent:
+            diagnostics = self._collect_local_crash_diagnostics()
+            if diagnostics:
+                payload["diagnostics"] = diagnostics
+                logging.getLogger("NEXUS.runtime").info(
+                    "Attached local crash diagnostics to explicit repair request"
+                )
+
         try:
             response, retry_err = handle_invalid_session_retry(
                 base, payload, self.settings, _save, requests.post
@@ -279,6 +343,7 @@ class RuntimeFixesMixin:
                 "synthesis_model": data.get("synthesis_model"),
                 "errors": data.get("errors", []),
             }
+            logging.getLogger("NEXUS.runtime").info("Backend reply received; scheduling UI finalization")
             Clock.schedule_once(lambda _dt: self._show_reply(answer, report), 0)
         except requests.exceptions.SSLError:
             Clock.schedule_once(

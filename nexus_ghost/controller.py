@@ -69,8 +69,12 @@ class GhostHandController:
 
     def is_repair_request(self, message: str) -> bool:
         text = (message or "").lower()
+        repair_command = re.search(
+            r"(?:^|[.!?]\s*)(?:(?:proszę|prosze)\s+)?napraw(?:ić|ic)?\b"
+            r"|(?:chcę żebyś|chce zebys)\s+napraw(?:ił|ila|ić|ic)\b",
+            text,
+        )
         triggers = (
-            "napraw",
             "napraw błąd",
             "ghost hand",
             "fix the error",
@@ -86,7 +90,7 @@ class GhostHandController:
             "error",
             "raport diagnostyczny",
         )
-        return any(t in text for t in triggers)
+        return bool(repair_command) or any(t in text for t in triggers)
 
     def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
         safe_logs = re.sub(
@@ -173,11 +177,11 @@ class GhostHandController:
 
     def confirm_plan(self, plan_id: str) -> bool:
         """Atomically confirm and consume the plan for this session."""
-        if hasattr(self.store, "atomic_confirm_and_consume"):
-            ok = self.store.atomic_confirm_and_consume(self.session_id, plan_id)
+        if hasattr(self.store, "atomic_confirm_plan"):
+            ok = self.store.atomic_confirm_plan(self.session_id, plan_id)
             if ok:
                 self._load_state()
-                self.history.append({"action": "confirmed_and_consumed", "plan_id": plan_id})
+                self.history.append({"action": "confirmed", "plan_id": plan_id})
                 self._save_state()
                 return True
             self.history.append({"action": "confirm_rejected", "reason": "atomic_fail", "plan_id": plan_id})
@@ -188,9 +192,27 @@ class GhostHandController:
             return False
         if self.pending_plan.get("session_id") != self.session_id:
             return False
+        if self.pending_plan.get("confirmed") or self.pending_plan.get("consumed"):
+            return False
         self.confirmed_plan_id = plan_id
         self.pending_plan["confirmed"] = True
+        self.pending_plan["status"] = "confirmed"
+        self._save_state()
+        return True
+
+    def consume_confirmation(self, plan_id: str) -> bool:
+        """Consume explicit consent only after isolated setup has succeeded."""
+        if hasattr(self.store, "atomic_consume_confirmation"):
+            ok = self.store.atomic_consume_confirmation(self.session_id, plan_id)
+            if ok:
+                self._load_state()
+                self.history.append({"action": "confirmation_consumed", "plan_id": plan_id})
+                self._save_state()
+            return ok
+        if not self.is_confirmed_for(plan_id) or self.pending_plan.get("consumed"):
+            return False
         self.pending_plan["consumed"] = True
+        self.pending_plan["status"] = "consumed"
         self._save_state()
         return True
 
@@ -210,10 +232,43 @@ class GhostHandController:
         self.pending_plan = None
         self._save_state()
 
-    def _check_base_branch(self) -> None:
+    def _check_base_branch(self) -> str:
+        """Resolve HEAD to an explicitly allowlisted branch, including detached CI checkouts.
+
+        A detached HEAD is accepted only when Git can prove that the exact HEAD
+        commit is contained in one of the allowlisted branches. We never infer a
+        branch from a commit message or silently fall back to main.
+        """
         branch = self._run_git(["rev-parse", "--abbrev-ref", "HEAD"]).strip()
-        if branch == "main" or branch not in self.ALLOWED_BASE_BRANCHES:
-            raise GhostHandError(f"Niedozwolona gałąź bazowa: {branch}. Dozwolone: {sorted(self.ALLOWED_BASE_BRANCHES)}")
+        if branch in self.ALLOWED_BASE_BRANCHES:
+            return branch
+        if branch != "HEAD":
+            raise GhostHandError(
+                f"Niedozwolona gałąź bazowa: {branch}. Dozwolone: {sorted(self.ALLOWED_BASE_BRANCHES)}"
+            )
+
+        containing = self._run_git([
+            "branch", "--all", "--contains", "HEAD", "--format=%(refname:short)"
+        ])
+        if containing.startswith("error:"):
+            raise GhostHandError("Nie można zweryfikować gałęzi zawierającej odłączony HEAD.")
+        candidates = set()
+        for item in containing.splitlines():
+            candidate = item.strip()
+            if candidate.startswith("origin/"):
+                candidate = candidate[len("origin/"):]
+            if candidate in self.ALLOWED_BASE_BRANCHES:
+                candidates.add(candidate)
+        if len(candidates) == 1:
+            return next(iter(candidates))
+        if not candidates:
+            raise GhostHandError(
+                "Odłączony HEAD nie należy do żadnej dozwolonej gałęzi bazowej. "
+                "Odśwież referencje Git przed uruchomieniem Ghost Hand."
+            )
+        raise GhostHandError(
+            "Odłączony HEAD należy do kilku dozwolonych gałęzi; wybór bazy wymaga jednoznacznego wskazania."
+        )
 
     def create_isolated_worktree(self, branch_name: str) -> Path:
         if not self.pending_plan or not self.is_confirmed_for(self.pending_plan["plan_id"]):
@@ -223,12 +278,16 @@ class GhostHandController:
         # Validate branch name
         if not branch_name.replace("-", "").replace("_", "").isalnum():
             raise GhostHandError("Nieprawidłowa nazwa gałęzi.")
-        self._check_base_branch()
+        base_ref = self._check_base_branch()
         worktree = Path(tempfile.mkdtemp(prefix="nexus-ghost-"))
         base_commit = self._run_git(["rev-parse", "HEAD"]).strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{40,64}", base_commit):
+            import shutil
+            shutil.rmtree(worktree, ignore_errors=True)
+            raise GhostHandError("Nie można bezpiecznie ustalić bazowego commita.")
         try:
             subprocess.run(
-                ["git", "worktree", "add", "-b", branch_name, str(worktree), "HEAD"],
+                ["git", "worktree", "add", "-b", branch_name, str(worktree), base_commit],
                 cwd=self.workspace,
                 check=True,
                 capture_output=True,

@@ -14,6 +14,20 @@ class TestRuntimeFixes(unittest.TestCase):
         self.assertIn("send_message", src)
         self.assertIn("_compose_outgoing", src)
 
+    def test_runtime_fix_collects_and_redacts_local_crash_logs(self):
+        src = (ROOT / "nexus_ui" / "runtime_fixes.py").read_text(encoding="utf-8")
+        self.assertIn("_collect_local_crash_diagnostics", src)
+        self.assertIn("nexus-crash.log", src)
+        self.assertIn("nexus-native-crash.log", src)
+        self.assertIn("[REDACTED]", src)
+        self.assertIn('payload["diagnostics"]', src)
+
+    def test_android_native_crash_capture_is_enabled_in_private_app_data(self):
+        src = (ROOT / "nexus_ui" / "app_base.py").read_text(encoding="utf-8")
+        self.assertIn("faulthandler.enable", src)
+        self.assertIn("nexus-native-crash.log", src)
+        self.assertIn("all_threads=True", src)
+
     def test_main_installs_runtime_last(self):
         """RuntimeFixesMixin must win over earlier mixins via last setattr."""
         src = (ROOT / "main.py").read_text(encoding="utf-8")

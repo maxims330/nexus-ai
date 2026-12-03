@@ -253,10 +253,32 @@ def available_models():
     }
 
 
+def _is_ghost_hand_intent(message: str) -> bool:
+    """Route only clear repair requests or explicit plan confirmations to Ghost Hand."""
+    text = (message or "").strip().lower()
+    explicit_confirmation = re.search(
+        r"(?<!\w)(?:potwierdź|potwierdz|confirm)\s+plan_id\s*:\s*[0-9a-f]{8,64}(?!\w)",
+        text,
+    )
+    if explicit_confirmation:
+        return True
+    repair_command = re.search(
+        r"(?:^|[.!?]\s*)(?:(?:proszę|prosze)\s+)?napraw(?:ić|ic)?\b"
+        r"|(?:chcę żebyś|chce zebys)\s+napraw(?:ił|ila|ić|ic)\b",
+        text,
+    )
+    repair_phrases = (
+        "mam błąd", "mam blad", "nie działa", "nie dziala",
+        "crash", "wywala", "bug", "error", "raport diagnostyczny",
+        "traceback", "logi diagnostyczne",
+    )
+    return bool(repair_command) or any(phrase in text for phrase in repair_phrases)
+
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest):
-    # Ghost Hand — requires server-issued session token
-    if body.message and any(w in body.message.lower() for w in ("napraw", "potwierd", "confirm", "plan_id", "mam błąd", "mam blad", "nie działa", "nie dziala", "crash", "wywala", "bug", "error", "raport diagnostyczny")):
+    # Ghost Hand — requires a clear repair request or explicit plan confirmation.
+    if _is_ghost_hand_intent(body.message):
         workspace = Path(__file__).resolve().parent.parent
         db_path = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(workspace / "scripts" / "reports" / "ghost_hand.db")))
         sm = get_session_manager(db_path)

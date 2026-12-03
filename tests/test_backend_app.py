@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from backend.app import (
     ChatRequest,
+    _is_ghost_hand_intent,
     _core_status,
     chat,
     available_models,
@@ -82,6 +83,17 @@ class FakeNexusCore:
 
 
 class BackendAppTests(unittest.TestCase):
+    def test_ghost_hand_intent_requires_explicit_confirmation_syntax(self):
+        self.assertFalse(_is_ghost_hand_intent("Przygotuj podsumowanie potwierdzonego planu 9188d18d65b1"))
+        self.assertFalse(_is_ghost_hand_intent("Czy możesz potwierdzić, że to działa?"))
+        self.assertTrue(_is_ghost_hand_intent("potwierdź plan_id: 9188d18d65b1"))
+        self.assertTrue(_is_ghost_hand_intent("confirm plan_id: 9188d18d65b1"))
+
+    def test_ghost_hand_intent_detects_repair_requests(self):
+        self.assertTrue(_is_ghost_hand_intent("Mam błąd w aplikacji"))
+        self.assertTrue(_is_ghost_hand_intent("Nexus się wywala"))
+        self.assertFalse(_is_ghost_hand_intent("Opowiedz mi o planie naprawy miasta"))
+
     def test_chat_request_trims_message_and_rejects_whitespace_only(self):
         self.assertEqual(ChatRequest(message="  hello  ").message, "hello")
         with self.assertRaises(ValidationError):
