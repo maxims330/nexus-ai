@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
+import re
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -81,7 +82,7 @@ class GhostHandController:
     def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
         diag: Dict[str, Any] = {
             "logs_provided": bool(logs),
-            "logs_excerpt": (logs or "")[:1500],
+            "logs_excerpt": re.sub(r"(?i)(bearer\\s+|api[_-]?key\\s*[:=]\\s*|token\\s*[:=]\\s*)([^\\s,;]+)", r"\\1[REDACTED]", (logs or ""))[:8000],
             "git_status": self._run_git(["status", "--porcelain"]),
             "current_branch": self._run_git(["rev-parse", "--abbrev-ref", "HEAD"]),
             "head": self._run_git(["rev-parse", "HEAD"]),
@@ -104,6 +105,14 @@ class GhostHandController:
             "requires_confirmation": True,
             "confirmed": False,
             "max_attempts": self.MAX_ATTEMPTS,
+            "diagnostics": {
+                "logs_excerpt": diagnostics.get("logs_excerpt", ""),
+                "logs_provided": bool(diagnostics.get("logs_provided")),
+                "git_status": diagnostics.get("git_status", "")[:2000],
+                "current_branch": diagnostics.get("current_branch", "")[:200],
+                "head": diagnostics.get("head", "")[:100],
+                "recent_commits": diagnostics.get("recent_commits", "")[:1200],
+            },
         }
         self.pending_plan = plan
         self.confirmed_plan_id = None
