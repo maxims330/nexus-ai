@@ -69,8 +69,12 @@ class GhostHandController:
 
     def is_repair_request(self, message: str) -> bool:
         text = (message or "").lower()
+        repair_command = re.search(
+            r"(?:^|[.!?]\\s*)(?:(?:proszę|prosze)\\s+)?napraw(?:ić|ic)?\\b"
+            r"|(?:chcę żebyś|chce zebys)\\s+napraw(?:ił|ila|ić|ic)\\b",
+            text,
+        )
         triggers = (
-            "napraw",
             "napraw błąd",
             "ghost hand",
             "fix the error",
@@ -86,7 +90,7 @@ class GhostHandController:
             "error",
             "raport diagnostyczny",
         )
-        return any(t in text for t in triggers)
+        return bool(repair_command) or any(t in text for t in triggers)
 
     def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
         safe_logs = re.sub(
