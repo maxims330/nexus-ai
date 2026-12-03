@@ -14,9 +14,11 @@ class ModelCatalogTests(unittest.TestCase):
             if not item["available"]:
                 self.assertEqual(item["status"], "not_configured")
 
-    def test_catalog_does_not_label_paid_groq_models_as_free(self):
+    def test_catalog_only_contains_zero_price_openrouter_models(self):
         providers = {item["provider"] for item in get_catalog()}
+        self.assertEqual(providers, {"openrouter"})
         self.assertNotIn("groq", providers)
+        self.assertNotIn("cloudflare", providers)
     def test_empty_configured(self):
         annotated = annotate_availability(get_catalog(), [])
         self.assertTrue(all(not x["available"] for x in annotated))
