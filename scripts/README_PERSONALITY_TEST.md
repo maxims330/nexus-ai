@@ -14,7 +14,7 @@ Przetestować osobowość z gałęzi `feature/nexus-personality-v1` na **żywym 
 2. Python **3.11** (dopuszczalne 3.10+). Instalator: https://www.python.org/downloads/  
    Zaznacz opcję **Add python.exe to PATH**.
 3. Sklonowane repozytorium i gałąź `feature/nexus-personality-v1`.
-4. Klucz API do **jednego** darmowego providera (OpenRouter free albo Groq free).
+4. Klucz API do **OpenRouter Free**. NEXUS odrzuca płatne provider-y.
 
 ## Szybka ścieżka Windows (zalecana)
 
@@ -39,7 +39,7 @@ Skrypt powie, czego brakuje (Python, pliki, pakiety, backend). **Nie pokazuje wa
 powershell -ExecutionPolicy Bypass -File scripts\windows\start-backend.ps1
 ```
 
-1. Wybierz providera: `1` = OpenRouter, `2` = Groq.
+1. Skrypt używa OpenRouter Free; nie wybiera płatnych providerów.
 2. Gdy zapyta o klucz — **wklej klucz** (znaki będą ukryte).
 3. Poczekaj na komunikat w stylu: `Uvicorn running on http://127.0.0.1:8765`.
 4. **Zostaw to okno otwarte.**
