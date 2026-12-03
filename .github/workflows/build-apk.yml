@@ -226,7 +226,7 @@ jobs:
                   raise SystemExit("APK is missing assets/private.tar") from exc
 
           with tarfile.open(fileobj=io.BytesIO(private_data), mode="r:*") as bundle:
-              forbidden_roots = ("backend/", "nexus_core/", "tests/", "scripts/")
+              forbidden_roots = ("backend/", "nexus_core/", "nexus_ghost/", "tests/", "scripts/")
               leaked = [
                   member.name for member in bundle.getmembers()
                   if member.name.startswith(forbidden_roots)
