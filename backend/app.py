@@ -262,12 +262,17 @@ def _is_ghost_hand_intent(message: str) -> bool:
     )
     if explicit_confirmation:
         return True
+    repair_command = re.search(
+        r"(?:^|[.!?]\\s*)(?:(?:proszę|prosze)\\s+)?napraw(?:ić|ic)?\\b"
+        r"|(?:chcę żebyś|chce zebys)\\s+napraw(?:ił|ila|ić|ic)\\b",
+        text,
+    )
     repair_phrases = (
-        "napraw", "mam błąd", "mam blad", "nie działa", "nie dziala",
+        "mam błąd", "mam blad", "nie działa", "nie dziala",
         "crash", "wywala", "bug", "error", "raport diagnostyczny",
         "traceback", "logi diagnostyczne",
     )
-    return any(phrase in text for phrase in repair_phrases)
+    return bool(repair_command) or any(phrase in text for phrase in repair_phrases)
 
 
 @app.post("/chat", response_model=ChatResponse)
