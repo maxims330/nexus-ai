@@ -17,6 +17,7 @@ from kivy.uix.widget import Widget
 from nexus_ui.conversations import ConversationStore
 from nexus_ui.kv_layout import KV
 from nexus_ui.settings_mixin import SettingsMixin
+from nexus_ui.settings_actions import SettingsActionsMixin
 from nexus_ui.storage import (
     DEFAULT_SETTINGS,
     is_valid_backend_url,
@@ -33,6 +34,8 @@ from nexus_ui.themes import (
 )
 from nexus_ui.widgets import (
     ChatEntry,
+    NexusLogo,
+    NexusIconButton,
     ChatScreen,
     HistoryScreen,
     SettingsDrawer,
@@ -41,23 +44,23 @@ from nexus_ui.widgets import (
 )
 
 
-class NexusAppBase(SettingsMixin, App):
+class NexusAppBase(SettingsActionsMixin, SettingsMixin, App):
     title = "NEXUS AI"
 
-    c_bg = ListProperty([0.04, 0.055, 0.065, 1])
-    c_panel = ListProperty([0.045, 0.065, 0.078, 1])
-    c_card = ListProperty([0.075, 0.105, 0.125, 1])
-    c_card_press = ListProperty([0.11, 0.16, 0.18, 1])
-    c_accent = ListProperty([0.09, 0.42, 0.39, 1])
-    c_accent_press = ListProperty([0.12, 0.53, 0.48, 1])
-    c_accent_line = ListProperty([0.36, 0.86, 0.76, 0.9])
-    c_text = ListProperty([0.91, 0.96, 0.96, 1])
-    c_muted = ListProperty([0.48, 0.72, 0.70, 1])
-    c_hint = ListProperty([0.39, 0.49, 0.52, 1])
-    c_cursor = ListProperty([0.42, 0.88, 0.78, 1])
-    c_user_bar = ListProperty([0.34, 0.48, 0.51, 0.75])
-    c_assistant_bar = ListProperty([0.34, 0.83, 0.73, 0.88])
-    c_divider = ListProperty([0.20, 0.43, 0.43, 0.75])
+    c_bg = ListProperty([0.018, 0.012, 0.040, 1])
+    c_panel = ListProperty([0.035, 0.024, 0.075, 1])
+    c_card = ListProperty([0.060, 0.040, 0.115, 1])
+    c_card_press = ListProperty([0.095, 0.065, 0.175, 1])
+    c_accent = ListProperty([0.285, 0.185, 0.690, 1])
+    c_accent_press = ListProperty([0.375, 0.255, 0.820, 1])
+    c_accent_line = ListProperty([0.665, 0.555, 1.000, 0.98])
+    c_text = ListProperty([0.955, 0.945, 1.000, 1])
+    c_muted = ListProperty([0.665, 0.625, 0.805, 1])
+    c_hint = ListProperty([0.430, 0.385, 0.575, 1])
+    c_cursor = ListProperty([0.710, 0.625, 1.000, 1])
+    c_user_bar = ListProperty([0.335, 0.235, 0.680, 0.92])
+    c_assistant_bar = ListProperty([0.625, 0.510, 1.000, 0.98])
+    c_divider = ListProperty([0.255, 0.190, 0.440, 0.88])
     c_overlay = ListProperty([0, 0, 0, 0.45])
     c_splash_tint = ListProperty([1, 1, 1, 0.82])
     c_chat_tint = ListProperty([1, 1, 1, 0.55])
@@ -170,8 +173,10 @@ class NexusAppBase(SettingsMixin, App):
     def _sync_chat_header(self) -> None:
         active = self.conversations.active()
         self.chat_screen.chat_title = str(active.get("title") or "Nowa rozmowa")
-        model = self.settings.get("preferred_model", "auto")
-        self.chat_screen.model_label = str(model)
+        model = str(self.settings.get("preferred_model", "auto") or "auto")
+        self.chat_screen.model_label = (
+            "AUTO · inteligentny dobór" if model == "auto" else "MODEL · " + model
+        )
 
     def _apply_theme_colors(self, key: str) -> None:
         key = normalize_theme(key)
@@ -250,14 +255,38 @@ class NexusAppBase(SettingsMixin, App):
         self._sync_chat_header()
         container = self.chat_screen.ids.messages
         container.clear_widgets()
-        if not self.history:
-            self.add_bubble("Cześć! Jestem NEXUS. Napisz, w czym mogę pomóc.", "assistant")
-        else:
-            for item in self.history[-100:]:
-                self.add_bubble(item["content"], item["role"])
+        self._set_chat_empty_state(not bool(self.history))
+        for item in self.history[-100:]:
+            self.add_bubble(item["content"], item["role"])
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
+    def _set_chat_empty_state(self, empty: bool) -> None:
+        """Switch between the centered welcome view and the real conversation."""
+        ids = self.chat_screen.ids
+        welcome = ids.get("welcome_panel")
+        scroll = ids.get("scroll")
+        if welcome is not None:
+            welcome.size_hint_y = 1 if empty else None
+            welcome.height = 0
+            welcome.opacity = 1 if empty else 0
+            welcome.disabled = not empty
+        if scroll is not None:
+            scroll.size_hint_y = None if empty else 1
+            scroll.height = 0
+            scroll.opacity = 0 if empty else 1
+            scroll.disabled = empty
+
+    def set_prompt(self, prompt: str) -> None:
+        """Put a welcome suggestion into the composer without sending it."""
+        field = self.chat_screen.ids.get("message_input")
+        if field is None:
+            return
+        field.text = str(prompt or "")
+        field.focus = True
+        self.chat_screen.status_text = ""
+
     def add_bubble(self, text: str, role: str) -> None:
+        self._set_chat_empty_state(False)
         entry = ChatEntry(content=str(text), role=role, size_hint_x=1)
         if role == "assistant":
             for index in range(len(self.history) - 1, -1, -1):

@@ -66,7 +66,7 @@ class NexusApp(NexusAppBase):
         import time as _time
         for item in rows:
             line = BoxLayout(size_hint_y=None, height=dp(64), spacing=dp(6), padding=(0, dp(4)))
-            pin = "◆ " if item.get("pinned") else ""
+            pin = "PIN · " if item.get("pinned") else ""
             title = pin + str(item.get("title") or "Rozmowa")
             updated = float(item.get("updated_at") or 0)
             try:
@@ -158,7 +158,7 @@ class NexusApp(NexusAppBase):
         send_btn = self.chat_screen.ids.get("send_btn")
         if send_btn is not None:
             send_btn.disabled = True
-            send_btn.text = "…"
+            send_btn.text = ""
 
         field.text = ""
         self.pending_attachments = []
@@ -181,7 +181,7 @@ class NexusApp(NexusAppBase):
         send_btn = self.chat_screen.ids.get("send_btn")
         if send_btn is not None:
             send_btn.disabled = False
-            send_btn.text = "➤"
+            send_btn.text = ""
 
     def _request_reply(self, message, history_snapshot, memory_snapshot, settings_snapshot):
         base = str(settings_snapshot.get("api_url", "")).rstrip("/")
@@ -459,7 +459,7 @@ class NexusApp(NexusAppBase):
         ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
         ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
         ids.custom_instructions.text = self.settings.get("custom_instructions", "")
-        ids.theme_select.text = "NEXUS RED" if self.settings.get("theme", "mint") == "mint" else self.settings.get("theme", "mint").upper()
+        # Theme is controlled by the live theme tiles, not a removed legacy spinner.
         length_map = {
             "short": "Krótka odpowiedź",
             "balanced": "Zwykła długość",
@@ -495,7 +495,7 @@ class NexusApp(NexusAppBase):
             self.popup("HTTPS", "Adres musi zaczynać się od https://")
             return
         from nexus_ui.storage import is_valid_backend_url
-        from nexus_ui.themes import label_to_key
+        from nexus_ui.themes import normalize_theme
 
         if not is_valid_backend_url(url):
             self.popup("Adres", "Nieprawidłowy adres HTTPS.")
@@ -523,7 +523,7 @@ class NexusApp(NexusAppBase):
                 }.get(ids.response_length.text, "balanced"),
                 "thinking_mode": think,
                 "multi_brain": multi,
-                "theme": label_to_key(ids.theme_select.text),
+                "theme": normalize_theme(self.settings.get("theme", "mint")),
             }
         )
         self.apply_theme(self.settings["theme"], persist=True)

@@ -34,14 +34,16 @@ class TestThemes(unittest.TestCase):
         self.assertEqual(normalize_theme("bloodline"), "ember")
 
     def test_labels(self):
-        self.assertEqual(label_to_key("MINT"), "mint")
-        self.assertEqual(label_to_key("PHANTOM"), "phantom")
+        self.assertEqual(label_to_key("INDIGO CORE"), "mint")
+        self.assertEqual(label_to_key("DEEP SPACE"), "phantom")
+        for key in THEME_ORDER:
+            self.assertEqual(label_to_key(THEMES[key]["label"]), key)
 
-    def test_nexus_red_accent_is_red_dominant(self):
+    def test_indigo_accent_is_purple_dominant(self):
         r, g, b, a = THEMES["mint"]["accent"]
-        self.assertGreater(r, g)
-        self.assertGreater(r, b)
-        self.assertGreater(r, 0.5)
+        self.assertGreater(b, g)
+        self.assertGreater(b, r)
+        self.assertGreater(b, 0.6)
 
 
 class TestStorage(unittest.TestCase):
