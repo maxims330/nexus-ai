@@ -48,7 +48,24 @@ async def handle_ghost_hand_message(
                         if applied:
                             test_result = controller.run_tests_in_worktree()
                             status = test_result.get("status", "failed")
-                            msg = f"Plan {plan_id} potwierdzony. Patch zastosowany. Status testów: {status}."
+                            msg = f"Plan {plan_id}. Patch zastosowany. Status testów: {status}."
+                            if status == "fixed":
+                                publication = controller.publish_worktree()
+                                if publication.get("published"):
+                                    status = "build_queued"
+                                    msg += (
+                                        "\nPoprawka została wypchnięta na osobną gałąź "
+                                        + publication["branch"]
+                                        + ". GitHub Actions automatycznie buduje APK. "
+                                        + "Link do pobrania w Chrome (aktywny po zakończeniu builda): "
+                                        + publication["release_url"]
+                                    )
+                                else:
+                                    status = "fixed_unpublished"
+                                    msg += (
+                                        "\nTesty przeszły, ale publikacja/build nie wystartowały: "
+                                        + str(publication.get("error", "nieznany błąd"))
+                                    )
                         else:
                             status = "failed"
                             msg = f"Plan {plan_id} potwierdzony, ale nie udało się zastosować wygenerowanego patcha."
@@ -86,20 +103,31 @@ async def handle_ghost_hand_message(
     if controller.is_repair_request(text):
         diag = controller.collect_diagnostics(logs=logs)
         plan = controller.analyze_and_plan(text, diag)
-        return {
-            "ghost_hand": True,
-            "status": "awaiting_confirmation",
-            "message": (
-                "Wykryto prośbę o naprawę. Przygotowałem plan diagnostyczny.\\n"
-                f"Aby kontynuować, napisz: potwierdź plan_id: {plan['plan_id']}"
-            ),
-            "plan_id": plan["plan_id"],
-            "plan": plan,
-            "diagnostics_summary": {
+        # A repair request authorizes work in an isolated branch. Main and production
+        # remain untouched; only a tested branch can trigger the APK workflow.
+        result = await handle_ghost_hand_message(
+            "potwierdź plan_id: " + plan["plan_id"], controller, logs=logs, core=core
+        )
+        if result:
+            result["diagnostics_summary"] = {
                 "logs_present": diag.get("logs_provided"),
                 "current_branch": diag.get("current_branch"),
                 "git_status": (diag.get("git_status") or "")[:200],
-            },
+                "source_files_included": list((diag.get("source_context") or {}).keys()),
+            }
+            result["message"] = (
+                "RAPORT DIAGNOSTYCZNY\\n"
+                + "Gałąź bazowa: " + str(diag.get("current_branch") or "nieznana") + "\\n"
+                + "Logi aplikacji: " + ("zebrane" if diag.get("logs_provided") else "brak lokalnych logów") + "\\n"
+                + "Pliki źródłowe do analizy: " + str(len(diag.get("source_context") or {})) + "\\n"
+                + result.get("message", "")
+            )
+            return result
+        return {
+            "ghost_hand": True,
+            "status": "failed",
+            "message": "Utworzono raport, ale nie udało się uruchomić izolowanej naprawy.",
+            "plan_id": plan["plan_id"],
         }
 
     return None
