@@ -31,6 +31,7 @@ DEFAULT_BASE = "http://127.0.0.1:8765"
 BASE_URL = os.environ.get("NEXUS_TEST_BASE_URL", DEFAULT_BASE).rstrip("/")
 TIMEOUT = int(os.environ.get("NEXUS_TEST_TIMEOUT", "90"))
 ALLOW_REMOTE = os.environ.get("NEXUS_TEST_ALLOW_REMOTE", "").strip() in ("1", "true", "yes")
+CLIENT_TOKEN = os.environ.get("NEXUS_CLIENT_TOKEN", "").strip()
 REPORT_DIR = Path(__file__).resolve().parent / "reports"
 
 # Hostnames that must never be hit by accident during personality evaluation.
@@ -288,11 +289,16 @@ def _is_blocked_base(url: str) -> bool:
 
 
 def _post_chat(payload: dict[str, Any]) -> dict[str, Any]:
+    if len(CLIENT_TOKEN) < 32:
+        raise RuntimeError("NEXUS_CLIENT_TOKEN is missing or shorter than 32 characters.")
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         BASE_URL + "/chat",
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "X-NEXUS-Client-Token": CLIENT_TOKEN,
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
@@ -465,6 +471,12 @@ def main() -> int:
         return 1
 
     print("health:", health)
+    if not health.get("client_auth_configured"):
+        print("FAIL: lokalny backend nie ma skonfigurowanego NEXUS_CLIENT_TOKEN.")
+        return 1
+    if len(CLIENT_TOKEN) < 32:
+        print("FAIL: wklej token klienta z pierwszego okna backendu w drugim oknie testera.")
+        return 1
     if health.get("core_ready") is False:
         print(
             "UWAGA: core_ready=false — backend żyje, ale brak poprawnej konfiguracji modeli. "
