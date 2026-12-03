@@ -188,9 +188,11 @@ class GhostHandController:
             return False
         if self.pending_plan.get("session_id") != self.session_id:
             return False
+        if self.pending_plan.get("consumed"):
+            return False
         self.confirmed_plan_id = plan_id
         self.pending_plan["confirmed"] = True
-        self.pending_plan["consumed"] = True
+        self.pending_plan["status"] = "confirmed"
         self._save_state()
         return True
 
