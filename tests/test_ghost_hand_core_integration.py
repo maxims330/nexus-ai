@@ -1,4 +1,6 @@
 import asyncio
+
+# CI validation branch: exercises the auto-repair pipeline changes.
 import unittest
 from unittest.mock import AsyncMock, MagicMock
 
