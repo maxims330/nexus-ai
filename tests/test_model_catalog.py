@@ -1,4 +1,6 @@
+import json
 import unittest
+from pathlib import Path
 
 from nexus_core.model_catalog import get_catalog, annotate_availability
 
