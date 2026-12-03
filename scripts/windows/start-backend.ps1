@@ -36,7 +36,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host ""
-Write-Host "Provider: OpenRouter free (confirmed $0 models)." -ForegroundColor Cyan
+Write-Host 'Provider: OpenRouter Free ($0 models).' -ForegroundColor Cyan
 
 Write-Host ""
 Write-Host "Paste API key (input is hidden). Do not paste it into chat or files." -ForegroundColor Yellow
@@ -105,6 +105,7 @@ finally {
 $clientToken = [Convert]::ToBase64String($randomBytes).TrimEnd("=").Replace("+", "-").Replace("/", "_")
 $env:NEXUS_CLIENT_TOKEN = $clientToken
 Write-Host "Private NEXUS client token (copy into app Settings): $clientToken" -ForegroundColor Yellow
+$clientToken = $null
 $randomBytes = $null
 
 # Drop plaintext API key copy ASAP (child process inherits env at start).
