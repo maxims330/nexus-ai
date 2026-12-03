@@ -1,4 +1,4 @@
-"""UI widget classes for NEXUS 0.5.2 — visual overhaul."""
+"""NEXUS AI 1.0.9 — indigo visual system and reusable UI widgets."""
 
 from kivy.app import App
 from kivy.clock import Clock
