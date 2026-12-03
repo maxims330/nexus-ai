@@ -16,13 +16,23 @@ class Audit52Tests(unittest.TestCase):
         self.db = self.tmp / "ghost.db"
         # Force singleton to use our db
         import os
+        self._old_client_token = os.environ.get("NEXUS_CLIENT_TOKEN")
+        os.environ["NEXUS_CLIENT_TOKEN"] = "T" * 48
         os.environ["NEXUS_GHOST_DB_PATH"] = str(self.db)
+        self.auth_headers = {"X-NEXUS-Client-Token": "T" * 48}
         self.client = TestClient(app)
+
+    def tearDown(self):
+        import os
+        if self._old_client_token is None:
+            os.environ.pop("NEXUS_CLIENT_TOKEN", None)
+        else:
+            os.environ["NEXUS_CLIENT_TOKEN"] = self._old_client_token
 
     def test_rate_limit_via_http_endpoint(self):
         # 10 should succeed
         for i in range(10):
-            r = self.client.post("/ghost/session")
+            r = self.client.post("/ghost/session", headers=self.auth_headers)
             self.assertEqual(r.status_code, 200, msg=f"request {i} failed: {r.text}")
         # 11th should be rate limited
         r = self.client.post("/ghost/session")
@@ -31,7 +41,7 @@ class Audit52Tests(unittest.TestCase):
     def test_rate_limit_per_ip(self):
         # Different IPs should have independent limits
         for _ in range(10):
-            r = self.client.post("/ghost/session", headers={"X-Forwarded-For": "1.1.1.1"})
+            r = self.client.post("/ghost/session", headers={**self.auth_headers, "X-Forwarded-For": "1.1.1.1"})
             # Note: TestClient may not set client.host from header; we still test the method
             self.assertIn(r.status_code, (200, 429))
 
