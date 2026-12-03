@@ -8,7 +8,7 @@ class TestVisualRedesign(unittest.TestCase):
     def test_indigo_theme_is_not_green(self):
         source = (ROOT / "nexus_ui" / "themes.py").read_text(encoding="utf-8")
         self.assertIn('"label":"INDIGO CORE"', source)
-        self.assertIn('"accent":(0.285, 0.185, 0.690, 1.0)', source)
+        self.assertIn('"accent":(0.285,0.185,0.690,1.0)', source)
 
     def test_vector_logo_and_launcher_assets_are_indigo(self):
         widgets = (ROOT / "nexus_ui" / "widgets.py").read_text(encoding="utf-8")
