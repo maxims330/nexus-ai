@@ -45,6 +45,29 @@ class GhostHandTests(unittest.TestCase):
         self.assertIn("RAPORT DIAGNOSTYCZNY", result["message"])
         self.assertFalse(self.ctrl.is_confirmed_for(result["plan_id"]))
 
+    def test_chat_integration_ignores_confirmation_word_in_normal_sentence(self):
+        diag = self.ctrl.collect_diagnostics()
+        plan = self.ctrl.analyze_and_plan("napraw błąd", diag)
+        result = handle_ghost_hand_message(
+            f"Przygotuj audyt potwierdzonego problemu, plan_id: {plan['plan_id']}",
+            self.ctrl,
+        )
+        self.assertIsNone(result)
+        self.assertEqual(self.ctrl.pending_plan["plan_id"], plan["plan_id"])
+        self.assertFalse(self.ctrl.pending_plan.get("consumed", False))
+
+    def test_chat_integration_requires_explicit_confirmation_syntax(self):
+        diag = self.ctrl.collect_diagnostics()
+        plan = self.ctrl.analyze_and_plan("napraw błąd", diag)
+        result = handle_ghost_hand_message(
+            f"potwierdź plan_id: {plan['plan_id']}", self.ctrl
+        )
+        # The confirmation is recognized; worktree setup may fail in this test
+        # because this fixture is not a Git worktree. The key invariant is that
+        # unrelated prose above never enters this execution path.
+        self.assertIsNotNone(result)
+        self.assertEqual(result.get("plan_id"), plan["plan_id"])
+
     def test_chat_integration_ignores_normal(self):
         result = handle_ghost_hand_message("Jak działa historia?", self.ctrl)
         self.assertIsNone(result)
