@@ -28,7 +28,7 @@ class FakeNexusCore:
     async def answer(
         self, question, *, context="", instructions="",
         preferred_model="auto", response_length="balanced",
-        user_content_override=None,
+        user_content_override=None, multi_brain=False,
     ):
         self.last_call = {
             "question": question,
@@ -37,6 +37,7 @@ class FakeNexusCore:
             "preferred_model": preferred_model,
             "response_length": response_length,
             "user_content_override": user_content_override,
+            "multi_brain": multi_brain,
         }
         return {
             "answer": "Odpowiedź kontraktowa",
@@ -108,6 +109,15 @@ class ApiContractTests(unittest.TestCase):
         self.assertIn("user: Cześć", fake.last_call["context"])
         self.assertIn("Preferuje krótkie odpowiedzi", fake.last_call["context"])
         self.assertIn("Bez lania wody", fake.last_call["instructions"])
+
+
+    def test_chat_passes_multi_brain_preference_to_core(self):
+        fake = FakeNexusCore()
+        body = ChatRequest(message="Hej", multi_brain=True)
+        with patch("backend.app.get_nexus_core", return_value=fake):
+            response = asyncio.run(chat(body))
+        self.assertEqual(response.reply, "Odpowiedź kontraktowa")
+        self.assertTrue(fake.last_call["multi_brain"])
 
     def test_chat_rejects_empty_message(self):
         with self.assertRaises(ValidationError):
