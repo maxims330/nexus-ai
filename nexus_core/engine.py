@@ -361,9 +361,9 @@ class NexusCore:
                 raise NexusCoreError("Selected model is not configured on this NEXUS server")
 
         is_multimodal = isinstance(user_content, list)
-        vision_providers = [p for p in self.providers if p.supports_vision]
+        vision_providers = [p for p in self.providers if bool(getattr(p, "supports_vision", False))]
         if is_multimodal:
-            if selected_provider is not None and not selected_provider.supports_vision:
+            if selected_provider is not None and not bool(getattr(selected_provider, "supports_vision", False)):
                 raise NexusCoreError(
                     "Wybrany model nie obsługuje analizy obrazów. Wybierz model z obsługą vision lub tryb automatyczny."
                 )
