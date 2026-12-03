@@ -377,10 +377,14 @@ class GhostHandController:
             ).stdout.strip()
             auth = base64.b64encode(("x-access-token:" + token).encode()).decode()
             remote = f"https://github.com/{repository}.git"
+            push_env = os.environ.copy()
+            push_env["GIT_CONFIG_COUNT"] = "1"
+            push_env["GIT_CONFIG_KEY_0"] = "http.extraheader"
+            push_env["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + auth
             subprocess.run(
-                ["git", "-c", "http.extraheader=AUTHORIZATION: basic " + auth,
-                 "push", remote, f"HEAD:refs/heads/{self.worktree_branch}"],
-                cwd=self.worktree_path, check=True, capture_output=True, text=True, timeout=90,
+                ["git", "push", remote, f"HEAD:refs/heads/{self.worktree_branch}"],
+                cwd=self.worktree_path, env=push_env, check=True,
+                capture_output=True, text=True, timeout=90,
             )
             self.operation_status = "published"
             self.history.append({
