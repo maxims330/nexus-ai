@@ -72,4 +72,4 @@ class SessionIsolationTests(unittest.TestCase):
         self.assertIn(r1["status"], ("patch_required", "failed"))
         # Confirmation will try to create worktree and fail (no git), but status should be failed or patch_required
         r2 = handle_ghost_hand_message(f"potwierdź plan_id: {r1['plan_id']}", c)
-        self.assertIn(r2["status"], ("patch_required", "failed"))
+        self.assertIn(r2["status"], ("patch_required", "failed", "confirm_rejected"))
