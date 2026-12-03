@@ -21,6 +21,7 @@ from nexus_ui.attachments import pick_files
 from nexus_ui.file_payload import build_chat_attachments
 from nexus_ui.reply_quality import is_usable_reply, normalize_reply
 from nexus_ui.storage import DEFAULT_SETTINGS, save_json
+from nexus_ui.themes import THEMES, normalize_theme
 
 
 class RuntimeFixesMixin:
@@ -81,7 +82,7 @@ class RuntimeFixesMixin:
             ids.custom_instructions.text = self.settings.get("custom_instructions", "")
         if "theme_select" in ids:
             key = self.settings.get("theme", "mint")
-            ids.theme_select.text = "NEXUS RED" if key == "mint" else str(key).upper()
+            ids.theme_select.text = THEMES[normalize_theme(key)]["label"]
         length_map = {
             "short": "Krótka odpowiedź",
             "balanced": "Zwykła długość",
