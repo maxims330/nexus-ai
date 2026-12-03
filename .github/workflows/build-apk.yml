@@ -21,6 +21,7 @@ on:
       - integration/nexus-unified-2026-11
       - feature/nexus-mobile-integration
       - feature/nexus-personality-v1
+      - feature/nexus-models-ghost-hand
       - fix/chat-keyboard-ux
 
 jobs:
@@ -106,6 +107,35 @@ jobs:
           if "verify=False" in source:
               raise SystemExit("SSL verification must not be disabled")
           print("Mobile/backend contract checks passed for modular nexus_ui.")
+          PY
+
+      - name: Parse Kivy UI layout on the build host
+        run: |
+          python -m pip install "kivy==2.3.2"
+          KIVY_NO_ARGS=1 python - <<'PY'
+          from kivy.lang import Builder
+          from kivy.factory import Factory
+          import nexus_ui.widgets as widgets
+          from nexus_ui.kv_layout import KV
+
+          widget_names = (
+              "ChatEntry", "ChatScreen", "HistoryScreen", "SettingsDrawer",
+              "SettingsScreen", "SplashScreen", "NexusLogo", "NexusIconButton",
+          )
+          for name in widget_names:
+              try:
+                  Factory.get(name)
+              except Exception:
+                  Factory.register(name, cls=getattr(widgets, name))
+          Builder.load_string(KV, filename="nexus_ui/kv_layout.py")
+          required = (
+              "NexusLogo", "NexusIconButton", "NexusSettingsCard",
+              "welcome_panel", "theme_tiles", "model_select",
+          )
+          missing = [name for name in required if name not in KV]
+          if missing:
+              raise SystemExit("Missing redesigned UI elements: " + ", ".join(missing))
+          print("Kivy parsed the complete NEXUS UI layout.")
           PY
 
       - name: Run backend regression tests
