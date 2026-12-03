@@ -22,6 +22,15 @@ class FullFlowCorePassingTests(unittest.TestCase):
         self.store = GhostHandStore(self.tmp / "ghost.db")
         self.ctrl = GhostHandController(self.tmp, "a" * 64, self.store)
 
+    def test_diagnostics_redact_tokens_and_include_logs(self):
+        diag = self.ctrl.collect_diagnostics(
+            logs="Authorization: Bearer supersecretvalue api_key=anothersecret"
+        )
+        self.assertTrue(diag["logs_provided"])
+        self.assertIn("[REDACTED]", diag["logs_excerpt"])
+        self.assertNotIn("supersecretvalue", diag["logs_excerpt"])
+        self.assertNotIn("anothersecret", diag["logs_excerpt"])
+
     def test_passed_core_reaches_generator(self):
         """Prove the exact same CORE object is passed through to the generator."""
         core = MagicMock()
