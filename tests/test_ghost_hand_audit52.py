@@ -73,7 +73,7 @@ class Audit52Tests(unittest.TestCase):
         wt.mkdir()
         (wt / "tests").mkdir()
         (wt / "tests" / "__init__.py").write_text("")
-        (wt / "tests" / "test_ok.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n")
+        (wt / "tests" / "test_ghost_hand_ok.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n")
         ctrl.worktree_path = wt
         ctrl.current_operation_id = "op-pass"
         ctrl.patch_applied_this_operation = False

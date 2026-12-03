@@ -309,16 +309,43 @@ class GhostHandController:
         if not self.worktree_path or not self.worktree_path.exists():
             return {"passed": False, "error": "worktree missing or removed", "status": "failed"}
         try:
+            # Render installs backend runtime dependencies, not the Android/Kivy
+            # build toolchain. Run the server-side Ghost Hand regression suite here;
+            # the full mobile + backend suite is run by GitHub Actions before APK build.
+            test_files = list((self.worktree_path / "tests").glob("test_ghost_hand*.py"))
+            if not test_files:
+                raise GhostHandError("Nie znaleziono testów regresyjnych Ghost Hand.")
+            compile_result = subprocess.run(
+                [
+                    "python3", "-m", "compileall", "-q",
+                    "nexus_ghost", "backend", "nexus_core",
+                ],
+                cwd=self.worktree_path,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if compile_result.returncode != 0:
+                raise GhostHandError(
+                    "Kontrola składni nie przeszła: "
+                    + (compile_result.stderr or compile_result.stdout)[-1200:]
+                )
             result = subprocess.run(
-                ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"],
+                [
+                    "python3", "-m", "unittest", "discover",
+                    "-s", "tests", "-p", "test_ghost_hand*.py", "-v",
+                ],
                 cwd=self.worktree_path,
                 capture_output=True,
                 text=True,
                 timeout=180,
             )
-            # Use the persisted flag for THIS operation only
+            test_output = (result.stdout or "") + "\n" + (result.stderr or "")
+            ran_match = re.search(r"Ran\s+(\d+)\s+tests?", test_output)
+            tests_run = int(ran_match.group(1)) if ran_match else 0
+            # A zero-test discovery run is not a successful verification.
+            tests_passed = result.returncode == 0 and tests_run > 0
             patch_this = getattr(self, "patch_applied_this_operation", False)
-            tests_passed = result.returncode == 0
             if tests_passed and patch_this:
                 status = "fixed"
             elif tests_passed:
@@ -328,11 +355,14 @@ class GhostHandController:
             self.operation_status = status
             summary = {
                 "returncode": result.returncode,
+                "tests_run": tests_run,
+                "compile_passed": compile_result.returncode == 0,
                 "passed": tests_passed,
                 "status": status,
                 "patch_applied_this_operation": patch_this,
                 "operation_id": getattr(self, "current_operation_id", None),
                 "stdout_tail": result.stdout[-1200:],
+                "stderr_tail": result.stderr[-1200:],
                 "attempt": self.attempts,
             }
             self.history.append({"action": "tests", "result": summary})

@@ -36,10 +36,11 @@ async def handle_ghost_hand_message(
         if match:
             plan_id = match.group(1)
             if controller.confirm_plan(plan_id):
+                worktree_created = False
                 try:
                     branch = f"ghost-hand-{plan_id[:8]}"
                     wt = controller.create_isolated_worktree(branch)
-                    # core is optional; pass if the caller provides it
+                    worktree_created = True
                     patch = await generate_patch_for_plan(
                         controller.pending_plan or {},
                         (controller.pending_plan or {}).get("diagnostics", {}),
@@ -59,7 +60,7 @@ async def handle_ghost_hand_message(
                                         "\nPoprawka została wypchnięta na osobną gałąź "
                                         + publication["branch"]
                                         + ". GitHub Actions automatycznie buduje APK. "
-                                        + "Link do pobrania w Chrome (aktywny po zakończeniu builda): "
+                                        + "Link do pobrania w Chrome będzie aktywny dopiero po publikacji Release: "
                                         + publication["release_url"]
                                         + "\nStatus kompilacji: "
                                         + publication["actions_url"]
@@ -70,29 +71,42 @@ async def handle_ghost_hand_message(
                                         "\nTesty przeszły, ale publikacja/build nie wystartowały: "
                                         + str(publication.get("error", "nieznany błąd"))
                                     )
+                            else:
+                                controller.rollback()
+                                worktree_created = False
+                                msg += "\nNieudana poprawka została wycofana z izolowanego środowiska."
                         else:
                             status = "failed"
-                            msg = f"Plan {plan_id} potwierdzony, ale nie udało się zastosować wygenerowanego patcha."
+                            msg = f"Plan {plan_id} potwierdzony, ale kontrola lub zastosowanie patcha nie powiodły się."
+                            controller.rollback()
+                            worktree_created = False
                     else:
                         status = "patch_required"
                         msg = (
-                            f"Plan {plan_id} potwierdzony. Środowisko izolowane zostało przygotowane "
-                            f"(worktree: {wt}).\n" + describe_limitation()
+                            f"Plan {plan_id}: model nie wygenerował poprawnego patcha. "
+                            + describe_limitation()
                         )
+                        controller.rollback()
+                        worktree_created = False
                     return {
                         "ghost_hand": True,
                         "status": status,
                         "message": msg,
                         "plan_id": plan_id,
-                        "worktree": str(wt),
+                        "worktree": str(wt) if worktree_created else None,
                     }
                 except Exception as exc:
-                    controller.history.append({"action": "execute_failed", "error": str(exc)})
+                    if worktree_created:
+                        try:
+                            controller.rollback()
+                        except Exception:
+                            pass
+                    controller.history.append({"action": "execute_failed", "error": type(exc).__name__})
                     controller._save_state()
                     return {
                         "ghost_hand": True,
                         "status": "failed",
-                        "message": f"Nie udało się przygotować środowiska dla planu {plan_id}: {exc}",
+                        "message": f"Nie udało się przygotować środowiska dla planu {plan_id} ({type(exc).__name__}).",
                         "plan_id": plan_id,
                     }
             else:
