@@ -156,11 +156,11 @@ class NexusIconButton(Button):
             Color(rgba=fg)
             width = max(1.5, dp(1.8))
             if self.icon == "history":
-                Ellipse(pos=(cx-s, cy-s), size=(2*s, 2*s), segments=40)
+                Line(circle=(cx, cy, s), width=width)
                 Line(points=[cx, cy, cx, cy+s*0.56, cx+s*0.48, cy+s*0.56], width=width, cap="round", joint="round")
             elif self.icon == "settings":
-                Ellipse(pos=(cx-s*0.78, cy-s*0.78), size=(1.56*s, 1.56*s), segments=32)
-                Ellipse(pos=(cx-s*0.25, cy-s*0.25), size=(0.5*s, 0.5*s), segments=24)
+                Line(circle=(cx, cy, s*0.78), width=width)
+                Line(circle=(cx, cy, s*0.25), width=width)
                 import math
                 for angle in range(0, 360, 45):
                     a = math.radians(angle)
