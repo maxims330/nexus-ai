@@ -28,6 +28,12 @@ class ClientAuthenticationTests(unittest.TestCase):
         self.assertEqual(missing.status_code, 401)
         self.assertEqual(wrong.status_code, 401)
 
+    def test_short_server_token_fails_closed(self):
+        async def downstream(_request):
+            return "reached"
+        with patch.dict("os.environ", {"NEXUS_CLIENT_TOKEN": "too-short"}):
+            response = asyncio.run(enforce_client_auth(self.request("/chat", "too-short"), downstream))
+        self.assertEqual(response.status_code, 503)
     def test_valid_token_reaches_protected_endpoint(self):
         async def downstream(_request):
             return "reached"
