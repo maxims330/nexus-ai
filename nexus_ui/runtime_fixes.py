@@ -50,24 +50,24 @@ class RuntimeFixesMixin:
                 if not content.strip():
                     continue
                 content = re.sub(
-                    r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)\\S+",
-                    r"\\1[REDACTED]", content,
+                    r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+",
+                    r"\1[REDACTED]", content,
                 )
                 content = re.sub(
-                    r"(?i)((?:api[_-]?key|token|password|secret)\\s*[:=]\\s*)[^\\s,;]+",
-                    r"\\1[REDACTED]", content,
+                    r"(?i)((?:api[_-]?key|token|password|secret)\s*[:=]\s*)[^\s,;]+",
+                    r"\1[REDACTED]", content,
                 )
                 content = re.sub(
-                    r"(?i)\\b(?:sk-[a-zA-Z0-9_-]{8,}|or-v1-[a-zA-Z0-9_-]{8,}|gsk_[a-zA-Z0-9_-]{8,}|xai-[a-zA-Z0-9_-]{8,})\\b",
+                    r"(?i)\b(?:sk-[a-zA-Z0-9_-]{8,}|or-v1-[a-zA-Z0-9_-]{8,}|gsk_[a-zA-Z0-9_-]{8,}|xai-[a-zA-Z0-9_-]{8,})\b",
                     "[REDACTED]", content,
                 )
-                chunks.append("=== {} ===\\n{}".format(label, content))
+                chunks.append("=== {} ===\n{}".format(label, content))
                 remaining -= len(content)
             except (OSError, ValueError):
                 logging.getLogger("NEXUS.runtime").exception(
                     "Could not read local diagnostic source: %s", label
                 )
-        return "\\n\\n".join(chunks)[-limit:]
+        return "\n\n".join(chunks)[-limit:]
 
 
     def _fill_settings_screen(self) -> None:
