@@ -31,6 +31,8 @@ async def handle_ghost_hand_message(
     lower = text.lower()
 
     # Confirmation path
+    build_commit = None
+    build_branch = None
     if any(w in lower for w in ("potwierdź", "potwierdz", "confirm", "tak")):
         match = re.search(r"([a-f0-9]{8,})", text)
         if match:
@@ -55,6 +57,8 @@ async def handle_ghost_hand_message(
                                 publication = controller.publish_worktree()
                                 if publication.get("published"):
                                     status = "build_queued"
+                                    build_commit = publication.get("commit")
+                                    build_branch = publication.get("branch")
                                     msg += (
                                         "\nPoprawka została wypchnięta na osobną gałąź "
                                         + publication["branch"]
@@ -85,6 +89,8 @@ async def handle_ghost_hand_message(
                         "message": msg,
                         "plan_id": plan_id,
                         "worktree": str(wt),
+                        "build_commit": build_commit,
+                        "build_branch": build_branch,
                     }
                 except Exception as exc:
                     controller.history.append({"action": "execute_failed", "error": str(exc)})
