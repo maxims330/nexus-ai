@@ -112,9 +112,21 @@ class SettingsActionsMixin:
         if len(client_token) < 32:
             self.popup("Token klienta", "Wprowadź prywatny token o długości co najmniej 32 znaków. Ten sam token musi być ustawiony w Render jako NEXUS_CLIENT_TOKEN.")
             return
+        previous_url = self.settings.get("api_url")
+        previous_token = self.settings.get("client_token", "")
         self.settings["api_url"] = url
         self.settings["client_token"] = client_token
-        self.persist()
+        try:
+            self.persist()
+        except Exception:
+            self.settings["api_url"] = previous_url
+            self.settings["client_token"] = previous_token
+            self.popup(
+                "Bezpieczne przechowywanie",
+                "Android Keystore jest niedostępny. Token nie został zapisany. "
+                "Nie zapisuję go w zwykłym pliku ustawień.",
+            )
+            return
         self.probe_backend(silent=False)
         self.chat_screen.status_text = "Zapisano adres HTTPS i token klienta"
         self.refresh_available_models()
