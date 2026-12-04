@@ -131,6 +131,12 @@ class NexusCore:
             name = str(item.get("name", "") or "").strip()
             model = str(item.get("model", "") or "").strip()
             base_url = str(item.get("base_url", "") or "").rstrip("/")
+            # Cloudflare account IDs are deployment configuration, never hard-coded.
+            if "{CLOUDFLARE_ACCOUNT_ID}" in base_url:
+                base_url = base_url.replace(
+                    "{CLOUDFLARE_ACCOUNT_ID}",
+                    os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip(),
+                )
             api_key = os.environ.get(key_name, "") if key_name else ""
             if not (api_key or "").strip():
                 skipped.append(
