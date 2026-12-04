@@ -78,6 +78,20 @@ class SmartRouterTests(unittest.TestCase):
             [p.name for p in self.router.available_providers(now=260.0)],
         )
 
+    def test_rate_limit_cools_every_model_in_the_shared_provider_group(self):
+        self.router.record_result("or-primary", False, "HTTP 429: rate limited", now=100.0)
+        available = [p.name for p in self.router.available_providers(now=100.0)]
+        self.assertNotIn("or-primary", available)
+        self.assertNotIn("or-secondary", available)
+        self.assertIn("groq-backup", available)
+
+    def test_server_error_does_not_cool_other_models_in_the_group(self):
+        self.router.record_result("or-primary", False, "HTTP 500: upstream error", now=100.0)
+        available = [p.name for p in self.router.available_providers(now=100.0)]
+        self.assertNotIn("or-primary", available)
+        self.assertIn("or-secondary", available)
+        self.assertIn("groq-backup", available)
+
     def test_vision_filter_is_respected(self):
         vision_only = [
             make_provider("vision", "openrouter.ai", "openrouter/free", vision=True),
