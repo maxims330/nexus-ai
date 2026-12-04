@@ -1,15 +1,12 @@
-"""NEXUS Smart Router: independent-group failover, circuit breaker, cooldown.
-
-Zero-cost only. Never treats models of the same provider as independent sources.
-"""
+"""NEXUS Smart Router: independent-group selection and provider circuit breakers."""
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Set
 from urllib.parse import urlparse
 
-from nexus_core.engine import ProviderConfig, NexusCoreError
+from nexus_core.engine import ProviderConfig
 
 
 @dataclass
@@ -32,43 +29,46 @@ class ProviderHealth:
 
     def record_failure(self, now: float, error: str, base_cooldown: float = 30.0) -> None:
         self.consecutive_failures += 1
-        self.last_error = error
-        # exponential backoff, capped
+        self.last_error = (error or "provider request failed")[:400]
         backoff = min(base_cooldown * (2 ** (self.consecutive_failures - 1)), 600.0)
         self.cooldown_until = now + backoff
 
 
 class SmartRouter:
-    """Selects providers across independent limit groups with circuit breaker."""
+    """Selects available providers, preferring independent quota groups."""
 
     def __init__(self, providers: List[ProviderConfig]) -> None:
         self.providers = list(providers)
         self.health: Dict[str, ProviderHealth] = {}
-        self._init_health()
-
-    def _init_health(self) -> None:
-        for p in self.providers:
-            group = self._group_for(p)
-            self.health[p.name] = ProviderHealth(name=p.name, independent_group=group)
+        for provider in self.providers:
+            group = self._group_for(provider)
+            self.health[provider.name] = ProviderHealth(
+                name=provider.name,
+                independent_group=group,
+            )
 
     @staticmethod
     def _group_for(provider: ProviderConfig) -> str:
         host = (urlparse(provider.base_url).hostname or "").lower()
-        if host == "openrouter.ai":
-            return "openrouter"
-        if host == "api.groq.com":
-            return "groq"
-        if host == "api.cloudflare.com":
-            return "cloudflare"
-        return host or "unknown"
+        known_groups = {
+            "openrouter.ai": "openrouter",
+            "api.groq.com": "groq",
+            "api.cloudflare.com": "cloudflare",
+        }
+        return known_groups.get(host, host or "unknown")
 
     def available_providers(self, now: Optional[float] = None) -> List[ProviderConfig]:
-        now = now or time.time()
-        return [p for p in self.providers if self.health[p.name].is_available(now)]
+        current = time.time() if now is None else now
+        return [
+            provider for provider in self.providers
+            if self.health[provider.name].is_available(current)
+        ]
 
     def independent_groups_available(self, now: Optional[float] = None) -> Set[str]:
-        now = now or time.time()
-        return {self.health[p.name].independent_group for p in self.available_providers(now)}
+        return {
+            self.health[provider.name].independent_group
+            for provider in self.available_providers(now)
+        }
 
     def select_for_request(
         self,
@@ -77,59 +77,80 @@ class SmartRouter:
         max_attempts: int = 3,
         now: Optional[float] = None,
     ) -> List[ProviderConfig]:
-        """Return ordered list of providers to try (max_attempts)."""
-        now = now or time.time()
+        """Return at most max_attempts available providers, diversifying groups first."""
+        if max_attempts <= 0:
+            return []
         candidates = self.available_providers(now)
         if require_vision:
-            candidates = [p for p in candidates if p.supports_vision]
+            candidates = [
+                provider for provider in candidates
+                if bool(getattr(provider, "supports_vision", False))
+            ]
         if not candidates:
             return []
 
-        # Prefer named provider if available and in candidates
         ordered: List[ProviderConfig] = []
-        if preferred:
-            preferred_p = next((p for p in candidates if p.name == preferred or p.model == preferred), None)
-            if preferred_p:
-                ordered.append(preferred_p)
+        preferred_provider = next(
+            (
+                provider for provider in candidates
+                if preferred and (
+                    provider.name == preferred or provider.model == preferred
+                )
+            ),
+            None,
+        )
+        if preferred_provider is not None:
+            ordered.append(preferred_provider)
 
-        # Then others, preferring different independent groups
-        seen_groups = {self.health[p.name].independent_group for p in ordered}
-        for p in candidates:
-            if p in ordered:
-                continue
-            group = self.health[p.name].independent_group
-            if group not in seen_groups or len(ordered) < max_attempts:
-                ordered.append(p)
-                seen_groups.add(group)
+        seen_groups = {
+            self.health[provider.name].independent_group for provider in ordered
+        }
+
+        # First pass: one provider per independent quota group.
+        for provider in candidates:
             if len(ordered) >= max_attempts:
                 break
+            if provider in ordered:
+                continue
+            group = self.health[provider.name].independent_group
+            if group not in seen_groups:
+                ordered.append(provider)
+                seen_groups.add(group)
 
-        # Fill remaining slots if needed
-        for p in candidates:
-            if p not in ordered and len(ordered) < max_attempts:
-                ordered.append(p)
+        # Second pass: use additional models only after independent groups.
+        for provider in candidates:
+            if len(ordered) >= max_attempts:
+                break
+            if provider not in ordered:
+                ordered.append(provider)
 
-        return ordered[:max_attempts]
+        return ordered
 
-    def record_result(self, provider_name: str, success: bool, error: str = "") -> None:
+    def record_result(
+        self,
+        provider_name: str,
+        success: bool,
+        error: str = "",
+        now: Optional[float] = None,
+    ) -> None:
         health = self.health.get(provider_name)
-        if not health:
+        if health is None:
             return
-        now = time.time()
+        current = time.time() if now is None else now
         if success:
-            health.record_success(now)
+            health.record_success(current)
         else:
-            health.record_failure(now, error)
+            health.record_failure(current, error)
 
     def status_summary(self) -> Dict[str, Dict]:
         now = time.time()
-        out = {}
-        for name, h in self.health.items():
-            out[name] = {
-                "independent_group": h.independent_group,
-                "available": h.is_available(now),
-                "consecutive_failures": h.consecutive_failures,
-                "cooldown_remaining_s": max(0, int(h.cooldown_until - now)),
-                "last_error": h.last_error or None,
+        return {
+            name: {
+                "independent_group": health.independent_group,
+                "available": health.is_available(now),
+                "consecutive_failures": health.consecutive_failures,
+                "cooldown_remaining_s": max(0, int(health.cooldown_until - now)),
+                "last_error": health.last_error or None,
             }
-        return out
+            for name, health in self.health.items()
+        }
