@@ -296,14 +296,18 @@ class NexusCore:
 
     def list_models(self) -> List[Dict[str, Any]]:
         out = []
+        router_status = self.router.status_summary()
         for provider in self.providers:
             host = (urlparse(provider.base_url).hostname or "configured").lower()
+            health = router_status.get(provider.name, {})
             out.append(
                 {
                     "id": provider.name,
                     "name": provider.name,
                     "model": provider.model,
                     "provider": host,
+                    "independent_group": health.get("independent_group", host),
+                    "router_health": health,
                     "supports_vision": bool(provider.supports_vision),
                     "free_tier_only": bool(provider.free_tier_only),
                 }
@@ -355,47 +359,24 @@ class NexusCore:
                 raise NexusCoreError("Selected model is not configured on this NEXUS server")
 
         is_multimodal = isinstance(user_content, list)
-        vision_providers = [p for p in self.providers if bool(getattr(p, "supports_vision", False))]
-        if is_multimodal:
-            if selected_provider is not None and not bool(getattr(selected_provider, "supports_vision", False)):
-                raise NexusCoreError(
-                    "Wybrany model nie obsługuje analizy obrazów. Wybierz model z obsługą vision lub tryb automatyczny."
-                )
-            if selected_provider is None and not vision_providers:
-                raise NexusCoreError(
-                    "Na serwerze nie skonfigurowano modelu z obsługą obrazów."
-                )
-            eligible_providers = [selected_provider] if selected_provider else vision_providers
-            if multi_brain:
-                selected_providers = []
-                seen_hosts = set()
-                for candidate in eligible_providers:
-                    candidate_host = (urlparse(candidate.base_url).hostname or "").lower()
-                    if candidate_host in seen_hosts:
-                        continue
-                    selected_providers.append(candidate)
-                    seen_hosts.add(candidate_host)
-                    if len(selected_providers) >= 3:
-                        break
-            else:
-                selected_providers = eligible_providers[:1]
-        elif selected_provider is not None:
+        if is_multimodal and selected_provider is not None and not selected_provider.supports_vision:
+            raise NexusCoreError(
+                "Wybrany model nie obsługuje analizy obrazów. Wybierz model z obsługą vision lub tryb automatyczny."
+            )
+
+        if selected_provider is not None:
+            # Explicit model selection is intentional and never silently switches providers.
             selected_providers = [selected_provider]
-        elif multi_brain or self._needs_deep_analysis(question):
-            # Multi-Brain means independent providers, not several model IDs
-            # sharing one vendor quota. Use at most one route per host.
-            selected_providers = []
-            seen_hosts = set()
-            for candidate in self.providers:
-                candidate_host = (urlparse(candidate.base_url).hostname or "").lower()
-                if candidate_host in seen_hosts:
-                    continue
-                selected_providers.append(candidate)
-                seen_hosts.add(candidate_host)
-                if len(selected_providers) >= 3:
-                    break
         else:
-            selected_providers = self.providers[:1]
+            selected_providers = self.router.select_for_request(
+                require_vision=is_multimodal,
+                max_attempts=3 if (multi_brain or self._needs_deep_analysis(question)) else 1,
+            )
+            if not selected_providers:
+                if is_multimodal:
+                    raise NexusCoreError("Brak dostępnego modelu vision poza limitem lub okresem przerwy.")
+                raise NexusCoreError("Wszystkie skonfigurowane źródła modeli są obecnie w okresie przerwy.")
+
         tasks = [
             asyncio.to_thread(self._chat_completion, provider, messages, max_tokens)
             for provider in selected_providers
@@ -413,41 +394,29 @@ class NexusCore:
                 answers.append({"model": provider.name, "answer": result})
                 self.router.record_result(provider.name, success=True)
 
-        # Ordinary chat uses one primary model for speed, but a failed primary
-        # must not take down the whole assistant when another provider is configured.
-        # Image requests may only fail over to providers explicitly marked vision-capable.
+        # Automatic requests may fail over only to providers the router currently
+        # considers available. Never bypass an active cooldown when every route is paused.
         if not answers and selected_provider is None:
-            # Prefer providers that are currently available according to circuit breaker
-            available = self.router.available_providers()
-            fallback_pool = [p for p in available if p in (vision_providers if is_multimodal else self.providers)]
-            if not fallback_pool:
-                fallback_pool = vision_providers if is_multimodal else self.providers
-            attempted = {p.name for p in selected_providers}
-            attempted_hosts = {
-                (urlparse(p.base_url).hostname or "").lower() for p in selected_providers
-            }
-            # Prefer a genuinely independent provider before trying another model
-            # behind the same gateway and consuming the same shared quota.
-            fallback_order = [
-                p for p in fallback_pool
-                if p.name not in attempted
-                and (urlparse(p.base_url).hostname or "").lower() not in attempted_hosts
-            ] + [
-                p for p in fallback_pool
-                if p.name not in attempted
-                and (urlparse(p.base_url).hostname or "").lower() in attempted_hosts
+            attempted = {provider.name for provider in selected_providers}
+            remaining = [
+                provider for provider in self.router.select_for_request(
+                    require_vision=is_multimodal,
+                    max_attempts=len(self.providers),
+                )
+                if provider.name not in attempted
             ]
-            for provider in fallback_order:
-                if provider.name in attempted:
-                    continue
+            for provider in remaining:
                 try:
                     fallback_answer = await asyncio.to_thread(
                         self._chat_completion, provider, messages, max_tokens
                     )
                 except Exception as err:
-                    errors.append({"model": provider.name, "error": str(err)})
+                    err_str = str(err)
+                    errors.append({"model": provider.name, "error": err_str})
+                    self.router.record_result(provider.name, success=False, error=err_str)
                     continue
                 answers.append({"model": provider.name, "answer": fallback_answer})
+                self.router.record_result(provider.name, success=True)
                 break
 
         if not answers:
