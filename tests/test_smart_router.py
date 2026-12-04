@@ -1,67 +1,100 @@
-"""Unit tests for NEXUS Smart Router (independent groups, cooldown, fallback).
-
-These use mocks only. They do not call real provider APIs.
-"""
+"""Smart Router regression tests. Run with unittest discovery; no pytest dependency."""
 import time
-from unittest.mock import patch, MagicMock
+import unittest
+from unittest.mock import patch
 
-import pytest
-
-from nexus_core.engine import ProviderConfig, NexusCore, NexusCoreError
+from nexus_core.engine import NexusCore, NexusCoreError, ProviderConfig
 from nexus_core.smart_router import SmartRouter
 
 
-def _make_provider(name: str, host: str, model: str, vision: bool = False) -> ProviderConfig:
-    base = f"https://{host}/v1" if host != "api.cloudflare.com" else f"https://api.cloudflare.com/client/v4/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/v1"
+def make_provider(name, host, model, vision=False):
+    if host == "api.cloudflare.com":
+        base_url = (
+            "https://api.cloudflare.com/client/v4/accounts/"
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ai/v1"
+        )
+    else:
+        base_url = "https://" + host + "/v1"
     return ProviderConfig(
         name=name,
-        base_url=base,
-        api_key="test-key",
+        base_url=base_url,
+        api_key="unit-test-key",
         model=model,
         free_tier_only=True,
         supports_vision=vision,
     )
 
 
-class TestSmartRouter:
-    def test_independent_groups(self):
-        providers = [
-            _make_provider("or1", "openrouter.ai", "openrouter/free"),
-            _make_provider("or2", "openrouter.ai", "google/gemma-4-26b-a4b-it:free"),
-            _make_provider("groq1", "api.groq.com", "openai/gpt-oss-120b"),
+class SmartRouterTests(unittest.TestCase):
+    def setUp(self):
+        self.providers = [
+            make_provider("or-primary", "openrouter.ai", "openrouter/free"),
+            make_provider(
+                "or-secondary", "openrouter.ai",
+                "google/gemma-4-26b-a4b-it:free",
+            ),
+            make_provider("groq-backup", "api.groq.com", "openai/gpt-oss-120b"),
         ]
-        router = SmartRouter(providers)
-        groups = router.independent_groups_available()
-        assert groups == {"openrouter", "groq"}
+        self.router = SmartRouter(self.providers)
 
-    def test_cooldown_after_failure(self):
-        providers = [_make_provider("or1", "openrouter.ai", "openrouter/free")]
-        router = SmartRouter(providers)
-        assert router.available_providers()
-        router.record_result("or1", success=False, error="HTTP 429")
-        assert not router.available_providers()
-        # after cooldown
-        router.health["or1"].cooldown_until = time.time() - 1
-        assert router.available_providers()
+    def test_groups_reflect_shared_provider_quotas(self):
+        self.assertEqual(
+            self.router.independent_groups_available(),
+            {"openrouter", "groq"},
+        )
 
-    def test_select_prefers_different_groups(self):
-        providers = [
-            _make_provider("or1", "openrouter.ai", "openrouter/free"),
-            _make_provider("groq1", "api.groq.com", "openai/gpt-oss-120b"),
-            _make_provider("or2", "openrouter.ai", "google/gemma-4-26b-a4b-it:free"),
+    def test_selection_prefers_distinct_groups_before_same_group_models(self):
+        selected = self.router.select_for_request(max_attempts=2)
+        self.assertEqual(
+            [self.router.health[p.name].independent_group for p in selected],
+            ["openrouter", "groq"],
+        )
+
+    def test_preferred_model_stays_first_but_backup_is_independent(self):
+        selected = self.router.select_for_request(
+            preferred="google/gemma-4-26b-a4b-it:free",
+            max_attempts=2,
+        )
+        self.assertEqual(selected[0].name, "or-secondary")
+        self.assertEqual(selected[1].name, "groq-backup")
+
+    def test_cooldown_and_exponential_backoff(self):
+        self.router.record_result("or-primary", False, "HTTP 429", now=100.0)
+        self.assertNotIn(
+            "or-primary",
+            [p.name for p in self.router.available_providers(now=129.0)],
+        )
+        self.assertIn(
+            "or-primary",
+            [p.name for p in self.router.available_providers(now=130.0)],
+        )
+        self.router.record_result("or-primary", False, "HTTP 429", now=200.0)
+        self.assertNotIn(
+            "or-primary",
+            [p.name for p in self.router.available_providers(now=259.0)],
+        )
+        self.assertIn(
+            "or-primary",
+            [p.name for p in self.router.available_providers(now=260.0)],
+        )
+
+    def test_vision_filter_is_respected(self):
+        vision_only = [
+            make_provider("vision", "openrouter.ai", "openrouter/free", vision=True),
+            make_provider("text", "api.groq.com", "openai/gpt-oss-120b"),
         ]
-        router = SmartRouter(providers)
-        selected = router.select_for_request(max_attempts=2)
-        groups = [router.health[p.name].independent_group for p in selected]
-        assert len(set(groups)) == 2
+        router = SmartRouter(vision_only)
+        self.assertEqual(
+            [p.name for p in router.select_for_request(require_vision=True)],
+            ["vision"],
+        )
 
 
-class TestNexusCoreFallback:
-    @pytest.mark.asyncio
-    async def test_fallback_on_429(self):
+class NexusCoreRouterIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_auto_fallback_uses_router_and_records_results(self):
         providers = [
-            _make_provider("primary", "openrouter.ai", "openrouter/free"),
-            _make_provider("backup", "api.groq.com", "openai/gpt-oss-120b"),
+            make_provider("primary", "openrouter.ai", "openrouter/free"),
+            make_provider("backup", "api.groq.com", "openai/gpt-oss-120b"),
         ]
         core = NexusCore(providers)
 
@@ -71,21 +104,53 @@ class TestNexusCoreFallback:
             return "backup answer"
 
         with patch.object(NexusCore, "_chat_completion", side_effect=fake_completion):
-            result = await core.answer("hello", preferred_model="auto")
-            assert "backup" in result["models_used"] or result["answer"] == "backup answer"
-            assert any("429" in e.get("error", "") for e in result.get("errors", []))
+            result = await core.answer("hello")
 
-    @pytest.mark.asyncio
-    async def test_all_providers_fail(self):
+        self.assertEqual(result["answer"], "backup answer")
+        self.assertEqual(result["models_used"], ["backup"])
+        status = core.router.status_summary()
+        self.assertFalse(status["primary"]["available"])
+        self.assertEqual(status["primary"]["consecutive_failures"], 1)
+        self.assertTrue(status["backup"]["available"])
+        self.assertEqual(status["backup"]["consecutive_failures"], 0)
+
+    async def test_all_auto_providers_fail_and_each_failure_is_recorded(self):
         providers = [
-            _make_provider("p1", "openrouter.ai", "openrouter/free"),
-            _make_provider("p2", "api.groq.com", "openai/gpt-oss-120b"),
+            make_provider("primary", "openrouter.ai", "openrouter/free"),
+            make_provider("backup", "api.groq.com", "openai/gpt-oss-120b"),
         ]
         core = NexusCore(providers)
 
         def always_fail(provider, messages, max_tokens):
-            raise NexusCoreError(f"{provider.name} returned HTTP 500")
+            raise NexusCoreError(provider.name + " returned HTTP 500")
 
         with patch.object(NexusCore, "_chat_completion", side_effect=always_fail):
-            with pytest.raises(NexusCoreError):
+            with self.assertRaises(NexusCoreError):
                 await core.answer("hello")
+
+        status = core.router.status_summary()
+        self.assertFalse(status["primary"]["available"])
+        self.assertFalse(status["backup"]["available"])
+        self.assertEqual(status["primary"]["consecutive_failures"], 1)
+        self.assertEqual(status["backup"]["consecutive_failures"], 1)
+
+    async def test_explicit_model_selection_does_not_silently_switch_provider(self):
+        providers = [
+            make_provider("primary", "openrouter.ai", "openrouter/free"),
+            make_provider("backup", "api.groq.com", "openai/gpt-oss-120b"),
+        ]
+        core = NexusCore(providers)
+
+        def fail_primary(provider, messages, max_tokens):
+            raise NexusCoreError("selected model failed")
+
+        with patch.object(NexusCore, "_chat_completion", side_effect=fail_primary) as mocked:
+            with self.assertRaises(NexusCoreError):
+                await core.answer("hello", preferred_model="primary")
+
+        self.assertEqual(mocked.call_count, 1)
+        self.assertEqual(mocked.call_args.args[0].name, "primary")
+
+
+if __name__ == "__main__":
+    unittest.main()
