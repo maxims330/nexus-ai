@@ -1,4 +1,4 @@
-"""Verified zero-priced OpenRouter model catalog for NEXUS CORE (December 2026).
+"""Verified zero-priced OpenRouter and Groq Free model catalog for NEXUS CORE (December 2026).
 
 Availability is determined by configured credentials; it does not claim live provider reachability.
 """
@@ -8,6 +8,33 @@ from __future__ import annotations
 from typing import Dict, List
 
 MODEL_CATALOG: List[Dict[str, str]] = [
+    {
+        "id": "groq-gpt-oss-120b",
+        "provider": "groq",
+        "model": "openai/gpt-oss-120b",
+        "label": "GPT-OSS 120B (Groq Free)",
+        "category": "reasoning",
+        "free_confirmed": "yes",
+        "source": "Groq Free tier model and rate-limit documentation",
+    },
+    {
+        "id": "groq-gpt-oss-20b",
+        "provider": "groq",
+        "model": "openai/gpt-oss-20b",
+        "label": "GPT-OSS 20B (Groq Free)",
+        "category": "fast",
+        "free_confirmed": "yes",
+        "source": "Groq Free tier model and rate-limit documentation",
+    },
+    {
+        "id": "groq-qwen-27b",
+        "provider": "groq",
+        "model": "qwen/qwen3.8-27b",
+        "label": "Qwen 3.8 27B (Groq Free)",
+        "category": "general",
+        "free_confirmed": "yes",
+        "source": "Groq Free tier model and rate-limit documentation",
+    },
     {
         "id": "or-free-router",
         "provider": "openrouter",
