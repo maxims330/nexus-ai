@@ -11,7 +11,7 @@ on:
       - feature/nexus-personality-v1
       - fix/nexus-blocking-issues
       - "fix/**"
-      - feature/nexus-models-ghost-hand"
+      - feature/nexus-models-ghost-hand
     paths:
       - "nexus_core/**"
       - "backend/**"
