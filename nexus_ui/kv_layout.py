@@ -583,10 +583,13 @@ KV = r"""
                         text: "Tryb zwykły"
                         values: ("Tryb szybki", "Tryb zwykły", "Tryb intensywny")
                         on_text: app.autosave_from_spinners()
+                    NexusCaption:
+                        text: "Multi-Brain jest tymczasowo wyłączony. Mamy kilka modeli, ale jednego niezależnego dostawcę: OpenRouter. Równoległe zapytania zużywałyby wspólny darmowy limit." 
                     NexusSpinner:
                         id: multi_brain
                         text: "Wyłączone"
-                        values: ("Wyłączone", "Włączone")
+                        values: ("Wyłączone",)
+                        disabled: True
                         on_text: app.autosave_from_spinners()
 
                 NexusSettingsCard:
