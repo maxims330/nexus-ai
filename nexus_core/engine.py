@@ -16,8 +16,15 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 
-_FREE_HOSTS = {"openrouter.ai"}
+_FREE_HOSTS = {"openrouter.ai", "api.groq.com"}
 _ALLOWED_HOSTS = _FREE_HOSTS
+
+_GROQ_FREE_MODELS = {
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-safeguard-20b",
+}
 
 
 _FREE_TIER_NOTICE = (
@@ -56,6 +63,11 @@ class ProviderConfig:
             self.model.endswith(":free") or self.model == "openrouter/free"
         ):
             raise ValueError("OpenRouter model must be a :free model or openrouter/free")
+        if host == "api.groq.com":
+            if parsed.path.rstrip("/") != "/openai/v1":
+                raise ValueError("Groq base_url must end in /openai/v1")
+            if self.model not in _GROQ_FREE_MODELS:
+                raise ValueError("Groq model is not on the NEXUS verified free-model allowlist")
 
 
 class NexusCoreError(RuntimeError):
@@ -335,7 +347,18 @@ class NexusCore:
         elif selected_provider is not None:
             selected_providers = [selected_provider]
         elif multi_brain or self._needs_deep_analysis(question):
-            selected_providers = list(self.providers)
+            # Multi-Brain means independent providers, not several model IDs
+            # sharing one vendor quota. Use at most one route per host.
+            selected_providers = []
+            seen_hosts = set()
+            for candidate in self.providers:
+                candidate_host = (urlparse(candidate.base_url).hostname or "").lower()
+                if candidate_host in seen_hosts:
+                    continue
+                selected_providers.append(candidate)
+                seen_hosts.add(candidate_host)
+                if len(selected_providers) >= 3:
+                    break
         else:
             selected_providers = self.providers[:1]
         tasks = [
@@ -358,7 +381,21 @@ class NexusCore:
         if not answers and selected_provider is None:
             fallback_pool = vision_providers if is_multimodal else self.providers
             attempted = {p.name for p in selected_providers}
-            for provider in fallback_pool:
+            attempted_hosts = {
+                (urlparse(p.base_url).hostname or "").lower() for p in selected_providers
+            }
+            # Prefer a genuinely independent provider before trying another model
+            # behind the same gateway and consuming the same shared quota.
+            fallback_order = [
+                p for p in fallback_pool
+                if p.name not in attempted
+                and (urlparse(p.base_url).hostname or "").lower() not in attempted_hosts
+            ] + [
+                p for p in fallback_pool
+                if p.name not in attempted
+                and (urlparse(p.base_url).hostname or "").lower() in attempted_hosts
+            ]
+            for provider in fallback_order:
                 if provider.name in attempted:
                     continue
                 try:
