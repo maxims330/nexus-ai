@@ -8,8 +8,6 @@ On non-Android hosts this module fails closed instead of writing plaintext.
 from __future__ import annotations
 
 import base64
-from array import array
-
 
 _ALIAS = "nexus-ai.settings.v1"
 _PREFIX = "keystore:v1:"
@@ -20,7 +18,7 @@ class SecureStoreUnavailable(RuntimeError):
 
 
 def _java_bytes(value: bytes):
-    return array("b", (item if item < 128 else item - 256 for item in value))
+    return [item if item < 128 else item - 256 for item in value]
 
 
 def _python_bytes(value) -> bytes:
@@ -29,7 +27,7 @@ def _python_bytes(value) -> bytes:
 
 def _key():
     try:
-        from jnius import autoclass, jarray
+        from jnius import autoclass
         KeyStore = autoclass("java.security.KeyStore")
         KeyGenerator = autoclass("javax.crypto.KeyGenerator")
         KeyProperties = autoclass("android.security.keystore.KeyProperties")
@@ -41,8 +39,8 @@ def _key():
 
         purposes = KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
         builder = Builder(_ALIAS, purposes)
-        builder.setBlockModes(jarray("java.lang.String")(["GCM"]))
-        builder.setEncryptionPaddings(jarray("java.lang.String")(["NoPadding"]))
+        builder.setBlockModes(["GCM"])
+        builder.setEncryptionPaddings(["NoPadding"])
         builder.setKeySize(256)
         builder.setRandomizedEncryptionRequired(True)
         generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
