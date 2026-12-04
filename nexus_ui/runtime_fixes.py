@@ -103,10 +103,11 @@ class RuntimeFixesMixin:
             ids.thinking_mode.text = think_map.get(
                 self.settings.get("thinking_mode", "standard"), "Tryb zwykły"
             )
+        # Only one independent zero-cost provider is currently verified.
+        # Do not let an old saved preference silently enable a no-op mode.
+        self.settings["multi_brain"] = False
         if "multi_brain" in ids:
-            ids.multi_brain.text = (
-                "Włączone" if self.settings.get("multi_brain") else "Wyłączone"
-            )
+            ids.multi_brain.text = "Wyłączone"
         if "model_select" in ids:
             ids.model_select.values = tuple(item["label"] for item in self.model_options)
             selected = self.settings.get("preferred_model", "auto")
