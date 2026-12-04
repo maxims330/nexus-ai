@@ -8,6 +8,8 @@ from xml.etree import ElementTree as ET
 
 MAX_EXTRACT_CHARS = 8000
 MAX_PDF_PAGES = 30
+MAX_DOCX_UNCOMPRESSED_BYTES = 8 * 1024 * 1024
+MAX_DOCX_ENTRIES = 2048
 
 
 def extract_document_text(data: bytes, mime: str, name: str = "") -> tuple[str, list[str]]:
@@ -103,6 +105,32 @@ def _extract_pdf(data: bytes, notes: list[str]) -> tuple[str, list[str]]:
 
 
 def _extract_docx(data: bytes, notes: list[str]) -> tuple[str, list[str]]:
+    # Inspect ZIP metadata before python-docx opens the archive. A tiny compressed
+    # DOCX must not be allowed to expand into an unbounded ZIP bomb in memory.
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            entries = archive.infolist()
+            total_uncompressed = sum(max(0, item.file_size) for item in entries)
+            if len(entries) > MAX_DOCX_ENTRIES:
+                notes.append("DOCX zawiera zbyt wiele elementów")
+                return "", notes
+            if total_uncompressed > MAX_DOCX_UNCOMPRESSED_BYTES:
+                notes.append("DOCX przekracza limit rozpakowanego rozmiaru")
+                return "", notes
+            document_entry = next((item for item in entries if item.filename == "word/document.xml"), None)
+            if document_entry is None:
+                notes.append("Nieprawidłowy DOCX (brak document.xml)")
+                return "", notes
+            if document_entry.file_size > MAX_DOCX_UNCOMPRESSED_BYTES:
+                notes.append("Główny dokument DOCX jest zbyt duży")
+                return "", notes
+    except zipfile.BadZipFile:
+        notes.append("Uszkodzony plik DOCX")
+        return "", notes
+    except Exception as exc:
+        notes.append("Nie udało się sprawdzić archiwum DOCX: " + type(exc).__name__)
+        return "", notes
+
     # Prefer python-docx when available
     try:
         from docx import Document  # type: ignore

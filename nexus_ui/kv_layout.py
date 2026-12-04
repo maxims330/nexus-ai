@@ -583,10 +583,13 @@ KV = r"""
                         text: "Tryb zwykły"
                         values: ("Tryb szybki", "Tryb zwykły", "Tryb intensywny")
                         on_text: app.autosave_from_spinners()
+                    NexusCaption:
+                        text: "Multi-Brain jest tymczasowo wyłączony. Mamy kilka modeli, ale jednego niezależnego dostawcę: OpenRouter. Równoległe zapytania zużywałyby wspólny darmowy limit." 
                     NexusSpinner:
                         id: multi_brain
                         text: "Wyłączone"
-                        values: ("Wyłączone", "Włączone")
+                        values: ("Wyłączone",)
+                        disabled: True
                         on_text: app.autosave_from_spinners()
 
                 NexusSettingsCard:
@@ -600,8 +603,17 @@ KV = r"""
                         multiline: False
                         size_hint_y: None
                         height: dp(48)
+                    NexusCaption:
+                        text: "Prywatny token klienta. Ten sam token ustaw jako NEXUS_CLIENT_TOKEN w Render. Nie udostępniaj go."
+                    NexusField:
+                        id: client_token
+                        hint_text: "Wklej prywatny token klienta (min. 32 znaki)"
+                        multiline: False
+                        password: True
+                        size_hint_y: None
+                        height: dp(48)
                     NexusButton:
-                        text: "Zapisz adres i sprawdź połączenie"
+                        text: "Zapisz adres i zabezpieczenie"
                         accent: True
                         size_hint_y: None
                         height: dp(48)

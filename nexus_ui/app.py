@@ -206,7 +206,10 @@ class NexusApp(NexusAppBase):
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
             "preferred_model": settings_snapshot.get("preferred_model", "auto"),
             "response_length": length,
+            "multi_brain": False,  # Disabled until independent zero-cost providers are verified.
         }
+        token = str(settings_snapshot.get("client_token") or "").strip()
+        headers = {"X-NEXUS-Client-Token": token} if token else {}
         lower_message = message.lower()
         repair_intent = any(term in lower_message for term in (
             "napraw", "mam błąd", "mam blad", "nie działa", "nie dziala",
@@ -215,7 +218,7 @@ class NexusApp(NexusAppBase):
         try:
             session_token = str(settings_snapshot.get("ghost_session_token") or "").strip()
             if repair_intent and not session_token:
-                session_response = requests.post(base + "/ghost/session", timeout=20)
+                session_response = requests.post(base + "/ghost/session", headers=headers, timeout=20)
                 session_response.raise_for_status()
                 session_token = str(session_response.json().get("session_token") or "").strip()
                 if len(session_token) < 32:
@@ -234,7 +237,7 @@ class NexusApp(NexusAppBase):
                             payload["diagnostics"] = handle.read()[-12000:]
                     except OSError:
                         payload["diagnostics"] = ""
-            response = requests.post(base + "/chat", json=payload, timeout=90)
+            response = requests.post(base + "/chat", json=payload, headers=headers, timeout=90)
             if response.status_code >= 400:
                 detail = ""
                 try:
@@ -252,7 +255,7 @@ class NexusApp(NexusAppBase):
             ):
                 # Render may restart and lose its ephemeral Ghost Hand SQLite file.
                 # Refresh the opaque token once, then retry the same request.
-                session_response = requests.post(base + "/ghost/session", timeout=20)
+                session_response = requests.post(base + "/ghost/session", headers=headers, timeout=20)
                 session_response.raise_for_status()
                 session_token = str(session_response.json().get("session_token") or "").strip()
                 if len(session_token) < 32:
@@ -261,7 +264,7 @@ class NexusApp(NexusAppBase):
                 Clock.schedule_once(
                     lambda _dt, token=session_token: self._save_ghost_session_token(token), 0
                 )
-                response = requests.post(base + "/chat", json=payload, timeout=90)
+                response = requests.post(base + "/chat", json=payload, headers=headers, timeout=90)
                 response.raise_for_status()
                 data = response.json()
             answer = normalize_reply(str(data.get("reply", "")))
