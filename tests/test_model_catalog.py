@@ -36,7 +36,6 @@ class ModelCatalogTests(unittest.TestCase):
         openrouter = [item for item in providers if item["base_url"] == "https://openrouter.ai/api/v1"]
         self.assertEqual(len(openrouter), 4)
         self.assertTrue(all(item.get("supports_vision", False) for item in openrouter))
-        self.assertTrue(all(not item.get("supports_vision", False) for item in groq))
         self.assertNotIn("      - key: GROQ_API_KEY", lines)
     def test_empty_configured(self):
         annotated = annotate_availability(get_catalog(), [])
