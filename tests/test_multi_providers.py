@@ -21,10 +21,18 @@ class MultiProviderTests(unittest.TestCase):
 
 
 
-    def test_rejects_groq_even_when_marked_free_tier(self):
+    def test_accepts_only_explicitly_allowlisted_groq_free_model(self):
         provider = ProviderConfig(
             "groq-free", "https://api.groq.com/openai/v1", "test-key",
             "openai/gpt-oss-120b", free_tier_only=True,
+        )
+        core = NexusCore([provider])
+        self.assertEqual(core.providers[0].model, "openai/gpt-oss-120b")
+
+    def test_rejects_unlisted_groq_model_even_when_marked_free_tier(self):
+        provider = ProviderConfig(
+            "groq-free", "https://api.groq.com/openai/v1", "test-key",
+            "model-not-on-nexus-free-allowlist", free_tier_only=True,
         )
         with self.assertRaisesRegex(ValueError, "allowlist"):
             NexusCore([provider])
