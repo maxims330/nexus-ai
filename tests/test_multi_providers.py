@@ -131,9 +131,10 @@ class MultiProviderTests(unittest.TestCase):
                 ),
                 ProviderConfig(
                     "two",
-                    "https://openrouter.ai/api/v1",
+                    "https://api.groq.com/openai/v1",
                     "key",
-                    "openrouter/free",
+                    "openai/gpt-oss-20b",
+                    free_tier_only=True,
                 ),
             ]
         )
