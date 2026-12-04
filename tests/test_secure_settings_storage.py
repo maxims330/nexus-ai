@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from nexus_ui.secure_store import SecureStoreUnavailable
 from nexus_ui.storage import DEFAULT_SETTINGS, load_json, save_json
 
 
@@ -54,7 +55,7 @@ class SecureSettingsPersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"
             path.write_text(json.dumps({"client_token": "legacy-client-secret"}), encoding="utf-8")
-            with patch("nexus_ui.storage.encrypt_secret", side_effect=RuntimeError("keystore unavailable")):
+            with patch("nexus_ui.storage.encrypt_secret", side_effect=SecureStoreUnavailable("keystore unavailable")):
                 settings = load_json(path, DEFAULT_SETTINGS)
             raw = path.read_text(encoding="utf-8")
             self.assertEqual(settings["client_token"], "")
