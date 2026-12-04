@@ -12,13 +12,19 @@ services:
       - key: PYTHON_VERSION
         value: 3.11.11
       - key: NEXUS_FREE_MODELS
-        value: '[{"name":"openrouter-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"openrouter/free","free_tier_only":true,"supports_vision":true,"timeout_seconds":45},{"name":"openrouter-gemma-26b-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"google/gemma-4-26b-a4b-it:free","free_tier_only":true,"supports_vision":true,"timeout_seconds":45},{"name":"openrouter-gemma-31b-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"google/gemma-4-31b-it:free","free_tier_only":true,"supports_vision":true,"timeout_seconds":45},{"name":"openrouter-nemotron-vl-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"nvidia/nemotron-3.5-super-vl:free","free_tier_only":true,"supports_vision":true,"timeout_seconds":60}]'
+        value: '[{"name":"openrouter-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"openrouter/free","free_tier_only":true,"timeout_seconds":45},{"name":"groq-gpt-oss-120b","base_url":"https://api.groq.com/openai/v1","api_key_env":"GROQ_API_KEY","model":"openai/gpt-oss-120b","free_tier_only":true,"timeout_seconds":35},{"name":"cloudflare-glm-flash","base_url":"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1","api_key_env":"CLOUDFLARE_API_TOKEN","model":"@cf/zai-org/glm-4.7-flash","free_tier_only":true,"timeout_seconds":45}]'
       - key: OPENROUTER_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: NEXUS_CLIENT_TOKEN
         sync: false
       - key: NEXUS_JUDGE_PROVIDER
         value: openrouter-free
-      - key: NEXUS_CLIENT_TOKEN
-        sync: false
       - key: NEXUS_GITHUB_REPOSITORY
         value: maxims330/nexus-ai
       - key: NEXUS_GITHUB_TOKEN
