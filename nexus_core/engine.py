@@ -343,7 +343,19 @@ class NexusCore:
                     "Na serwerze nie skonfigurowano modelu z obsługą obrazów."
                 )
             eligible_providers = [selected_provider] if selected_provider else vision_providers
-            selected_providers = eligible_providers if multi_brain else eligible_providers[:1]
+            if multi_brain:
+                selected_providers = []
+                seen_hosts = set()
+                for candidate in eligible_providers:
+                    candidate_host = (urlparse(candidate.base_url).hostname or "").lower()
+                    if candidate_host in seen_hosts:
+                        continue
+                    selected_providers.append(candidate)
+                    seen_hosts.add(candidate_host)
+                    if len(selected_providers) >= 3:
+                        break
+            else:
+                selected_providers = eligible_providers[:1]
         elif selected_provider is not None:
             selected_providers = [selected_provider]
         elif multi_brain or self._needs_deep_analysis(question):
