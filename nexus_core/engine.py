@@ -368,9 +368,11 @@ class NexusCore:
             # Explicit model selection is intentional and never silently switches providers.
             selected_providers = [selected_provider]
         else:
+            needs_multiple_brains = multi_brain or self._needs_deep_analysis(question)
             selected_providers = self.router.select_for_request(
                 require_vision=is_multimodal,
-                max_attempts=3 if (multi_brain or self._needs_deep_analysis(question)) else 1,
+                max_attempts=3 if needs_multiple_brains else 1,
+                independent_only=needs_multiple_brains,
             )
             if not selected_providers:
                 if is_multimodal:
