@@ -16,15 +16,17 @@ class ModelCatalogTests(unittest.TestCase):
             if not item["available"]:
                 self.assertEqual(item["status"], "not_configured")
 
-    def test_catalog_contains_independent_zero_price_providers(self):
-        providers = {item["provider"] for item in get_catalog()}
-        self.assertEqual(providers, {"openrouter"})
-        self.assertNotIn("cloudflare", providers)
-        models = {item["model"] for item in get_catalog()}
+    def test_catalog_groups_models_by_independent_provider_quota(self):
+        catalog = get_catalog()
+        groups = {item["independent_group"] for item in catalog}
+        self.assertEqual(groups, {"openrouter", "groq", "cloudflare"})
+        models = {item["model"] for item in catalog}
         self.assertIn("openrouter/free", models)
         self.assertIn("google/gemma-4-26b-a4b-it:free", models)
         self.assertIn("google/gemma-4-31b-it:free", models)
         self.assertIn("nvidia/nemotron-3.5-super-vl:free", models)
+        self.assertIn("openai/gpt-oss-120b", models)
+        self.assertIn("@cf/google/gemma-4-26b-a4b-it", models)
     def test_render_config_separates_vision_and_text_only_free_routes(self):
         root = Path(__file__).resolve().parents[1]
         lines = (root / "render.yaml").read_text(encoding="utf-8").splitlines()
