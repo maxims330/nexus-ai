@@ -146,8 +146,26 @@ class SmartRouter:
         current = time.time() if now is None else now
         if success:
             health.record_success(current)
-        else:
-            health.record_failure(current, error)
+            return
+
+        message = (error or "").lower()
+        is_shared_quota_failure = (
+            "429" in message
+            or "rate limit" in message
+            or "rate_limit" in message
+            or "too many requests" in message
+        )
+        if is_shared_quota_failure:
+            # A provider-level 429 can represent the shared account quota.
+            # Cool every model behind that provider, not just the model ID
+            # that happened to receive the error.
+            group = health.independent_group
+            for provider in self.providers:
+                if self.health[provider.name].independent_group == group:
+                    self.health[provider.name].record_failure(current, error)
+            return
+
+        health.record_failure(current, error)
 
     def status_summary(self) -> Dict[str, Dict]:
         now = time.time()
