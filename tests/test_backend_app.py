@@ -389,7 +389,14 @@ class BackendAppTests(unittest.TestCase):
 
     def test_model_prompt_keeps_nexus_identity_consistent(self):
         core = NexusCore.__new__(NexusCore)
-        core.providers = [SimpleNamespace(name="groq")]
+        core.providers = [SimpleNamespace(
+            name="groq",
+            model="openai/gpt-oss-20b",
+            base_url="https://api.groq.com/openai/v1",
+            supports_vision=False,
+        )]
+        from nexus_core.smart_router import SmartRouter
+        core.router = SmartRouter(core.providers)
         core.max_tokens = 1200
         core.judge_provider = None
 
