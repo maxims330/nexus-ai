@@ -103,7 +103,7 @@ def load_json(path: Path, default):
             merged.update({k: v for k, v in data.items() if k in default or k in data})
             for key, value in default.items():
                 merged.setdefault(key, value)
-            if _is_settings_file(path):
+            if _is_settings_file(path) and all(field in default for field in _SETTINGS_SECRETS):
                 return _decode_settings_secrets(path, merged)
             return merged
         return data if isinstance(data, type(default)) else (
@@ -117,7 +117,7 @@ def load_json(path: Path, default):
 
 def save_json(path: Path, data) -> None:
     """Atomically persist JSON; settings secrets are encrypted before touching disk."""
-    if _is_settings_file(path) and isinstance(data, dict):
+    if _is_settings_file(path) and isinstance(data, dict) and any(field in data for field in _SETTINGS_SECRETS):
         _write_settings_json(path, data)
         return
     _write_json_atomic(path, data)
