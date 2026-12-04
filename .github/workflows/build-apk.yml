@@ -27,6 +27,7 @@ on:
       - feature/nexus-personality-v1
       - feature/nexus-models-ghost-hand
       - fix/chat-keyboard-ux
+      - "fix/**"
 
 jobs:
   build:
