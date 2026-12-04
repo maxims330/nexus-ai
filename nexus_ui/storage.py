@@ -8,6 +8,12 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from nexus_ui.secure_store import (
+    SecureStoreUnavailable,
+    decrypt_secret,
+    encrypt_secret,
+)
+
 DEFAULT_SETTINGS = {
     "assistant_name": "NEXUS",
     "personality": "Przyjazny i konkretny",
@@ -22,28 +28,14 @@ DEFAULT_SETTINGS = {
     "client_token": "",
 }
 
-
-def load_json(path: Path, default):
-    try:
-        with path.open("r", encoding="utf-8") as handle:
-            data = json.load(handle)
-        if isinstance(default, dict) and isinstance(data, dict):
-            merged = default.copy()
-            merged.update({k: v for k, v in data.items() if k in default or k in data})
-            for key, value in default.items():
-                merged.setdefault(key, value)
-            return merged
-        return data if isinstance(data, type(default)) else (
-            default.copy() if isinstance(default, dict) else default
-        )
-    except (OSError, ValueError, TypeError):
-        return default.copy() if isinstance(default, dict) else (
-            list(default) if isinstance(default, list) else default
-        )
+_SETTINGS_SECRETS = ("client_token", "ghost_session_token")
 
 
-def save_json(path: Path, data) -> None:
-    """Write JSON atomically so a process exit cannot leave a half-written file."""
+def _is_settings_file(path: Path) -> bool:
+    return Path(path).name == "settings.json"
+
+
+def _write_json_atomic(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
@@ -58,6 +50,77 @@ def save_json(path: Path, data) -> None:
             temporary.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _decode_settings_secrets(path: Path, data: dict) -> dict:
+    """Load encrypted secrets and migrate any legacy plaintext values immediately."""
+    migrated = False
+    for field in _SETTINGS_SECRETS:
+        encrypted_key = field + "_encrypted"
+        encrypted = data.pop(encrypted_key, None)
+        legacy_plaintext = data.pop(field, None)
+        if encrypted:
+            try:
+                data[field] = decrypt_secret(encrypted)
+            except SecureStoreUnavailable:
+                # A restored settings file may outlive its Android Keystore key.
+                # Drop the unusable ciphertext and require the user to enter it again.
+                data[field] = ""
+                migrated = True
+        elif legacy_plaintext:
+            data[field] = str(legacy_plaintext)
+            migrated = True
+        else:
+            data[field] = ""
+
+    if migrated:
+        try:
+            _write_settings_json(path, data)
+        except SecureStoreUnavailable:
+            # Never leave a legacy plaintext token on disk if Keystore migration fails.
+            for field in _SETTINGS_SECRETS:
+                data[field] = ""
+            _write_json_atomic(path, data)
+    return data
+
+
+def _write_settings_json(path: Path, data: dict) -> None:
+    payload = dict(data)
+    for field in _SETTINGS_SECRETS:
+        secret = str(payload.pop(field, "") or "")
+        payload.pop(field + "_encrypted", None)
+        if secret:
+            payload[field + "_encrypted"] = encrypt_secret(secret)
+    _write_json_atomic(path, payload)
+
+
+def load_json(path: Path, default):
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        if isinstance(default, dict) and isinstance(data, dict):
+            merged = default.copy()
+            merged.update({k: v for k, v in data.items() if k in default or k in data})
+            for key, value in default.items():
+                merged.setdefault(key, value)
+            if _is_settings_file(path):
+                return _decode_settings_secrets(path, merged)
+            return merged
+        return data if isinstance(data, type(default)) else (
+            default.copy() if isinstance(default, dict) else default
+        )
+    except (OSError, ValueError, TypeError):
+        return default.copy() if isinstance(default, dict) else (
+            list(default) if isinstance(default, list) else default
+        )
+
+
+def save_json(path: Path, data) -> None:
+    """Atomically persist JSON; settings secrets are encrypted before touching disk."""
+    if _is_settings_file(path) and isinstance(data, dict):
+        _write_settings_json(path, data)
+        return
+    _write_json_atomic(path, data)
 
 
 def is_valid_backend_url(value: str) -> bool:
