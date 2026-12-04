@@ -1,6 +1,7 @@
 """NEXUS Smart Router: independent-group selection and provider circuit breakers."""
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Set
@@ -29,7 +30,12 @@ class ProviderHealth:
 
     def record_failure(self, now: float, error: str, base_cooldown: float = 30.0) -> None:
         self.consecutive_failures += 1
-        self.last_error = (error or "provider request failed")[:400]
+        safe_error = (error or "provider request failed").replace("\\r", " ").replace("\\n", " ").strip()
+        safe_error = re.sub(r"(?i)(bearer\\s+)\\S+", r"\\1[REDACTED]", safe_error)
+        safe_error = re.sub(r"(?i)(api[_-]?key\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", safe_error)
+        safe_error = re.sub(r"(?i)(token\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", safe_error)
+        safe_error = re.sub(r"(?i)\\b(?:sk-|or-v1-|gsk_|xai-)[a-zA-Z0-9_-]{8,}", "[REDACTED]", safe_error)
+        self.last_error = safe_error[:400]
         backoff = min(base_cooldown * (2 ** (self.consecutive_failures - 1)), 600.0)
         self.cooldown_until = now + backoff
 
