@@ -226,7 +226,7 @@ class NexusCoreTests(unittest.TestCase):
 
     def test_synthesis_failure_falls_back_to_best_worker_answer(self):
         core = NexusCore(
-            [self.provider("one"), self.provider("two")],
+            [self.provider("one"), self.groq_provider("two")],
             judge_provider="one",
         )
 
@@ -250,7 +250,7 @@ class NexusCoreTests(unittest.TestCase):
         self.assertNotIn("Nie udało się połączyć odpowiedzi", result["answer"])
 
     def test_synthesis_empty_string_also_triggers_worker_fallback(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
+        core = NexusCore([self.provider("one"), self.groq_provider("two")])
 
         def fake_chat(provider, messages, max_tokens):
             system = messages[0]["content"].lower()
