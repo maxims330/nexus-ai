@@ -30,6 +30,26 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "source": "OpenRouter :free list Dec 2026",
     },
     {
+        "id": "or-gemma-4-31b",
+        "provider": "openrouter",
+        "independent_group": "openrouter",
+        "model": "google/gemma-4-31b-it:free",
+        "label": "Gemma 4 31B (OpenRouter Free)",
+        "category": "general",
+        "free_confirmed": "yes",
+        "source": "OpenRouter :free route; availability subject to upstream listing and shared OpenRouter quota",
+    },
+    {
+        "id": "or-nemotron-3-5-super-vl",
+        "provider": "openrouter",
+        "independent_group": "openrouter",
+        "model": "nvidia/nemotron-3.5-super-vl:free",
+        "label": "Nemotron 3.5 Super VL (OpenRouter Free)",
+        "category": "vision",
+        "free_confirmed": "yes",
+        "source": "OpenRouter :free route; availability subject to upstream listing and shared OpenRouter quota",
+    },
+    {
         "id": "groq-gpt-oss-120b",
         "provider": "groq",
         "independent_group": "groq",
@@ -37,7 +57,7 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "label": "GPT-OSS 120B (Groq Free)",
         "category": "reasoning",
         "free_confirmed": "yes",
-        "source": "Groq free tier ~30 RPM / 1000 RPD / 200k TPD (Dec 2026)",
+        "source": "Groq Free plan model; exact organization limits must be checked in the account console",
     },
     {
         "id": "groq-qwen",
@@ -47,7 +67,7 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "label": "Qwen 3.8 27B (Groq Free)",
         "category": "general",
         "free_confirmed": "yes",
-        "source": "Groq free tier docs Nov-Dec 2026",
+        "source": "Groq Free plan model; limits are organization-scoped and can change",
     },
     {
         "id": "cf-gemma",
@@ -57,7 +77,7 @@ MODEL_CATALOG: List[Dict[str, str]] = [
         "label": "Gemma 4 26B (Cloudflare Free)",
         "category": "general",
         "free_confirmed": "yes",
-        "source": "Cloudflare Workers AI 10k Neurons/day",
+        "source": "Cloudflare Workers Free allocation: 10,000 Neurons/day; this model is listed as free-plan compatible",
     },
 ]
 
