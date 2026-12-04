@@ -76,8 +76,9 @@ class SmartRouter:
         require_vision: bool = False,
         max_attempts: int = 3,
         now: Optional[float] = None,
+        independent_only: bool = False,
     ) -> List[ProviderConfig]:
-        """Return at most max_attempts available providers, diversifying groups first."""
+        """Return available providers, optionally limiting selection to one per group."""
         if max_attempts <= 0:
             return []
         candidates = self.available_providers(now)
@@ -117,7 +118,13 @@ class SmartRouter:
                 ordered.append(provider)
                 seen_groups.add(group)
 
-        # Second pass: use additional models only after independent groups.
+        # Multi-Brain/deep analysis must never count two models sharing one
+        # provider quota as independent reviewers.
+        if independent_only:
+            return ordered[:max_attempts]
+
+        # For ordinary failover, use same-group alternatives only after all
+        # available independent groups have been considered.
         for provider in candidates:
             if len(ordered) >= max_attempts:
                 break
