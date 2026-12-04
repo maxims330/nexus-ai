@@ -364,7 +364,7 @@ class RuntimeFixesMixin:
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
             "preferred_model": settings_snapshot.get("preferred_model", "auto"),
             "response_length": length,
-            "multi_brain": bool(settings_snapshot.get("multi_brain", False)),
+            "multi_brain": False,  # Disabled until independent zero-cost providers are verified.
             "attachments": api_attachments or [],
         }
         # Attach Ghost Hand session token only for repair-related messages
