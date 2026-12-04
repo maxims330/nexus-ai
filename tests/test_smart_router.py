@@ -85,6 +85,17 @@ class SmartRouterTests(unittest.TestCase):
         self.assertNotIn("or-secondary", available)
         self.assertIn("groq-backup", available)
 
+    def test_router_diagnostics_redact_bearer_tokens(self):
+        self.router.record_result(
+            "or-primary",
+            False,
+            "HTTP 500: Authorization: Bearer secret-value-123456",
+            now=100.0,
+        )
+        message = self.router.status_summary()["or-primary"]["last_error"]
+        self.assertIn("[REDACTED]", message)
+        self.assertNotIn("secret-value-123456", message)
+
     def test_server_error_does_not_cool_other_models_in_the_group(self):
         self.router.record_result("or-primary", False, "HTTP 500: upstream error", now=100.0)
         available = [p.name for p in self.router.available_providers(now=100.0)]
