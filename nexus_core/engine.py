@@ -16,7 +16,22 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 
-_FREE_HOSTS = {"openrouter.ai"}
+_FREE_HOSTS = {
+    "openrouter.ai",
+    "api.groq.com",
+    "api.cloudflare.com",
+}
+_GROQ_FREE_MODELS = {
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+}
+_CLOUDFLARE_FREE_MODELS = {
+    "@cf/google/gemma-4-26b-a4b-it",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-20b",
+    "@cf/qwen/qwen3.8-27b",
+}
 _ALLOWED_HOSTS = _FREE_HOSTS
 
 
@@ -57,6 +72,22 @@ class ProviderConfig:
             self.model.endswith(":free") or self.model == "openrouter/free"
         ):
             raise ValueError("OpenRouter model must be a :free model or openrouter/free")
+        if host == "api.groq.com" and self.model not in _GROQ_FREE_MODELS:
+            raise ValueError("Groq model is not on the verified free-model allowlist")
+        if host == "api.cloudflare.com":
+            if self.model not in _CLOUDFLARE_FREE_MODELS:
+                raise ValueError("Cloudflare model is not on the verified free-model allowlist")
+            path_parts = parsed.path.strip("/").split("/")
+            account_id = path_parts[3] if len(path_parts) == 6 else ""
+            if (
+                len(path_parts) != 6
+                or path_parts[:3] != ["client", "v4", "accounts"]
+                or path_parts[4:] != ["ai", "v1"]
+                or not re.fullmatch(r"[a-fA-F0-9]{32}", account_id)
+            ):
+                raise ValueError(
+                    "Cloudflare base_url must contain a valid 32-character account ID and end in /ai/v1"
+                )
 
 
 class NexusCoreError(RuntimeError):
@@ -77,6 +108,9 @@ class NexusCore:
         self.judge_provider = judge_provider
         self.max_tokens = max_tokens
         self.skipped = list(skipped or [])
+        # Lazy import to avoid circular dependency
+        from nexus_core.smart_router import SmartRouter
+        self.router = SmartRouter(self.providers)
         if not self.providers:
             raise ValueError("Configure at least one model with a non-empty API key")
         if len({p.name for p in self.providers}) != len(self.providers):
@@ -372,15 +406,22 @@ class NexusCore:
         errors: List[Dict[str, str]] = []
         for provider, result in zip(selected_providers, results):
             if isinstance(result, Exception):
-                errors.append({"model": provider.name, "error": str(result)})
+                err_str = str(result)
+                errors.append({"model": provider.name, "error": err_str})
+                self.router.record_result(provider.name, success=False, error=err_str)
             else:
                 answers.append({"model": provider.name, "answer": result})
+                self.router.record_result(provider.name, success=True)
 
         # Ordinary chat uses one primary model for speed, but a failed primary
         # must not take down the whole assistant when another provider is configured.
         # Image requests may only fail over to providers explicitly marked vision-capable.
         if not answers and selected_provider is None:
-            fallback_pool = vision_providers if is_multimodal else self.providers
+            # Prefer providers that are currently available according to circuit breaker
+            available = self.router.available_providers()
+            fallback_pool = [p for p in available if p in (vision_providers if is_multimodal else self.providers)]
+            if not fallback_pool:
+                fallback_pool = vision_providers if is_multimodal else self.providers
             attempted = {p.name for p in selected_providers}
             attempted_hosts = {
                 (urlparse(p.base_url).hostname or "").lower() for p in selected_providers
