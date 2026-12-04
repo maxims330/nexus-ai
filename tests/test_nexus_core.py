@@ -14,6 +14,15 @@ class NexusCoreTests(unittest.TestCase):
             free_tier_only=True,
         )
 
+    def groq_provider(self, name="groq"):
+        return ProviderConfig(
+            name=name,
+            base_url="https://api.groq.com/openai/v1",
+            api_key="test-key",
+            model="openai/gpt-oss-20b",
+            free_tier_only=True,
+        )
+
     def test_rejects_unapproved_host(self):
         bad = ProviderConfig("bad", "https://example.com/v1", "key", "model")
         with self.assertRaises(ValueError):
@@ -106,7 +115,7 @@ class NexusCoreTests(unittest.TestCase):
             NexusCore([bad])
 
     def test_parallel_answers_and_synthesis_preserve_context(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
+        core = NexusCore([self.provider("one"), self.groq_provider("two")])
         calls = []
 
         def fake_chat(provider, messages, max_tokens):
@@ -179,7 +188,7 @@ class NexusCoreTests(unittest.TestCase):
         self.assertIsNone(result["synthesis_model"])
 
     def test_explicit_deep_analysis_keeps_multi_model_synthesis(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
+        core = NexusCore([self.provider("one"), self.groq_provider("two")])
         calls = []
 
         def fake_chat(provider, messages, max_tokens):
@@ -345,7 +354,7 @@ class NexusCoreTests(unittest.TestCase):
             ))
 
     def test_multi_brain_forces_multiple_models_for_short_message(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
+        core = NexusCore([self.provider("one"), self.groq_provider("two")])
         calls = []
 
         def fake_chat(provider, messages, max_tokens):
@@ -360,6 +369,22 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertEqual(set(result["models_used"]), {"one", "two"})
         self.assertEqual(result["answer"], "Wspólna odpowiedź")
+
+
+    def test_multi_brain_does_not_duplicate_calls_to_same_gateway(self):
+        core = NexusCore([self.provider("one"), self.provider("two")])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Hej", multi_brain=True))
+
+        self.assertEqual(calls, ["one"])
+        self.assertEqual(result["models_used"], ["one"])
+        self.assertIsNone(result["synthesis_model"])
 
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])
