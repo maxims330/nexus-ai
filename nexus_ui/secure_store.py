@@ -35,7 +35,7 @@ def _key():
         KeyProperties = autoclass("android.security.keystore.KeyProperties")
         Builder = autoclass("android.security.keystore.KeyGenParameterSpec$Builder")
         store = KeyStore.getInstance("AndroidKeyStore")
-        store.load(None)
+        store.load(None, None)
         if store.containsAlias(_ALIAS):
             return store.getKey(_ALIAS, None)
 
@@ -43,6 +43,7 @@ def _key():
         builder = Builder(_ALIAS, purposes)
         builder.setBlockModes(jarray("java.lang.String")(["GCM"]))
         builder.setEncryptionPaddings(jarray("java.lang.String")(["NoPadding"]))
+        builder.setKeySize(256)
         builder.setRandomizedEncryptionRequired(True)
         generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(builder.build())
