@@ -1,5 +1,6 @@
 """Tests for encrypted settings-secret persistence."""
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -17,14 +18,14 @@ class SecureSettingsPersistenceTests(unittest.TestCase):
             settings = dict(DEFAULT_SETTINGS)
             settings["client_token"] = "CLIENT_SECRET_VALUE_123456789012345"
             settings["ghost_session_token"] = "GHOST_SECRET_VALUE_123456789012345"
-            with patch("nexus_ui.storage.encrypt_secret", side_effect=lambda value: "encrypted:" + value):
+            with patch("nexus_ui.storage.encrypt_secret", side_effect=lambda value: "encrypted:" + hashlib.sha256(value.encode("utf-8")).hexdigest()):
                 save_json(path, settings)
             raw = path.read_text(encoding="utf-8")
             self.assertNotIn(settings["client_token"], raw)
             self.assertNotIn(settings["ghost_session_token"], raw)
             payload = json.loads(raw)
-            self.assertEqual(payload["client_token_encrypted"], "encrypted:" + settings["client_token"])
-            self.assertEqual(payload["ghost_session_token_encrypted"], "encrypted:" + settings["ghost_session_token"])
+            self.assertEqual(payload["client_token_encrypted"], "encrypted:" + hashlib.sha256(settings["client_token"].encode("utf-8")).hexdigest())
+            self.assertEqual(payload["ghost_session_token_encrypted"], "encrypted:" + hashlib.sha256(settings["ghost_session_token"].encode("utf-8")).hexdigest())
 
     def test_load_decrypts_settings_secrets(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -44,7 +45,7 @@ class SecureSettingsPersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"
             path.write_text(json.dumps({"client_token": "legacy-client-secret"}), encoding="utf-8")
-            with patch("nexus_ui.storage.encrypt_secret", side_effect=lambda value: "encrypted:" + value):
+            with patch("nexus_ui.storage.encrypt_secret", side_effect=lambda value: "encrypted:" + hashlib.sha256(value.encode("utf-8")).hexdigest()):
                 settings = load_json(path, DEFAULT_SETTINGS)
             raw = path.read_text(encoding="utf-8")
             self.assertEqual(settings["client_token"], "legacy-client-secret")
