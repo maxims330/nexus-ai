@@ -10,6 +10,8 @@ on:
       - integration/nexus-unified-2026-11
       - feature/nexus-personality-v1
       - fix/nexus-blocking-issues
+      - "fix/**"
+      - feature/nexus-models-ghost-hand"
     paths:
       - "nexus_core/**"
       - "backend/**"
@@ -21,6 +23,8 @@ on:
       - feature/nexus-mobile-integration
       - feature/nexus-personality-v1
       - main
+      - "fix/**"
+      - feature/nexus-models-ghost-hand
     paths:
       - "nexus_core/**"
       - "backend/**"
