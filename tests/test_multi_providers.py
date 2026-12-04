@@ -18,6 +18,38 @@ class MultiProviderTests(unittest.TestCase):
             with self.subTest(provider=config.name):
                 with self.assertRaises(ValueError):
                     NexusCore([config])
+    def test_accepts_allowlisted_groq_free_model(self):
+        provider = ProviderConfig(
+            "groq-free",
+            "https://api.groq.com/openai/v1",
+            "test-key",
+            "openai/gpt-oss-120b",
+            free_tier_only=True,
+        )
+        NexusCore([provider])
+
+    def test_rejects_unknown_groq_model(self):
+        provider = ProviderConfig(
+            "groq-unknown",
+            "https://api.groq.com/openai/v1",
+            "test-key",
+            "some/paid-model",
+            free_tier_only=True,
+        )
+        with self.assertRaisesRegex(ValueError, "Groq model"):
+            NexusCore([provider])
+
+    def test_rejects_groq_wrong_api_path(self):
+        provider = ProviderConfig(
+            "groq-wrong-path",
+            "https://api.groq.com/v1",
+            "test-key",
+            "openai/gpt-oss-120b",
+            free_tier_only=True,
+        )
+        with self.assertRaisesRegex(ValueError, "end in /openai/v1"):
+            NexusCore([provider])
+
     def test_from_env_skips_missing_keys_keeps_configured(self):
         models = [
             {
