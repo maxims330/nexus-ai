@@ -43,9 +43,16 @@ class NexusCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             NexusCore([bad])
 
-    def test_rejects_groq_even_when_model_is_listed_as_free(self):
+    def test_accepts_allowlisted_groq_free_model(self):
         groq = ProviderConfig(
             "groq", "https://api.groq.com/openai/v1", "key", "openai/gpt-oss-20b",
+            free_tier_only=True,
+        )
+        self.assertEqual(NexusCore([groq]).providers[0].name, "groq")
+
+    def test_rejects_unknown_groq_model(self):
+        groq = ProviderConfig(
+            "groq", "https://api.groq.com/openai/v1", "key", "paid/model",
             free_tier_only=True,
         )
         with self.assertRaises(ValueError):
