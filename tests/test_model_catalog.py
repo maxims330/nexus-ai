@@ -28,7 +28,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertIn("openai/gpt-oss-120b", models)
         self.assertIn("openai/gpt-oss-20b", models)
         self.assertIn("qwen/qwen3.8-27b", models)
-    def test_render_config_contains_only_free_vision_models(self):
+    def test_render_config_separates_vision_and_text_only_free_routes(self):
         root = Path(__file__).resolve().parents[1]
         lines = (root / "render.yaml").read_text(encoding="utf-8").splitlines()
         index = next(i for i, line in enumerate(lines) if "key: NEXUS_FREE_MODELS" in line)
@@ -36,9 +36,12 @@ class ModelCatalogTests(unittest.TestCase):
         providers = json.loads(raw)
         self.assertEqual(len(providers), 7)
         self.assertTrue(all(item["free_tier_only"] for item in providers))
-        self.assertTrue(all(item["supports_vision"] for item in providers))
-        self.assertEqual(sum(item["base_url"] == "https://openrouter.ai/api/v1" for item in providers), 4)
-        self.assertEqual(sum(item["base_url"] == "https://api.groq.com/openai/v1" for item in providers), 3)
+        openrouter = [item for item in providers if item["base_url"] == "https://openrouter.ai/api/v1"]
+        groq = [item for item in providers if item["base_url"] == "https://api.groq.com/openai/v1"]
+        self.assertEqual(len(openrouter), 4)
+        self.assertEqual(len(groq), 3)
+        self.assertTrue(all(item.get("supports_vision", False) for item in openrouter))
+        self.assertTrue(all(not item.get("supports_vision", False) for item in groq))
         self.assertIn("      - key: GROQ_API_KEY", lines)
     def test_empty_configured(self):
         annotated = annotate_availability(get_catalog(), [])
