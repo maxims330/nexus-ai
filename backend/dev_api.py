@@ -10,6 +10,7 @@ Zasady, których ten moduł pilnuje:
 * zmiana treści unieważnia zgodę (sprawdzane w ApprovalStore),
 * odrzuconej zmiany nie można ponownie zatwierdzić,
 * wycofanie zmiany wymaga tokenu, którym została zatwierdzona,
+* nieznane pola żądań są odrzucane, a nie cicho ignorowane,
 * tokenów nie logujemy i nie zwracamy w ponownym żądaniu.
 """
 
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from nexus_dev.errors import (
     ApprovalInvalid,
@@ -53,28 +54,38 @@ def get_engine() -> DevEngine:
 
 
 class DiagnoseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     report: str = Field(default="", max_length=4000)
     logs: str = Field(default="", max_length=20000)
 
 
 class PlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     report: str = Field(min_length=1, max_length=4000)
     logs: str = Field(default="", max_length=20000)
 
 
 class FeatureRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     request: str = Field(min_length=1, max_length=4000)
     architecture_context: str = Field(default="", max_length=20000)
     feature_name: str = Field(default="", max_length=64)
 
 
 class DecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     change_id: str = Field(min_length=1, max_length=64)
     token: str = Field(min_length=8, max_length=256)
     reason: str = Field(default="", max_length=500)
 
 
 class ChangeOnlyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     change_id: str = Field(min_length=1, max_length=64)
     targets: list[str] = Field(default_factory=list, max_length=20)
 
@@ -85,13 +96,21 @@ class RollbackRequest(BaseModel):
     Token jest obowiązkowy i musi być tym samym tokenem, którym zmiana
     została zatwierdzona. Bez niego posiadacz tokenu klienta mógłby wycofać
     cudzą zmianę, znając jedynie jej `change_id`.
+
+    `extra="forbid"` odrzuca nieznane pola zamiast je po cichu ignorować —
+    dzięki temu próba przesłania `force=true` kończy się błędem walidacji,
+    a nie cichym przyjęciem żądania z nieoczekiwanym polem.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     change_id: str = Field(min_length=1, max_length=64)
     token: str = Field(min_length=8, max_length=256)
 
 
 class TestsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     change_id: str = Field(min_length=1, max_length=64)
     targets: list[str] = Field(default_factory=list, max_length=20)
 
@@ -120,6 +139,9 @@ def dev_status(request: Request) -> dict[str, Any]:
     Informacje operacyjne (`model_available`, `pending_approvals`) są tu,
     a nie w publicznym /health, żeby nie ujawniać rozpoznania systemu
     nieuwierzytelnionemu klientowi.
+
+    Odpowiedź nie zawiera absolutnych ścieżek: `workspace` jest redagowany
+    przez `engine.status()`, więc klient nie poznaje struktury serwera.
     """
     engine = get_engine()
     status = engine.status()
@@ -165,6 +187,10 @@ def dev_approve(body: DecisionRequest, request: Request) -> dict[str, Any]:
 
     Token jest jednorazowy. Zmiana trafia wyłącznie do kopii roboczej,
     nigdy do głównego katalogu projektu ani do main.
+
+    Odpowiedź nie ujawnia absolutnej ścieżki workspace — silnik zwraca ją
+    jako identyfikator zredagowany; dane potrzebne do dalszej pracy
+    (change_id, lista plików) pozostają dostępne.
     """
     engine = get_engine()
     try:
@@ -196,8 +222,8 @@ def dev_rollback(body: RollbackRequest, request: Request) -> dict[str, Any]:
     """Wycofaj zmianę w izolowanym workspace.
 
     Wymaga tokenu zatwierdzenia tej konkretnej zmiany. `force=True` nie jest
-    i nie będzie wystawiane przez HTTP — ta ścieżka istnieje wyłącznie dla
-    wywołań wewnętrznych.
+    i nie będzie wystawiane przez HTTP — model żądania ma `extra="forbid"`,
+    więc próba przesłania takiego pola kończy się błędem walidacji.
     """
     engine = get_engine()
     try:
