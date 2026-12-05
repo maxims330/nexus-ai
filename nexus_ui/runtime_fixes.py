@@ -22,22 +22,7 @@ from nexus_ui.file_payload import build_chat_attachments
 from nexus_ui.reply_quality import is_usable_reply, normalize_reply
 from nexus_ui.storage import DEFAULT_SETTINGS, save_json
 from nexus_ui.themes import THEMES, normalize_theme
-
-
-def _redact_diagnostic_text(value: str) -> str:
-    """Redact common header, JSON, environment and provider-token secret formats."""
-    content = (value or "").replace("\r", " ").replace("\n", " ")
-    content = re.sub(
-        r"""(?i)(["']?(?:authorization|api[_-]?key|token|password|secret)["']?\s*[:=]\s*["']?(?:bearer\s+)?)[^"'\s,;}]+""",
-        r"\1[REDACTED]",
-        content,
-    )
-    content = re.sub(
-        r"(?i)\b(?:sk-[a-zA-Z0-9_-]{8,}|or-v1-[a-zA-Z0-9_-]{8,}|gsk_[a-zA-Z0-9_-]{8,}|xai-[a-zA-Z0-9_-]{8,})\b",
-        "[REDACTED]",
-        content,
-    )
-    return content
+from nexus_ui.diagnostics import redact_diagnostic_text as _redact_diagnostic_text
 
 
 class RuntimeFixesMixin:
