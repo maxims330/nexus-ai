@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from nexus_ghost.store import GhostHandStore
+from nexus_ui.ghost_intents import is_feature_request as _is_feature_request, is_repair_request as _is_repair_request
 
 
 class GhostHandError(RuntimeError):
@@ -69,29 +70,18 @@ class GhostHandController:
         )
 
     def is_repair_request(self, message: str) -> bool:
-        text = (message or "").lower()
-        repair_command = re.search(
-            r"(?:^|[.!?]\s*)(?:(?:proszę|prosze)\s+)?napraw(?:ić|ic)?\b"
-            r"|(?:chcę żebyś|chce zebys)\s+napraw(?:ił|ila|ić|ic)\b",
-            text,
-        )
-        triggers = (
-            "napraw błąd",
-            "ghost hand",
-            "fix the error",
-            "fix bug",
-            "napraw to",
-            "mam błąd",
-            "mam blad",
-            "nie działa",
-            "nie dziala",
-            "crash",
-            "wywala",
-            "bug",
-            "error",
-            "raport diagnostyczny",
-        )
-        return bool(repair_command) or any(t in text for t in triggers)
+        return _is_repair_request(message)
+
+    def is_feature_request(self, message: str) -> bool:
+        return _is_feature_request(message)
+
+    def classify_request(self, message: str) -> Optional[str]:
+        """Classify explicit development requests without capturing ordinary chat."""
+        if self.is_feature_request(message):
+            return "feature"
+        if self.is_repair_request(message):
+            return "repair"
+        return None
 
     def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
         safe_logs = re.sub(
@@ -144,16 +134,34 @@ class GhostHandController:
         self._save_state()
         return diag
 
-    def analyze_and_plan(self, message: str, diagnostics: Dict[str, Any]) -> Dict[str, Any]:
+    def analyze_and_plan(
+        self,
+        message: str,
+        diagnostics: Dict[str, Any],
+        request_type: str = "repair",
+    ) -> Dict[str, Any]:
+        if request_type not in {"repair", "feature"}:
+            raise ValueError("Unsupported Ghost Hand request type")
         plan_id = uuid.uuid4().hex[:12]
+        if request_type == "feature":
+            proposed_changes = [
+                "Review the existing project architecture",
+                "Implement the requested feature in the correct modules",
+                "Add or update regression tests",
+            ]
+            likely_area = "nexus_ui or backend based on the feature request"
+        else:
+            proposed_changes = ["Review diagnostics", "Prepare minimal repair patch in worktree"]
+            likely_area = "nexus_ui or backend based on logs" if diagnostics.get("logs_provided") else "unknown"
         plan = {
             "plan_id": plan_id,
             "session_id": self.session_id,
             "detected": True,
             "status": "awaiting_confirmation",
             "message_excerpt": message[:300],
-            "likely_area": "nexus_ui or backend based on logs" if diagnostics.get("logs_provided") else "unknown",
-            "proposed_changes": ["Review diagnostics", "Prepare minimal patch in worktree"],
+            "request_type": request_type,
+            "likely_area": likely_area,
+            "proposed_changes": proposed_changes,
             "requires_confirmation": True,
             "confirmed": False,
             "max_attempts": self.MAX_ATTEMPTS,
