@@ -81,7 +81,7 @@ jobs:
           PY
 
       - name: Run complete unittest suite
-        run: python -B -m unittest discover -s tests -t . -v
+        run: python -B -m unittest discover -s tests -v
 
       - name: Run pytest suite when pytest tests exist
         run: |
