@@ -9,11 +9,12 @@ from __future__ import annotations
 import hashlib
 import secrets
 import sqlite3
+from contextlib import contextmanager
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 
 class SessionManager:
@@ -30,9 +31,18 @@ class SessionManager:
         conn.row_factory = sqlite3.Row
         return conn
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        conn = self._conn()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _init(self) -> None:
         with self._lock:
-            with self._conn() as conn:
+            with self._connection() as conn:
                 conn.execute("""
                     CREATE TABLE IF NOT EXISTS issued_sessions (
                         token_hash TEXT PRIMARY KEY,
@@ -47,8 +57,15 @@ class SessionManager:
         """Issue a token. Rate-limited per IP (max 10 per minute)."""
         now = time.time()
         with self._lock:
+            # Prune expired entries for every IP so one-off addresses cannot
+            # grow the in-memory rate-limit map without bound.
+            for ip, issued in list(self._issue_times.items()):
+                active = [timestamp for timestamp in issued if now - timestamp < 60]
+                if active:
+                    self._issue_times[ip] = active
+                else:
+                    self._issue_times.pop(ip, None)
             times = self._issue_times.setdefault(client_ip, [])
-            times[:] = [t for t in times if now - t < 60]
             if len(times) >= 10:
                 raise RuntimeError("Rate limit exceeded for session issuance")
             times.append(now)
@@ -57,7 +74,7 @@ class SessionManager:
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         created = datetime.now(timezone.utc).isoformat()
         with self._lock:
-            with self._conn() as conn:
+            with self._connection() as conn:
                 conn.execute(
                     "INSERT INTO issued_sessions (token_hash, created_at) VALUES (?, ?)",
                     (token_hash, created),
@@ -67,11 +84,11 @@ class SessionManager:
 
     def validate(self, token: str) -> Optional[str]:
         """Validate raw token. Returns the hash if valid and not revoked, else None."""
-        if not token or len(token) < 32:
+        if not isinstance(token, str) or len(token) < 32:
             return None
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         with self._lock:
-            with self._conn() as conn:
+            with self._connection() as conn:
                 row = conn.execute(
                     "SELECT revoked FROM issued_sessions WHERE token_hash = ?",
                     (token_hash,),
@@ -86,9 +103,11 @@ class SessionManager:
         return token_hash
 
     def revoke(self, token: str) -> bool:
+        if not isinstance(token, str) or not token:
+            return False
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         with self._lock:
-            with self._conn() as conn:
+            with self._connection() as conn:
                 cur = conn.execute(
                     "UPDATE issued_sessions SET revoked = 1 WHERE token_hash = ?",
                     (token_hash,),
