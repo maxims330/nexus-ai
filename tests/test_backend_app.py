@@ -392,6 +392,7 @@ class BackendAppTests(unittest.TestCase):
         core.providers = [SimpleNamespace(name="groq")]
         core.max_tokens = 1200
         core.judge_provider = None
+        core.router = SimpleNamespace(record_result=lambda *args, **kwargs: None)
 
         with patch("nexus_core.engine.NexusCore._chat_completion", return_value="Cześć!") as request:
             asyncio.run(core.answer("hej", instructions="Jesteś NEXUS. Rozmawiaj naturalnie."))
