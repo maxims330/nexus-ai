@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from backend.attachments import build_user_content, sanitize_attachments
 from backend.core import build_instructions, sanitize_history
+from backend.ip_utils import resolve_client_ip
 from nexus_core.engine import NexusCore, NexusCoreError
 from nexus_ghost.chat_integration import handle_ghost_hand_message
 from nexus_ghost.manager import get_manager
@@ -217,16 +218,15 @@ def issue_ghost_session(request: Request):
 
     Rate limited per client IP. Token is the only credential.
     """
-    from fastapi import Request as _Request  # already imported below if needed
     workspace = Path(__file__).resolve().parent.parent
     db_path = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(workspace / "scripts" / "reports" / "ghost_hand.db")))
     sm = get_session_manager(db_path)
-    # Only trust X-Forwarded-For when explicitly configured (behind trusted reverse proxy)
-    if os.environ.get("NEXUS_TRUSTED_PROXY") == "1":
-        xff = request.headers.get("x-forwarded-for", "")
-        client_ip = xff.split(",")[0].strip() if xff else (request.client.host if request.client else "unknown")
-    else:
-        client_ip = request.client.host if request.client else "unknown"
+    client_ip = resolve_client_ip(
+        request.client.host if request.client else None,
+        request.headers.get("x-forwarded-for"),
+        trust_proxy=os.environ.get("NEXUS_TRUSTED_PROXY") == "1",
+        trusted_hops=os.environ.get("NEXUS_TRUSTED_PROXY_HOPS", "1"),
+    )
     try:
         token = sm.issue_token(client_ip=client_ip)
     except RuntimeError:
