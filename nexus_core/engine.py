@@ -490,8 +490,13 @@ class NexusCore:
             )
             if not (final_answer or "").strip():
                 raise NexusCoreError("Synthesis returned an empty answer")
+            self.router.record_result(judge.name, success=True)
             synthesis_model = judge.name
         except Exception as err:
+            # Synthesis is a real provider request too. Record its result so a
+            # judge-side 429 cools the whole shared quota group just like a
+            # worker-side 429, instead of repeatedly hammering that endpoint.
+            self.router.record_result(judge.name, success=False, error=str(err))
             best = self._pick_best_worker_answer(answers)
             final_answer = best["answer"]
             synthesis_model = None
