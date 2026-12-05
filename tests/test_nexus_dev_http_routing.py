@@ -5,7 +5,10 @@ Testy uruchamiają prawdziwą aplikację FastAPI, więc sprawdzają:
 * rejestrację routera (ścieżki faktycznie istnieją),
 * deserializację i walidację ciał żądań przez Pydantic,
 * działanie middleware autoryzacji na poziomie HTTP,
-* pełne kody odpowiedzi (401 / 403 / 404 / 409 / 422 / 200).
+* pełne kody odpowiedzi (401 / 403 / 404 / 409 / 422 / 200),
+* że publiczny /health nie ujawnia danych diagnostycznych,
+* że /dev/rollback wymaga tokenu zatwierdzenia,
+* że wykonanie testów idzie wyłącznie przez zarejestrowany runner izolacji.
 
 Środowisko:
 * `NEXUS_DEV_STATE_DIR` wskazuje katalog tymczasowy, aby testy nie tworzyły
@@ -24,12 +27,18 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 VALID_TOKEN = "S" * 48
 
+
+def _request(path, token=None):
+    """Minimalne żądanie dla testów wywołujących handlery bezpośrednio."""
+    headers = {} if token is None else {"x-nexus-client-token": token}
+    return SimpleNamespace(url=SimpleNamespace(path=path), headers=headers)
 
 
 class DevHttpRoutingTests(unittest.TestCase):
@@ -123,13 +132,12 @@ class DevHttpRoutingTests(unittest.TestCase):
             response = self.client.post(path, json={})
             self.assertEqual(response.status_code, 401, path)
 
-    # -- 7. /devices nie jest objęte prefiksem ---------------------------
+    # -- /devices nie jest objęte prefiksem ------------------------------
     def test_devices_path_is_not_treated_as_dev_prefix(self):
         """Ścieżka /devices nie może wejść w ochronę prefiksu /dev/."""
         from backend.app import _is_protected_path
 
         self.assertFalse(_is_protected_path("/devices"))
-        # Aplikacja nie ma trasy /devices; brak tokenu nie może dać 401 z /dev/.
         response = self.client.get("/devices")
         self.assertNotEqual(response.status_code, 401)
         self.assertEqual(response.status_code, 404)
@@ -137,9 +145,7 @@ class DevHttpRoutingTests(unittest.TestCase):
     def test_dev_prefix_without_slash_is_not_protected_namespace(self):
         from backend.app import _is_protected_path
 
-        # "/dev" sam w sobie nie jest kończony ukośnikiem -> nie łapie prefiksu.
         self.assertFalse(_is_protected_path("/dev"))
-        # Ale realne endpointy są chronione.
         self.assertTrue(_is_protected_path("/dev/status"))
 
     # -- 3. walidacja i deserializacja -----------------------------------
@@ -193,7 +199,7 @@ class DevHttpRoutingTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
-    # -- 6. approve / reject / tests / rollback przez HTTP ---------------
+    # -- approve / reject / tests / rollback przez HTTP ------------------
     def test_approve_unknown_change_returns_404_over_http(self):
         response = self.client.post(
             "/dev/approve",
@@ -213,10 +219,29 @@ class DevHttpRoutingTests(unittest.TestCase):
         self.assertFalse(payload.get("ran"))
         self.assertFalse(payload.get("passed"))
 
-    def test_rollback_unknown_change_reports_failure(self):
+    def test_rollback_without_token_field_is_rejected_over_http(self):
+        """Bez pola token żądanie nie przechodzi walidacji — 422."""
         response = self.client.post(
             "/dev/rollback",
             json={"change_id": "never-applied"},
+            headers={"x-nexus-client-token": VALID_TOKEN},
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_rollback_with_wrong_token_is_refused_over_http(self):
+        response = self.client.post(
+            "/dev/rollback",
+            json={"change_id": "never-applied", "token": "W" * 32},
+            headers={"x-nexus-client-token": VALID_TOKEN},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json().get("rolled_back"))
+
+    def test_rollback_with_foreign_token_is_refused_over_http(self):
+        """Token innej zmiany nie uprawnia do wycofania tej zmiany."""
+        response = self.client.post(
+            "/dev/rollback",
+            json={"change_id": "change-of-someone-else", "token": "O" * 40},
             headers={"x-nexus-client-token": VALID_TOKEN},
         )
         self.assertEqual(response.status_code, 200)
@@ -235,17 +260,14 @@ class DevHttpRoutingTests(unittest.TestCase):
         self.assertEqual(report.status_code, 200)
         self.assertIsInstance(report.json(), dict)
 
-    # -- 5. izolacja stanu ------------------------------------------------
+    # -- izolacja stanu --------------------------------------------------
     def test_state_dir_is_used_and_repo_untouched(self):
         """Stan silnika trafia do NEXUS_DEV_STATE_DIR, nie do repozytorium."""
         state_dir = Path(os.environ["NEXUS_DEV_STATE_DIR"])
         self.assertTrue(state_dir.is_dir())
-        # Wywołanie endpointu inicjalizującego silnik
         self.client.get("/dev/pending", headers={"x-nexus-client-token": VALID_TOKEN})
-        # Katalog stanu żyje w tmp, nie w drzewie projektu.
         self.assertNotIn("nexus-ai", str(state_dir))
         repo_scripts = Path(__file__).resolve().parent.parent / "scripts" / "reports"
-        # Jeśli katalog istnieje, nie może zawierać naszej bazy testowej.
         if repo_scripts.is_dir():
             for candidate in ("dev_approvals.db", "dev_rollback.db"):
                 self.assertFalse(
@@ -254,28 +276,31 @@ class DevHttpRoutingTests(unittest.TestCase):
                 )
 
 
-class DevStatusErrorVisibilityTests(unittest.TestCase):
-    """_dev_status musi ujawniać, że silnik nie wstał — nie ukrywać błędu."""
+class DevStatusSafetyTests(unittest.TestCase):
+    """_dev_status musi zwracać wyłącznie ogólny stan — bez szczegółów."""
 
-    def test_dev_status_reports_failure_instead_of_silent_fallback(self):
+    def test_dev_status_reports_failure_without_leaking_details(self):
         from backend import app as backend_app
 
         with patch(
             "nexus_dev.manager.get_dev_engine",
-            side_effect=RuntimeError("symulowany błąd inicjalizacji"),
+            side_effect=RuntimeError("/srv/tajna/sciezka token=abc123"),
         ):
             payload = backend_app._dev_status()
         self.assertFalse(payload["dev_engine_ready"])
-        # Pole z przyczyną musi istnieć, aby awaria nie była cicha.
-        self.assertIn("dev_engine_error", payload)
-        self.assertIn("RuntimeError", payload["dev_engine_error"])
+        # Żaden szczegół wewnętrzny nie może wyciec.
+        blob = str(payload)
+        for forbidden in ("RuntimeError", "/srv", "tajna", "abc123", "token", "Traceback"):
+            self.assertNotIn(forbidden, blob)
 
-    def test_dev_status_reports_ready_when_engine_starts(self):
+    def test_dev_status_reports_ready_without_secrets(self):
         from backend import app as backend_app
         from types import SimpleNamespace
 
         fake = SimpleNamespace(
             status=lambda: {
+                "workspace": "/srv/nexus-ai",
+                "branch": "astra/client-b-integration",
                 "modules": ["approval", "rollback"],
                 "model_available": False,
                 "pending_approvals": [],
@@ -284,8 +309,256 @@ class DevStatusErrorVisibilityTests(unittest.TestCase):
         with patch("nexus_dev.manager.get_dev_engine", return_value=fake):
             payload = backend_app._dev_status()
         self.assertTrue(payload["dev_engine_ready"])
-        self.assertEqual(payload["dev_modules"], ["approval", "rollback"])
-        self.assertNotIn("dev_engine_error", payload)
+        blob = str(payload)
+        self.assertNotIn("/srv", blob)
+        self.assertNotIn("astra/client-b-integration", blob)
+
+
+class PublicHealthRedactionTests(unittest.TestCase):
+    """Publiczny /health nie może ujawniać danych diagnostycznych."""
+
+    def test_health_returns_only_minimal_fields(self):
+        from backend.app import health
+
+        with patch("backend.app.get_nexus_core", side_effect=ValueError("brak")):
+            payload = health()
+        self.assertEqual(payload.get("status"), "ok")
+        self.assertEqual(payload.get("service"), "nexus-ai")
+        self.assertIn("api_version", payload)
+        self.assertEqual(set(payload.keys()), {"status", "service", "api_version"})
+
+    def test_health_does_not_leak_diagnostic_fields(self):
+        from backend.app import health
+
+        payload = health()
+        blob = str(payload)
+        for forbidden in (
+            "client_auth_configured",
+            "core_ready",
+            "providers_configured",
+            "provider_count",
+            "skipped_count",
+            "ghost_hand_enabled",
+            "git_workspace_available",
+            "git_branch",
+            "autorepair_ready",
+            "dev_engine_ready",
+            "dev_modules_count",
+            "NEXUS_CLIENT_TOKEN",
+        ):
+            self.assertNotIn(forbidden, blob, "wyciek pola: " + forbidden)
+
+    def test_health_reachable_without_authorization(self):
+        from backend.app import _is_protected_path
+
+        self.assertFalse(_is_protected_path("/health"))
+
+    def test_diagnostic_helpers_still_exist_for_internal_use(self):
+        """Funkcje diagnostyczne zachowane — usunięte tylko z /health."""
+        from backend import app as backend_app
+
+        for name in ("_core_status", "_ghost_hand_status", "_dev_status"):
+            self.assertTrue(
+                callable(getattr(backend_app, name, None)),
+                "brak funkcji wewnętrznej: " + name,
+            )
+
+
+class RollbackEndpointAuthorizationTests(unittest.TestCase):
+    """Endpoint /dev/rollback wymaga tokenu zatwierdzenia."""
+
+    def test_rollback_request_requires_token_field(self):
+        from pydantic import ValidationError
+
+        from backend.dev_api import RollbackRequest
+
+        with self.assertRaises(ValidationError):
+            RollbackRequest(change_id="chg1")
+        with self.assertRaises(ValidationError):
+            RollbackRequest(change_id="chg1", token="short")
+
+    def test_rollback_without_valid_token_is_refused(self):
+        from backend import dev_api
+        from backend.dev_api import RollbackRequest
+
+        with patch.object(dev_api, "get_engine") as factory:
+            factory.return_value = SimpleNamespace(
+                rollback=lambda change_id, token: {
+                    "rolled_back": False,
+                    "change_id": change_id,
+                    "error": "Brak uprawnienia do wycofania tej zmiany",
+                }
+            )
+            body = RollbackRequest(change_id="chg1", token="T" * 32)
+            result = dev_api.dev_rollback(body, _request("/dev/rollback"))
+        self.assertFalse(result["rolled_back"])
+
+    def test_rollback_passes_token_to_engine(self):
+        """Token z żądania musi trafić do silnika — nie może być pominięty."""
+        from backend import dev_api
+
+        seen = {}
+
+        def fake_rollback(change_id, token):
+            seen["change_id"] = change_id
+            seen["token"] = token
+            return {"rolled_back": True, "change_id": change_id, "restored": []}
+
+        with patch.object(dev_api, "get_engine") as factory:
+            factory.return_value = SimpleNamespace(rollback=fake_rollback)
+            body = dev_api.RollbackRequest(change_id="chg9", token="X" * 40)
+            result = dev_api.dev_rollback(body, _request("/dev/rollback"))
+
+        self.assertTrue(result["rolled_back"])
+        self.assertEqual(seen["change_id"], "chg9")
+        self.assertEqual(seen["token"], "X" * 40)
+
+    def test_rollback_does_not_expose_force_flag(self):
+        """force=True nie może być ustawiane przez HTTP."""
+        from pydantic import ValidationError
+
+        from backend.dev_api import RollbackRequest
+
+        with self.assertRaises(ValidationError):
+            RollbackRequest(change_id="chg1", token="T" * 32, force=True)
+
+
+class IsolatedRunnerGateTests(unittest.TestCase):
+    """Wykonanie testów przechodzi wyłącznie przez zarejestrowany runner."""
+
+    def setUp(self):
+        from nexus_dev.test_engine import clear_isolated_runner
+
+        clear_isolated_runner()
+
+    def tearDown(self):
+        from nexus_dev.test_engine import clear_isolated_runner
+
+        clear_isolated_runner()
+
+    def test_env_var_does_not_unlock_execution(self):
+        from nexus_dev.test_engine import detect_isolation
+
+        with patch.dict(os.environ, {"NEXUS_DEV_TEST_ISOLATION": "container"}):
+            status = detect_isolation()
+        self.assertFalse(status.available)
+
+    def test_fake_runner_without_isolation_flag_is_rejected(self):
+        from nexus_dev.test_engine import TestResult, register_isolated_runner
+
+        class FakeRunner:
+            mechanism = "fake"
+
+            def run(self, workspace, targets, timeout):
+                return TestResult(ran=True, passed=True)
+
+        with self.assertRaises(ValueError):
+            register_isolated_runner(FakeRunner())
+
+    def test_code_is_not_executed_without_runner(self):
+        """Kod testowy nie może zostać wykonany lokalnie bez runnera."""
+        import tempfile
+
+        from nexus_dev.test_engine import TestEngine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tests").mkdir()
+            (root / "tests" / "test_trap.py").write_text(
+                "raise SystemExit('KOD WYKONANY LOKALNIE')\n", encoding="utf-8"
+            )
+            engine = TestEngine(root, timeout=20)
+            result = engine.run_pytest(["tests"])
+        self.assertFalse(result.ran)
+        self.assertFalse(result.passed)
+
+    def test_execution_routes_through_runner_not_subprocess(self):
+        """Gdy runner jest zarejestrowany, wynik pochodzi wyłącznie z niego."""
+        import tempfile
+
+        from nexus_dev.test_engine import (
+            TestEngine,
+            TestResult,
+            register_isolated_runner,
+        )
+
+        calls = {"count": 0}
+
+        class GoodRunner:
+            mechanism = "test-double"
+            executes_isolated = True
+
+            def run(self, workspace, targets, timeout):
+                calls["count"] += 1
+                return TestResult(
+                    ran=True,
+                    passed=True,
+                    tests_run=2,
+                    tests_passed=2,
+                    command=["isolated-runner"],
+                )
+
+        register_isolated_runner(GoodRunner())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tests").mkdir()
+            # Ten plik przerwałby zwykły proces — dowód, że nie był uruchamiany.
+            (root / "tests" / "test_trap.py").write_text(
+                "raise SystemExit('KOD WYKONANY LOKALNIE')\n", encoding="utf-8"
+            )
+            engine = TestEngine(root, timeout=20)
+            result = engine.run_pytest(["tests"])
+
+        self.assertEqual(calls["count"], 1)
+        self.assertTrue(result.ran)
+        self.assertEqual(result.command, ["isolated-runner"])
+
+    def test_runner_error_does_not_fall_back_to_subprocess(self):
+        import tempfile
+
+        from nexus_dev.test_engine import TestEngine, register_isolated_runner
+
+        class BoomRunner:
+            mechanism = "boom"
+            executes_isolated = True
+
+            def run(self, workspace, targets, timeout):
+                raise RuntimeError("padl")
+
+        register_isolated_runner(BoomRunner())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tests").mkdir()
+            (root / "tests" / "test_x.py").write_text(
+                "def test_ok():\n    assert True\n", encoding="utf-8"
+            )
+            engine = TestEngine(root, timeout=20)
+            result = engine.run_pytest(["tests"])
+        self.assertFalse(result.ran)
+        self.assertIn("Runner izolacji", result.error or "")
+
+    def test_runner_returning_wrong_type_is_rejected(self):
+        import tempfile
+
+        from nexus_dev.test_engine import TestEngine, register_isolated_runner
+
+        class BadRunner:
+            mechanism = "bad"
+            executes_isolated = True
+
+            def run(self, workspace, targets, timeout):
+                return {"ran": True}
+
+        register_isolated_runner(BadRunner())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tests").mkdir()
+            (root / "tests" / "test_x.py").write_text(
+                "def test_ok():\n    assert True\n", encoding="utf-8"
+            )
+            engine = TestEngine(root, timeout=20)
+            result = engine.run_pytest(["tests"])
+        self.assertFalse(result.ran)
 
 
 if __name__ == "__main__":
