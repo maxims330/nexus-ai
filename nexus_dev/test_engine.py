@@ -1,8 +1,21 @@
-"""Uruchamianie testów dla zmian NEXUS DEV w izolowanym środowisku.
+"""Uruchamianie testów dla zmian NEXUS DEV.
 
-Środowisko uruchomieniowe jest oczyszczane z sekretów przed startem
-procesu testowego, a kod jest wykonywany wyłącznie w katalogu roboczym
-zmiany. Timeout chroni przed nieskończonymi pętlami.
+WAŻNE — GRANICA BEZPIECZEŃSTWA:
+
+Katalog roboczy, czyste zmienne środowiskowe i timeout to NIE izolacja
+bezpieczeństwa. `subprocess.run()` uruchamia kod w tym samym kontekście
+uprawnień co backend: ten sam użytkownik, ten system plików, ta sieć.
+Kod testowy mógłby wykonać `os.system("cat /etc/passwd")` albo wysłać
+dane na zewnątrz — i nic z poniższego by tego nie powstrzymało.
+
+Dlatego wykonanie niezaufanych testów jest ZABLOKOWANE, dopóki nie
+zostanie zapewniona rzeczywista izolacja systemowa (osobny kontener,
+bubblewrap/firejail, przestrzenie nazw, seccomp, odcięcie sieci i
+read-only rootfs). Moduł rozpoznaje dostępność takiej bariery przez
+`detect_isolation()` i tylko wtedy pozwala na uruchomienie.
+
+Kontrola składni (`compileall`/`py_compile`) pozostaje dostępna, bo nie
+wykonuje kodu — jedynie go parsuje.
 """
 
 from __future__ import annotations
@@ -90,8 +103,72 @@ def clean_environment(base: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+# Sygnał, że środowisko zapewnia prawdziwą izolację procesu testowego.
+# Ustawiany przez warstwę uruchomieniową, gdy testy działają w kontenerze
+# albo sandboxie systemowym. Brak sygnału = brak izolacji = brak zgody
+# na wykonanie niezaufanego kodu.
+ISOLATION_ENV_FLAG = "NEXUS_DEV_TEST_ISOLATION"
+
+# Wartości, które oznaczają potwierdzoną izolację systemową.
+_CONFIRMED_ISOLATION = frozenset({"container", "bubblewrap", "firejail", "nsjail"})
+
+
+@dataclass
+class IsolationStatus:
+    """Wynik rozpoznania środowiska wykonawczego testów."""
+
+    available: bool
+    mechanism: str
+    reason: str
+
+    def to_dict(self) -> dict:
+        return {
+            "available": self.available,
+            "mechanism": self.mechanism,
+            "reason": self.reason,
+        }
+
+
+def detect_isolation(env: dict[str, str] | None = None) -> IsolationStatus:
+    """Rozpoznaj, czy środowisko zapewnia rzeczywistą izolację testów.
+
+    Sprawdza wyłącznie sygnały pochodzące z warstwy uruchomieniowej.
+    Nie wnioskuje izolacji z istnienia katalogu tymczasowego ani z
+    oczyszczonego `env` — te środki nie ograniczają uprawnień procesu,
+    więc nie mogą być podstawą do uznania środowiska za bezpieczne.
+    """
+    source = env if env is not None else os.environ
+    flag = (source.get(ISOLATION_ENV_FLAG) or "").strip().lower()
+    if flag in _CONFIRMED_ISOLATION:
+        return IsolationStatus(
+            available=True,
+            mechanism=flag,
+            reason="Wykryto potwierdzoną izolację systemową: " + flag,
+        )
+    if flag:
+        return IsolationStatus(
+            available=False,
+            mechanism=flag,
+            reason=(
+                "Nieznany mechanizm izolacji '{}'. Dozwolone: {}.".format(
+                    flag, ", ".join(sorted(_CONFIRMED_ISOLATION))
+                )
+            ),
+        )
+    return IsolationStatus(
+        available=False,
+        mechanism="none",
+        reason=(
+            "Brak potwierdzonej izolacji systemowej. Uruchamianie niezaufanych "
+            "testów jest zablokowane. Wymagany: kontener z odciętą siecią i "
+            "read-only rootfs, albo bubblewrap/firejail/nsjail. Ustaw "
+            "{} na nazwę mechanizmu po jego skonfigurowaniu.".format(ISOLATION_ENV_FLAG)
+        ),
+    )
+
+
 class TestEngine:
-    """Uruchamia compileall oraz wybrane testy w izolowanym katalogu."""
+    """Uruchamia compileall oraz wybrane testy w katalogu zmiany."""
 
     def __init__(self, workspace: Path, timeout: int = DEFAULT_TIMEOUT) -> None:
         self.workspace = Path(workspace).resolve()
@@ -119,6 +196,9 @@ class TestEngine:
         (środowisko bez sieci), używa wbudowanego runnera zależnościowo
         zerowego. Brak testów jest zgłaszany jako `ran=False`, nigdy jako
         zaliczenie.
+
+        WYMAGA potwierdzonej izolacji systemowej (patrz `detect_isolation`).
+        Bez niej zwraca `ran=False` z przyczyną — nigdy nie wykonuje kodu.
         """
         selection = targets or ["tests"]
         existing = [t for t in selection if (self.workspace / t).exists()]
@@ -127,6 +207,18 @@ class TestEngine:
                 ran=False, passed=False,
                 error="Nie znaleziono wskazanych testów: " + ", ".join(selection),
             )
+
+        # BRAMKA BEZPIECZEŃSTWA: bez rzeczywistej izolacji systemowej
+        # nie wykonujemy niezaufanego kodu. Zwracamy jawny status zamiast
+        # udawać, że sandbox istnieje.
+        isolation = detect_isolation()
+        if not isolation.available:
+            return TestResult(
+                ran=False,
+                passed=False,
+                error="Wykonanie testów zablokowane: " + isolation.reason,
+            )
+
         if _pytest_available():
             command = [
                 sys.executable, "-m", "pytest", "-q", "--no-header",
@@ -165,6 +257,10 @@ class TestEngine:
 
     def run_full_suite(self) -> TestResult:
         return self.run_pytest(["tests"])
+
+    def isolation_status(self) -> dict:
+        """Zwróć stan izolacji, aby wywołujący znał granicę bezpieczeństwa."""
+        return detect_isolation().to_dict()
 
     def _run(self, command: list[str], *, expect_pytest: bool) -> TestResult:
         env = clean_environment()
