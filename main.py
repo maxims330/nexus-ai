@@ -1,61 +1,8 @@
-"""NEXUS AI entry — install mixins; RuntimeFixes wins over older methods."""
+"""NEXUS AI entry point.
 
-# Capture Python-level startup crashes on Android instead of losing the traceback
-# when the process exits. The file is stored in the app's private data directory.
-import faulthandler
-import os
-import sys
-import threading
-import traceback
-from pathlib import Path
-
-
-_CRASH_FILE = None
-
-
-def _install_crash_logging() -> None:
-    global _CRASH_FILE
-
-    def _write_crash(kind: str, exc_type, exc_value, exc_tb) -> None:
-        try:
-            from kivy.app import App
-            app = App.get_running_app()
-            root = Path(app.user_data_dir) if app else Path(os.environ.get("HOME", "."))
-            root.mkdir(parents=True, exist_ok=True)
-            with (root / "nexus-crash.log").open("a", encoding="utf-8") as handle:
-                handle.write("\\n\\n=== {} ===\\n".format(kind))
-                traceback.print_exception(exc_type, exc_value, exc_tb, file=handle)
-                handle.flush()
-        except Exception:
-            try:
-                traceback.print_exception(exc_type, exc_value, exc_tb, file=sys.stderr)
-            except Exception:
-                pass
-
-    previous_hook = sys.excepthook
-
-    def _main_hook(exc_type, exc_value, exc_tb):
-        _write_crash("UNHANDLED MAIN THREAD", exc_type, exc_value, exc_tb)
-        previous_hook(exc_type, exc_value, exc_tb)
-
-    sys.excepthook = _main_hook
-
-    if hasattr(threading, "excepthook"):
-        def _thread_hook(args):
-            _write_crash("UNHANDLED THREAD: {}".format(args.thread.name), args.exc_type, args.exc_value, args.exc_traceback)
-        threading.excepthook = _thread_hook
-
-    try:
-        from kivy.app import App
-        log_root = Path(App.get_running_app().user_data_dir) if App.get_running_app() else Path(os.environ.get("HOME", "."))
-        log_root.mkdir(parents=True, exist_ok=True)
-        _CRASH_FILE = (log_root / "nexus-native-crash.log").open("a", encoding="utf-8")
-        faulthandler.enable(file=_CRASH_FILE, all_threads=True)
-    except Exception:
-        pass
-
-
-_install_crash_logging()
+Crash logging is initialized by NexusAppBase.build() after Kivy has created
+its private app data directory. Do not touch HOME or create files at import time.
+"""
 
 from nexus_ui.app import NexusApp
 from nexus_ui.attachment_actions import AttachmentActionsMixin
