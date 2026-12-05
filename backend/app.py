@@ -14,7 +14,7 @@ from backend.attachments import build_user_content, sanitize_attachments
 from backend.core import build_instructions, sanitize_history
 from nexus_core.engine import NexusCore, NexusCoreError
 from nexus_ghost.chat_integration import handle_ghost_hand_message
-from nexus_ui.ghost_session import needs_ghost_hand
+from nexus_ui.ghost_intents import needs_ghost_hand
 from nexus_ghost.manager import get_manager
 from nexus_ghost.sessions import get_session_manager
 
