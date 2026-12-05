@@ -18,6 +18,8 @@ from urllib.parse import urlparse
 
 _FREE_HOSTS = {
     "openrouter.ai",
+    "api.groq.com",
+    "api.cloudflare.com",
 }
 _GROQ_FREE_MODELS = {
     "openai/gpt-oss-120b",
