@@ -66,11 +66,13 @@ class SmartRouter:
 
     def available_providers(self, now: Optional[float] = None) -> List[ProviderConfig]:
         now = time.time() if now is None else now
-        return [p for p in self.providers if self.health[p.name].is_available(now)]
+        with self._lock:
+            return [p for p in self.providers if self.health[p.name].is_available(now)]
 
     def independent_groups_available(self, now: Optional[float] = None) -> Set[str]:
         now = time.time() if now is None else now
-        return {self.health[p.name].independent_group for p in self.available_providers(now)}
+        with self._lock:
+            return {self.health[p.name].independent_group for p in self.available_providers(now)}
 
     def select_for_request(
         self,
