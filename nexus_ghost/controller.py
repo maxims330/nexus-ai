@@ -83,7 +83,11 @@ class GhostHandController:
             return "repair"
         return None
 
-    def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
+    def collect_diagnostics(
+        self,
+        logs: Optional[str] = None,
+        request_type: Optional[str] = None,
+    ) -> Dict[str, Any]:
         safe_logs = re.sub(
             r"(?i)(bearer\s+|api[_-]?key\s*[:=]\s*|token\s*[:=]\s*)([^\s,;]+)",
             r"\1[REDACTED]",
@@ -104,24 +108,41 @@ class GhostHandController:
             "head": self._run_git(["rev-parse", "HEAD"]),
             "recent_commits": self._run_git(["log", "--oneline", "-5"]),
         }
-        # Give the repair model real, bounded source context instead of asking it to
-        # invent a patch from an error message alone.
+        # Include bounded context from both the mobile app and backend. Keep each
+        # file small enough that the model sees several relevant modules, not only
+        # the first three files in the list.
         source_context = {}
         total_chars = 0
-        for relative in (
-            "nexus_ui/app.py",
-            "nexus_ui/app_base.py",
-            "nexus_ui/storage.py",
-            "nexus_ghost/chat_integration.py",
-            "nexus_ghost/controller.py",
-            "backend/app.py",
-        ):
+        if request_type == "feature":
+            source_files = (
+                ("nexus_ui/app.py", 2400),
+                ("nexus_ui/app_base.py", 1800),
+                ("nexus_ui/storage.py", 1600),
+                ("backend/app.py", 2000),
+                ("nexus_core/engine.py", 1800),
+                ("nexus_core/smart_router.py", 1400),
+                ("nexus_ghost/chat_integration.py", 1800),
+                ("nexus_ghost/controller.py", 1800),
+                ("nexus_ghost/patch_generator.py", 1200),
+            )
+        else:
+            source_files = (
+                ("backend/app.py", 2400),
+                ("nexus_ghost/chat_integration.py", 2000),
+                ("nexus_ghost/controller.py", 2400),
+                ("nexus_ghost/patch_generator.py", 1600),
+                ("nexus_ui/app.py", 1800),
+                ("nexus_ui/app_base.py", 1400),
+                ("nexus_ui/storage.py", 1200),
+                ("nexus_core/engine.py", 1400),
+            )
+        for relative, char_limit in source_files:
             candidate = self.workspace / relative
             try:
                 if candidate.is_file():
                     source = candidate.read_text(encoding="utf-8", errors="replace")
-                    source = source[:5000]
-                    if total_chars + len(source) > 18000:
+                    source = source[:char_limit]
+                    if total_chars + len(source) > 16500:
                         break
                     source_context[relative] = source
                     total_chars += len(source)
