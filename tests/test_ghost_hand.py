@@ -103,3 +103,27 @@ class GhostHandTests(unittest.TestCase):
         report = self.ctrl.report()
         self.assertGreaterEqual(len(report["operations"]), 1)
         self.assertIn("attempts_used", report)
+
+    def test_detects_feature_requests(self):
+        self.assertTrue(self.ctrl.is_feature_request("NEXUS, dodaj funkcję eksportu rozmów"))
+        self.assertTrue(self.ctrl.is_feature_request("Zaimplementuj moduł automatycznej naprawy"))
+        self.assertFalse(self.ctrl.is_feature_request("Dodaj mleko do listy zakupów"))
+
+    def test_classifies_feature_plan_and_keeps_confirmation_gate(self):
+        diag = self.ctrl.collect_diagnostics()
+        plan = self.ctrl.analyze_and_plan(
+            "NEXUS, dodaj funkcję eksportu rozmów", diag, request_type="feature"
+        )
+        self.assertEqual(plan["request_type"], "feature")
+        self.assertTrue(plan["requires_confirmation"])
+        self.assertIn("Implement the requested feature", plan["proposed_changes"][1])
+
+    def test_chat_integration_detects_feature_request(self):
+        result = handle_ghost_hand_message("NEXUS, dodaj funkcję eksportu rozmów", self.ctrl)
+        self.assertIsNotNone(result)
+        self.assertTrue(result["ghost_hand"])
+        self.assertEqual(result["status"], "awaiting_confirmation")
+        self.assertEqual(result["request_type"], "feature")
+        self.assertIn("PLAN IMPLEMENTACJI FUNKCJI", result["message"])
+        self.assertEqual(self.ctrl.pending_plan["request_type"], "feature")
+        self.assertFalse(self.ctrl.is_confirmed_for(result["plan_id"]))
