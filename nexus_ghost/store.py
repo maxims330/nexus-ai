@@ -161,7 +161,10 @@ class GhostHandStore:
                 if not row or not row["pending_plan_json"] or row["confirmed_plan_id"] != plan_id:
                     conn.rollback()
                     return False
-                plan = json.loads(row["pending_plan_json"])
+                plan = self._decode_json(row["pending_plan_json"], None)
+                if not isinstance(plan, dict):
+                    conn.rollback()
+                    return False
                 if (plan.get("plan_id") != plan_id or plan.get("session_id") != session_id
                         or not plan.get("confirmed") or plan.get("consumed")):
                     conn.rollback()
