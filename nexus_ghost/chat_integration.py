@@ -1,7 +1,7 @@
 """Chat integration for Ghost Hand with persistent, session-bound state.
 
 Statuses used:
-- awaiting_confirmation
+- awaiting_confirmation (repair or feature)
 - confirmed
 - patch_required
 - testing
@@ -130,7 +130,7 @@ async def handle_ghost_hand_message(
     # New repair or feature request
     request_type = controller.classify_request(text)
     if request_type:
-        diag = controller.collect_diagnostics(logs=logs)
+        diag = controller.collect_diagnostics(logs=logs, request_type=request_type)
         plan = controller.analyze_and_plan(text, diag, request_type=request_type)
         analysis_report = await diagnose_plan(plan, diag, core=core)
 
