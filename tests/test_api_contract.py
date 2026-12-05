@@ -2,6 +2,12 @@
 
 Uses direct handlers (same style as test_backend_app) so CI does not require
 httpx/TestClient packages beyond backend/requirements.txt.
+
+Kontrakt /health (od tej wersji): publiczny endpoint BEZ autoryzacji zwraca
+wyłącznie `status`, `service` i `api_version`. Dane diagnostyczne
+(providerzy, konfiguracja tokenu, Ghost Hand, NEXUS DEV) nie są tam
+ujawniane — dostęp do nich daje chroniony `/dev/status`. Testy poniżej
+potwierdzają ten kontrakt i pilnują, żeby nic nie wyciekło.
 """
 
 from __future__ import annotations
@@ -48,36 +54,80 @@ class FakeNexusCore:
         }
 
 
-class ApiContractTests(unittest.TestCase):
-    def test_health_legacy_fields_always_present(self):
+class HealthContractTests(unittest.TestCase):
+    """Publiczny /health zwraca wyłącznie minimalny status techniczny."""
+
+    def test_health_returns_exactly_minimal_fields(self):
         fake = FakeNexusCore(provider_count=2)
         with patch("backend.app.get_nexus_core", return_value=fake):
             data = health()
-        for key in ("status", "service", "engine"):
-            self.assertIn(key, data)
+        self.assertEqual(set(data.keys()), {"status", "service", "api_version"})
         self.assertEqual(data["status"], "ok")
         self.assertEqual(data["service"], "nexus-ai")
-        self.assertEqual(data["engine"], "NEXUS CORE")
 
-    def test_health_includes_readiness_without_secrets(self):
+    def test_health_does_not_expose_diagnostic_data(self):
+        """Żadne dane diagnostyczne nie mogą wyciec do publicznego /health."""
         fake = FakeNexusCore(provider_count=3)
         with patch("backend.app.get_nexus_core", return_value=fake):
             data = health()
-        self.assertTrue(data["core_ready"])
-        self.assertTrue(data["providers_configured"])
-        self.assertEqual(data["provider_count"], 3)
         blob = str(data).lower()
-        for forbidden in ("bearer", "api_key", "secret", "token=", "openrouter"):
-            self.assertNotIn(forbidden, blob)
+        for forbidden in (
+            "core_ready",
+            "providers_configured",
+            "provider_count",
+            "skipped_count",
+            "client_auth_configured",
+            "ghost_hand",
+            "git_branch",
+            "autorepair",
+            "dev_engine",
+            "dev_modules",
+            "workspace",
+            "bearer",
+            "api_key",
+            "secret",
+            "token",
+            "openrouter",
+        ):
+            self.assertNotIn(forbidden, blob, "wyciek do /health: " + forbidden)
 
-    def test_health_reports_not_ready_when_core_misconfigured(self):
+    def test_health_stays_ok_when_core_misconfigured(self):
+        """Brak modeli nie może psuć publicznego health-checku."""
         with patch("backend.app.get_nexus_core", side_effect=ValueError("missing models")):
             data = health()
         self.assertEqual(data["status"], "ok")
-        self.assertFalse(data["core_ready"])
-        self.assertFalse(data["providers_configured"])
-        self.assertEqual(data["provider_count"], 0)
+        self.assertEqual(set(data.keys()), {"status", "service", "api_version"})
 
+    def test_health_is_not_protected_and_not_leaking(self):
+        from backend.app import _is_protected_path
+
+        # Publiczny — nie wymaga tokenu, dlatego musi być minimalny.
+        self.assertFalse(_is_protected_path("/health"))
+
+    def test_diagnostic_data_available_under_protected_status(self):
+        """Dane operacyjne są dostępne pod /dev/status, który wymaga tokenu."""
+        from backend import dev_api
+        from backend.app import _is_protected_path
+
+        self.assertTrue(_is_protected_path("/dev/status"))
+
+        with patch.object(dev_api, "get_engine") as factory:
+            factory.return_value = SimpleNamespace(
+                status=lambda: {
+                    "branch": "astra/client-b-integration",
+                    "model_available": False,
+                    "pending_approvals": [],
+                    "modules": ["approval", "rollback"],
+                }
+            )
+            result = dev_api.dev_status(
+                SimpleNamespace(url=SimpleNamespace(path="/dev/status"), headers={})
+            )
+        self.assertTrue(result["auth_enforced"])
+        self.assertIn("model_available", result)
+
+
+class ChatContractTests(unittest.TestCase):
     def test_chat_returns_legacy_reply_contract(self):
         fake = FakeNexusCore()
         body = ChatRequest(message="Cześć NEXUS")
