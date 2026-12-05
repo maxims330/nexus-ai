@@ -157,6 +157,26 @@ class ApprovalStore:
                 conn.close()
         return [dict(row) for row in rows]
 
+    def token_hash_for(self, change_id: str) -> Optional[str]:
+        """Zwróć odcisk tokenu zatwierdzenia dla zmiany, albo None.
+
+        Używane przez rollback do weryfikacji, czy wywołujący dysponuje tym
+        samym tokenem, którym zmiana została zatwierdzona. Zwracamy wyłącznie
+        odcisk SHA-256 — surowy token nigdy nie opuszcza magazynu.
+        """
+        with self._lock:
+            conn = self._conn()
+            try:
+                row = conn.execute(
+                    "SELECT token_hash FROM dev_approvals WHERE change_id = ?",
+                    (change_id,),
+                ).fetchone()
+            finally:
+                conn.close()
+        if not row:
+            return None
+        return str(row["token_hash"])
+
     # -- decyzje ---------------------------------------------------------
     def reject(self, change_id: str, token: str, reason: str = "") -> bool:
         """Odrzuć zmianę. Token jest zużywany, ponowne zatwierdzenie niemożliwe."""
