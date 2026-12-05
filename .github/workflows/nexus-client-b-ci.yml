@@ -52,7 +52,6 @@ jobs:
           test -f main.py
           test -f buildozer.spec
           test -f backend/app.py
-          test -f backend/ip_utils.py
           test -f nexus_core/engine.py
           test -f nexus_core/smart_router.py
           test -f nexus_ghost/controller.py
