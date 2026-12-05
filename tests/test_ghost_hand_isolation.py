@@ -38,6 +38,33 @@ class GhostHandIsolationTests(unittest.TestCase):
         with self.assertRaises(GhostHandError):
             self.ctrl.create_isolated_worktree("ghost-test")
 
+    def test_render_detached_checkout_uses_verified_deploy_metadata(self):
+        import os
+        from unittest.mock import patch
+
+        head = self.ctrl._run_git(["rev-parse", "HEAD"]).strip()
+        subprocess.run(["git", "checkout", "--detach"], cwd=self.tmp, check=True, capture_output=True)
+        with patch.dict(os.environ, {
+            "RENDER_GIT_BRANCH": "feature/nexus-models-ghost-hand",
+            "RENDER_GIT_COMMIT": head,
+        }):
+            self.assertEqual(
+                self.ctrl._check_base_branch(),
+                "feature/nexus-models-ghost-hand",
+            )
+
+    def test_render_deploy_commit_mismatch_is_rejected(self):
+        import os
+        from unittest.mock import patch
+
+        subprocess.run(["git", "checkout", "--detach"], cwd=self.tmp, check=True, capture_output=True)
+        with patch.dict(os.environ, {
+            "RENDER_GIT_BRANCH": "feature/nexus-models-ghost-hand",
+            "RENDER_GIT_COMMIT": "0" * 40,
+        }):
+            with self.assertRaises(GhostHandError):
+                self.ctrl._check_base_branch()
+
     def test_confirm_and_create_worktree(self):
         diag = self.ctrl.collect_diagnostics()
         plan = self.ctrl.analyze_and_plan("napraw", diag)
