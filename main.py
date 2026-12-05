@@ -94,6 +94,7 @@ for _name in (
     "_request_reply",
     "_request_reply_impl",
     "send_message",
+    "write_device_diagnostic_report",
 ):
     setattr(NexusApp, _name, getattr(RuntimeFixesMixin, _name))
 
