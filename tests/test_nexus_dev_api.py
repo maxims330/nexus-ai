@@ -10,6 +10,11 @@ backend.app, tak samo jak istniejące tests/test_client_auth.py.
 UWAGA o rollbacku: `/dev/rollback` wymaga tokenu zatwierdzenia tej samej
 zmiany. Pełny cykl w testach przekazuje ten sam token, którym zmiana została
 zatwierdzona — testy nie omijają tego zabezpieczenia.
+
+UWAGA o workspace: `approve()` celowo NIE zwraca klucza `workspace`
+(absolutna ścieżka katalogu roboczego nie może wyciekać przez API).
+Zwraca `workspace_id`. Testy, które potrzebują ścieżki, czytają stan
+wewnętrzny silnika przez `engine._applied[change_id]["workspace"].root`.
 """
 
 from __future__ import annotations
@@ -25,6 +30,18 @@ from backend.app import _is_protected_path, enforce_client_auth
 def _request(path, token=None):
     headers = {} if token is None else {"x-nexus-client-token": token}
     return SimpleNamespace(url=SimpleNamespace(path=path), headers=headers)
+
+
+def _applied_root(engine, change_id):
+    """Zwróć katalog roboczy zmiany z wewnętrznego stanu silnika.
+
+    Asercja `is not None` jest celowa: po restarcie wpis może mieć
+    `workspace=None`, gdy katalog zniknął — wtedy chcemy czytelnego
+    komunikatu, a nie `AttributeError` z `NoneType`.
+    """
+    entry = engine._applied[change_id]["workspace"]
+    assert entry is not None, "workspace zmiany nie istnieje — rollback niemożliwy"
+    return entry.root
 
 
 class DevPrefixAuthorizationTests(unittest.TestCase):
@@ -284,6 +301,28 @@ class DevApiContractTests(unittest.TestCase):
         self.assertTrue(result["auth_enforced"])
         self.assertIn("approval", result["modules"])
 
+    def test_status_never_exposes_absolute_paths(self):
+        """Odpowiedź /dev/status nie może ujawniać absolutnej ścieżki workspace."""
+        from backend import dev_api
+
+        with patch.object(dev_api, "get_engine") as engine_factory:
+            engine = SimpleNamespace(
+                status=lambda: {
+                    "workspace": "(redacted)",
+                    "branch": "astra/client-b-integration",
+                    "model_available": False,
+                    "modules": ["approval", "rollback"],
+                    "pending_approvals": [],
+                }
+            )
+            engine_factory.return_value = engine
+            result = dev_api.dev_status(_request("/dev/status"))
+        blob = str(result)
+        self.assertNotIn("/srv", blob)
+        self.assertNotIn("/home", blob)
+        self.assertNotIn("/tmp/", blob)
+        self.assertEqual(result["workspace"], "(redacted)")
+
 
 class DevEngineApprovalFlowTests(unittest.TestCase):
     """Pełny cykl na prawdziwym silniku, bez modelu i bez sieci."""
@@ -299,9 +338,31 @@ class DevEngineApprovalFlowTests(unittest.TestCase):
         (workspace / "backend" / "app.py").write_text("OLD = 1\n", encoding="utf-8")
         return DevEngine(workspace, Path(tmp) / "state")
 
+    def test_approve_result_does_not_expose_workspace_path(self):
+        """Regresja: redakcja ścieżki roboczej nie może zostać cofnięta.
+
+        Odpowiedź `approve()` musi zawierać `workspace_id`, nie zawierać
+        `workspace` i nie ujawniać absolutnej ścieżki katalogu roboczego.
+        """
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._engine(tmp)
+            files = {"nexus_core/feature.py": "VALUE = 1\n"}
+            token = engine.approvals.create("redact1", {"kind": "repair", "files": files})
+            applied = engine.approve("redact1", token)
+
+            self.assertIn("workspace_id", applied)
+            self.assertNotIn("workspace", applied)
+            self.assertNotIn("workspace_path", applied)
+
+            blob = str(applied)
+            self.assertNotIn(str(engine.workspace), blob)
+            self.assertNotIn(str(engine.state_dir), blob)
+            self.assertNotIn("/tmp/", blob)
+
     def test_full_cycle_approve_test_rollback(self):
         import tempfile
-        from pathlib import Path
 
         with tempfile.TemporaryDirectory() as tmp:
             engine = self._engine(tmp)
@@ -316,7 +377,8 @@ class DevEngineApprovalFlowTests(unittest.TestCase):
 
             applied = engine.approve("flow1", token)
             self.assertTrue(applied["applied"])
-            work = Path(applied["workspace"])
+            self.assertNotIn("workspace", applied)
+            work = _applied_root(engine, "flow1")
             self.assertEqual(
                 (work / "nexus_core" / "feature.py").read_text(encoding="utf-8"),
                 "def double(v):\n    return v * 2\n",
@@ -331,14 +393,14 @@ class DevEngineApprovalFlowTests(unittest.TestCase):
     def test_rollback_without_token_changes_nothing(self):
         """Nieprawidłowy token nie może zmienić stanu workspace."""
         import tempfile
-        from pathlib import Path
 
         with tempfile.TemporaryDirectory() as tmp:
             engine = self._engine(tmp)
             files = {"nexus_core/feature.py": "VALUE = 1\n"}
             token = engine.approvals.create("flow3", {"kind": "repair", "files": files})
             applied = engine.approve("flow3", token)
-            work = Path(applied["workspace"])
+            self.assertNotIn("workspace", applied)
+            work = _applied_root(engine, "flow3")
             self.assertTrue(work.exists())
 
             refused = engine.rollback("flow3", "zly-token-000000")
@@ -349,6 +411,8 @@ class DevEngineApprovalFlowTests(unittest.TestCase):
                 (work / "nexus_core" / "feature.py").read_text(encoding="utf-8"),
                 "VALUE = 1\n",
             )
+            # Snapshot pozostaje — odmowa nie może zniszczyć stanu rollbacku.
+            self.assertIsNotNone(engine.rollback_store.load_snapshot("flow3"))
 
     def test_rollback_restores_existing_file(self):
         import tempfile
@@ -358,14 +422,16 @@ class DevEngineApprovalFlowTests(unittest.TestCase):
             files = {"backend/app.py": "NEW = 2\n"}
             token = engine.approvals.create("flow2", {"kind": "repair", "files": files})
             applied = engine.approve("flow2", token)
-            work = applied["workspace"]
-            from pathlib import Path
+            self.assertNotIn("workspace", applied)
+            work = _applied_root(engine, "flow2")
 
             self.assertEqual(
-                (Path(work) / "backend" / "app.py").read_text(encoding="utf-8"),
+                (work / "backend" / "app.py").read_text(encoding="utf-8"),
                 "NEW = 2\n",
             )
-            engine.rollback("flow2", token)
+            rolled = engine.rollback("flow2", token)
+            self.assertTrue(rolled["rolled_back"])
+            # Główny katalog projektu pozostaje nietknięty — praca szła na kopii.
             self.assertEqual(
                 (engine.workspace / "backend" / "app.py").read_text(encoding="utf-8"),
                 "OLD = 1\n",
