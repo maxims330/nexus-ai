@@ -19,7 +19,9 @@ class TestRuntimeFixes(unittest.TestCase):
         self.assertIn("_collect_local_crash_diagnostics", src)
         self.assertIn("nexus-crash.log", src)
         self.assertIn("nexus-native-crash.log", src)
-        self.assertIn("[REDACTED]", src)
+        self.assertIn("_redact_diagnostic_text", src)
+        diagnostics = (ROOT / "nexus_ui" / "diagnostics.py").read_text(encoding="utf-8")
+        self.assertIn("[REDACTED]", diagnostics)
         self.assertIn('payload["diagnostics"]', src)
 
     def test_android_native_crash_capture_is_enabled_in_private_app_data(self):
