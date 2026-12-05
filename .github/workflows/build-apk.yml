@@ -68,8 +68,13 @@ jobs:
           SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
           SDKMANAGER="$(command -v sdkmanager)"
           mkdir -p "$SDK_ROOT/tools/bin"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+          # setup-android already accepts licenses in ANDROID_HOME. Reuse those
+          # accepted license files for Buildozer's separate SDK root.
+          if [ -d "${ANDROID_HOME}/licenses" ]; then
+            mkdir -p "$SDK_ROOT/licenses"
+            cp -a "${ANDROID_HOME}/licenses/." "$SDK_ROOT/licenses/"
+          fi
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
