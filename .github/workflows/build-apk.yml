@@ -79,6 +79,11 @@ jobs:
           BUILDOZER_SDK="$HOME/.buildozer/android/platform/android-sdk"
           mkdir -p "$(dirname "$BUILDOZER_SDK")"
           ln -sfn "$SDK_ROOT" "$BUILDOZER_SDK"
+          # Buildozer 1.6.0 expects sdkmanager at the legacy tools/bin path.
+          mkdir -p "$BUILDOZER_SDK/tools/bin"
+          ln -sfn "$SDKMANAGER" "$BUILDOZER_SDK/tools/bin/sdkmanager"
+          test -x "$BUILDOZER_SDK/tools/bin/sdkmanager"
+          "$BUILDOZER_SDK/tools/bin/sdkmanager" --version
           test -x "$BUILDOZER_SDK/build-tools/35.0.0/aidl"
           echo "Buildozer SDK path: $BUILDOZER_SDK"
           echo "Android SDK target: $(readlink -f "$BUILDOZER_SDK")"
