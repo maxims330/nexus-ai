@@ -1,0 +1,322 @@
+"""Menedżer silnika NEXUS DEV — spina wszystkie moduły w jeden przebieg.
+
+Przepływ jest wymuszony w kodzie:
+
+    1. build_change / propose_fix / build_feature  → propozycja
+    2. approve (token)                             → zgoda użytkownika
+    3. apply                                       → izolowany workspace + snapshot
+    4. run_tests                                   → testy na kopii
+    5. rollback                                    → przywrócenie stanu
+
+Zmiana bez zgody nie zostanie zastosowana. Zmieniona treść unieważnia zgodę.
+Odrzuconej zmiany nie da się zastosować.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+from typing import Any, Optional
+
+from nexus_dev import reports as report_mod
+from nexus_dev.approval import ApprovalStore
+from nexus_dev.diagnostics import DiagnosticsCollector
+from nexus_dev.errors import ApprovalRequired, DevEngineError
+from nexus_dev.feature_builder import FeatureBuilder
+from nexus_dev.gateway import ModelGateway
+from nexus_dev.repair import RepairEngine
+from nexus_dev.rollback import RollbackManager, RollbackStore
+from nexus_dev.sandbox import ControlledWorkspace
+from nexus_dev.test_engine import TestEngine
+from nexus_dev.validator import validate_change
+
+
+class DevEngine:
+    """Silnik AutoNaprawy i Samorozwoju działający po stronie backendu."""
+
+    def __init__(
+        self,
+        workspace: Path,
+        state_dir: Path,
+        *,
+        core: Any = None,
+        test_timeout: int = 180,
+    ) -> None:
+        self.workspace = Path(workspace).resolve()
+        self.state_dir = Path(state_dir)
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.approvals = ApprovalStore(self.state_dir / "dev_approvals.db")
+        self.rollback_store = RollbackStore(self.state_dir / "dev_rollback.db")
+        self.rollbacks = RollbackManager(self.rollback_store)
+        self.collector = DiagnosticsCollector(self.workspace)
+        self.gateway = ModelGateway(core)
+        self.repair_engine = RepairEngine(
+            ControlledWorkspace(self.workspace, create=False), self.gateway
+        )
+        self.feature_builder = FeatureBuilder(self.gateway)
+        self.test_timeout = int(test_timeout)
+        self._lock = threading.Lock()
+        self._applied: dict[str, dict[str, Any]] = {}
+
+    # -- diagnostyka -----------------------------------------------------
+    def diagnose(self, report: str = "", logs: Optional[str] = None) -> dict[str, Any]:
+        """Zbierz diagnostykę projektu i zwróć raport techniczny."""
+        diag = self.collector.collect(logs=logs)
+        return {
+            "branch": diag.current_branch,
+            "head": diag.head_commit,
+            "git_available": diag.git_available,
+            "syntax_ok": diag.syntax_ok,
+            "syntax_error_count": len(diag.syntax_errors),
+            "syntax_errors": diag.syntax_errors[:20],
+            "test_file_count": len(diag.test_files),
+            "logs_provided": diag.logs_provided,
+            "notes": diag.notes,
+        }
+
+    # -- AutoNaprawa -----------------------------------------------------
+    async def analyze_and_plan(self, report: str, logs: Optional[str] = None) -> dict[str, Any]:
+        """Wykrycie → diagnostyka → analiza → propozycja poprawki."""
+        diag = self.collector.collect(logs=logs)
+        diagnosis = await self.repair_engine.diagnose(diag.for_model(), report)
+        plan = await self.repair_engine.propose_fix(diag.for_model(), report)
+        result = plan.to_dict()
+        result["diagnosis"] = diagnosis
+        result["diagnostics"] = {
+            "branch": diag.current_branch,
+            "head": diag.head_commit,
+            "syntax_ok": diag.syntax_ok,
+            "test_file_count": len(diag.test_files),
+        }
+        if plan.status == "awaiting_approval":
+            token = self.approvals.create(
+                plan.plan_id,
+                {"kind": "repair", "files": plan.proposed_files, "plan": result},
+            )
+            result["approval_required"] = True
+            result["approval_token"] = token
+            result["change_id"] = plan.plan_id
+        return result
+
+    # -- Samorozwój ------------------------------------------------------
+    async def build_feature(
+        self,
+        request: str,
+        *,
+        architecture_context: str = "",
+        feature_name: str = "",
+    ) -> dict[str, Any]:
+        """Zbuduj nową funkcję z polecenia w języku naturalnym."""
+        plan = await self.feature_builder.build(
+            request,
+            architecture_context=architecture_context or self._architecture_context(),
+            feature_name=feature_name,
+        )
+        result = plan.to_dict()
+        if plan.status == "awaiting_approval":
+            token = self.approvals.create(
+                plan.feature_id,
+                {"kind": "feature", "files": plan.all_files(), "plan": result},
+            )
+            result["approval_required"] = True
+            result["approval_token"] = token
+            result["change_id"] = plan.feature_id
+        return result
+
+    def _architecture_context(self) -> str:
+        """Krótki opis architektury, aby model nie wymyślał struktury."""
+        parts = ["Projekt NEXUS AI: aplikacja Kivy na Androida + backend FastAPI."]
+        for name in ("nexus_ui", "nexus_core", "nexus_ghost", "nexus_dev", "backend", "tests"):
+            directory = self.workspace / name
+            if directory.is_dir():
+                modules = sorted(
+                    p.name for p in directory.glob("*.py") if p.name != "__init__.py"
+                )
+                parts.append("{}: {}".format(name, ", ".join(modules[:20]) or "(brak modułów)"))
+        return "\n".join(parts)
+
+    # -- zatwierdzanie ---------------------------------------------------
+    def approve(self, change_id: str, token: str) -> dict[str, Any]:
+        """Zatwierdź i zastosuj zmianę w izolowanym katalogu roboczym."""
+        record = self.approvals.get(change_id)
+        if not record:
+            raise ApprovalRequired("Nieznana zmiana: " + str(change_id))
+        files = (record.get("payload") or {}).get("files") or {}
+        if not isinstance(files, dict) or not files:
+            raise ApprovalRequired("Zmiana nie zawiera plików do zastosowania")
+
+        # Zużycie zgody jest atomowe i weryfikuje odcisk treści.
+        payload = self.approvals.consume(change_id, token, files)
+
+        report_obj = validate_change(files)
+        if not report_obj.ok:
+            raise DevEngineError("Walidacja nie przeszła: " + "; ".join(report_obj.errors))
+
+        with self._lock:
+            work = ControlledWorkspace.create_temp(prefix="nexus-dev-{}-".format(change_id[:8]))
+            try:
+                snapshot = work.snapshot(files.keys())
+                applied_paths = []
+                for relative, content in files.items():
+                    existed = work.resolve_target(relative, allow_outside_prefixes=True).is_file()
+                    if not existed:
+                        snapshot.setdefault(relative, None)
+                    work.write_text(relative, content)
+                    applied_paths.append(relative)
+                self.rollback_store.save_snapshot(change_id, snapshot, applied_paths)
+            except Exception as exc:
+                work.remove()
+                raise DevEngineError(
+                    "Nie udało się zastosować zmiany: {}".format(type(exc).__name__)
+                ) from exc
+
+            result = {
+                "change_id": change_id,
+                "applied": True,
+                "workspace": str(work.root),
+                "files_written": applied_paths,
+                "path": str(work.root),
+                "kind": (payload.get("kind") or "repair"),
+            }
+            self._applied[change_id] = {"workspace": work, "result": result}
+            self.approvals.mark_applied(change_id, result)
+            return result
+
+    def reject(self, change_id: str, token: str, reason: str = "") -> dict[str, Any]:
+        """Odrzuć zmianę. Po odrzuceniu zastosowanie jest niemożliwe."""
+        self.approvals.reject(change_id, token, reason)
+        return {"change_id": change_id, "rejected": True, "reason": reason}
+
+    # -- testy -----------------------------------------------------------
+    def run_tests(self, change_id: str, targets: Optional[list[str]] = None) -> dict[str, Any]:
+        """Uruchom testy na kopii zmiany. Zwraca prawdziwy wynik."""
+        entry = self._applied.get(change_id)
+        if not entry:
+            return {
+                "ran": False,
+                "passed": False,
+                "error": "Zmiana nie jest zastosowana — brak środowiska testowego",
+            }
+        work: ControlledWorkspace = entry["workspace"]
+        engine = TestEngine(work.root, timeout=self.test_timeout)
+        compile_result = engine.compile_preflight()
+        if not compile_result.passed:
+            result = {
+                "compile": compile_result.to_dict(),
+                "tests": None,
+                "passed": False,
+                "status": "compile_failed",
+            }
+            entry["result"]["tests"] = result
+            return result
+        test_result = engine.run_pytest(targets)
+        if not test_result.ran:
+            # Brak uruchomionych testów nie jest zaliczeniem. Zgłaszamy wprost.
+            result = {
+                "compile": compile_result.to_dict(),
+                "tests": test_result.to_dict(),
+                "passed": False,
+                "status": "not_run",
+            }
+            entry["result"]["tests"] = result
+            return result
+        result = {
+            "compile": compile_result.to_dict(),
+            "tests": test_result.to_dict(),
+            "passed": bool(test_result.passed),
+            "status": "passed" if test_result.passed else "failed",
+        }
+        entry["result"]["tests"] = result
+        return result
+
+    # -- rollback --------------------------------------------------------
+    def rollback(self, change_id: str) -> dict[str, Any]:
+        """Przywróć stan sprzed zmiany i usuń izolowany katalog."""
+        entry = self._applied.get(change_id)
+        if not entry:
+            loaded = self.rollback_store.load_snapshot(change_id)
+            if loaded is None:
+                return {
+                    "rolled_back": False,
+                    "change_id": change_id,
+                    "error": "Brak zapisanego stanu dla tej zmiany",
+                }
+        work: ControlledWorkspace = entry["workspace"] if entry else ControlledWorkspace.create_temp(
+            prefix="nexus-dev-rollback-"
+        )
+        result = self.rollbacks.rollback(change_id, work)
+        work.remove()
+        self._applied.pop(change_id, None)
+        if result.get("rolled_back"):
+            self.approvals.mark_rolled_back(change_id)
+        return result
+
+    # -- raport ----------------------------------------------------------
+    def status(self) -> dict[str, Any]:
+        diag = self.collector.collect()
+        return {
+            "workspace": str(self.workspace),
+            "branch": diag.current_branch,
+            "head": diag.head_commit,
+            "git_available": diag.git_available,
+            "model_available": self.gateway.available,
+            "syntax_ok": diag.syntax_ok,
+            "pending_approvals": self.approvals.list_pending(),
+            "applied_changes": sorted(self._applied.keys()),
+            "modules": [
+                "approval",
+                "diagnostics",
+                "feature_builder",
+                "gateway",
+                "manager",
+                "repair",
+                "reports",
+                "rollback",
+                "sandbox",
+                "test_engine",
+                "validator",
+            ],
+        }
+
+    def build_report(self) -> dict[str, Any]:
+        diag = self.collector.collect()
+        builder = report_mod.ReportBuilder(
+            workspace=str(self.workspace),
+            branch=diag.current_branch,
+            base_commit=diag.head_commit,
+        )
+        for change_id, entry in sorted(self._applied.items()):
+            builder.add_repair(
+                title="Zmiana {}".format(change_id),
+                problem="Zgłoszenie użytkownika",
+                root_cause="(patrz raport diagnostyczny)",
+                fix="Zastosowano zatwierdzoną zmianę w izolowanym workspace",
+                files=entry["result"].get("files_written", []),
+            )
+        builder.set_status(
+            "Silnik NEXUS DEV (moduły)", report_mod.STATUS_UNVERIFIED
+        )
+        return builder.to_dict()
+
+
+# -- singleton procesowy -------------------------------------------------
+_engine: Optional[DevEngine] = None
+_engine_lock = threading.Lock()
+
+
+def get_dev_engine(workspace: Optional[Path] = None, core: Any = None) -> DevEngine:
+    """Zwróć procesowy singleton silnika rozwoju."""
+    global _engine
+    with _engine_lock:
+        if _engine is None:
+            root = Path(workspace or Path(__file__).resolve().parent.parent).resolve()
+            state_dir = Path(
+                os.environ.get("NEXUS_DEV_STATE_DIR", str(root / "scripts" / "reports"))
+            )
+            _engine = DevEngine(root, state_dir, core=core)
+        elif core is not None and _engine.gateway._core is None:
+            _engine.gateway._core = core
+            _engine.repair_engine.gateway = _engine.gateway
+            _engine.feature_builder.gateway = _engine.gateway
+        return _engine
