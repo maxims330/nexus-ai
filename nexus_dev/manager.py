@@ -81,12 +81,22 @@ class DevEngine:
 
         Bez tego po restarcie API zgłaszałoby „brak zapisanego stanu" mimo
         że workspace nadal leży na dysku — albo odwrotnie, deklarowało
-        udany rollback, nie mając czym zarządzać. Odtwarzamy wyłącznie
-        identyfikatory i ścieżki; snapshot pozostaje w bazie.
+        udany rollback, nie mając czym zarządzać.
+
+        Workspace jest odtwarzany wyłącznie po walidacji: `ControlledWorkspace`
+        odrzuca ścieżkę, która jest dowiązaniem albo wychodzi poza swój
+        korzeń. Gdy katalog nie istnieje, wpis powstaje z `workspace=None`,
+        żeby rollback zwrócił bezpieczny błąd zamiast deklarować sukces.
         """
         try:
             pending = self.rollback_store.list_snapshots()
-        except Exception:
+        except Exception as exc:
+            # Błąd odczytu nie jest cicho traktowany jak pusty magazyn.
+            import logging
+
+            logging.getLogger("nexus.dev").warning(
+                "Nie udało się odtworzyć stanu z magazynu: %s", type(exc).__name__
+            )
             return
         for entry in pending:
             change_id = entry.get("change_id")
@@ -96,9 +106,11 @@ class DevEngine:
             workspace = None
             if work_root:
                 try:
-                    workspace = ControlledWorkspace(Path(work_root), create=False)
+                    candidate = ControlledWorkspace(Path(work_root), create=False)
                 except Exception:
-                    workspace = None
+                    candidate = None
+                if candidate is not None and candidate.root.is_dir():
+                    workspace = candidate
             self._applied[change_id] = {
                 "workspace": workspace,
                 "result": {
@@ -189,7 +201,13 @@ class DevEngine:
 
     # -- zatwierdzanie ---------------------------------------------------
     def approve(self, change_id: str, token: str) -> dict[str, Any]:
-        """Zatwierdź i zastosuj zmianę w izolowanym katalogu roboczym."""
+        """Zatwierdź i zastosuj zmianę w izolowanym katalogu roboczym.
+
+        Kolejność jest istotna: token jest zużywany atomowo, potem walidacja,
+        potem zapis plików i snapshotu. Gdy zapis plików albo snapshotu
+        zawiedzie, workspace jest usuwany, a wyjątek zgłaszany — silnik nie
+        deklaruje sukcesu, którego nie ma.
+        """
         record = self.approvals.get(change_id)
         if not record:
             raise ApprovalRequired("Nieznana zmiana: " + str(change_id))
@@ -332,10 +350,13 @@ class DevEngine:
 
         Bezpieczeństwo: rollback wymaga tego samego tokenu, którym zmiana
         została zatwierdzona. Bez tego posiadacz tokenu klienta mógłby wycofać
-        cudzą zmianę, znając jedynie jej `change_id`, niszcząc pracę w
-        izolowanym workspace. `force=True` jest przeznaczone wyłącznie dla
-        wywołań wewnętrznych (sprzątanie własnego stanu w testach) i nigdy nie
-        jest ustawiane przez endpoint HTTP.
+        cudzą zmianę, znając jedynie jej `change_id`.
+
+        `force=True` jest przeznaczone wyłącznie dla wywołań wewnętrznych
+        i nigdy nie jest ustawiane przez endpoint HTTP.
+
+        Gdy workspace nie istnieje, rollback zwraca bezpieczny błąd i NIE
+        tworzy pustego katalogu jako zastępstwa — snapshot pozostaje zapisany.
         """
         entry = self._applied.get(change_id)
         if not entry:
@@ -358,14 +379,29 @@ class DevEngine:
             }
 
         work = entry.get("workspace") if entry else None
-        if work is None:
-            work = ControlledWorkspace.create_temp(prefix="nexus-dev-rollback-")
+        if work is None or not work.root.is_dir():
+            # Nie tworzymy pustego workspace jako zastępstwa: rollback na
+            # nieistniejącym katalogu nie przywróciłby niczego, a raport
+            # sukcesu byłby fałszywy. Snapshot zostaje zapisany.
+            return {
+                "rolled_back": False,
+                "change_id": change_id,
+                "error": (
+                    "Workspace tej zmiany nie istnieje — rollback niemożliwy. "
+                    "Snapshot pozostaje zapisany."
+                ),
+            }
+
         result = self.rollbacks.rollback(change_id, work)
+        if not result.get("rolled_back"):
+            # Snapshot zostaje — nieudany rollback musi być powtarzalny.
+            return result
+
+        # Workspace usuwamy dopiero po potwierdzonym przywróceniu stanu.
         work.remove()
         self._applied.pop(change_id, None)
-        if result.get("rolled_back"):
-            self.approvals.mark_rolled_back(change_id)
-            self.rollback_store.forget_snapshot(change_id)
+        self.approvals.mark_rolled_back(change_id)
+        self.rollback_store.forget_snapshot(change_id)
         return result
 
     # -- raport ----------------------------------------------------------
