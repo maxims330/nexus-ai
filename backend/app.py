@@ -18,6 +18,7 @@ from backend.core import build_instructions, sanitize_history
 from backend.ip_utils import resolve_client_ip
 from nexus_core.engine import NexusCore, NexusCoreError
 from nexus_ghost.chat_integration import handle_ghost_hand_message
+from nexus_ui.ghost_intents import needs_ghost_hand
 from nexus_ghost.manager import get_manager
 from nexus_ghost.sessions import get_session_manager
 
@@ -336,26 +337,8 @@ def available_models():
 
 
 def _is_ghost_hand_intent(message: str) -> bool:
-    """Route only clear repair requests or explicit plan confirmations to Ghost Hand."""
-    text = (message or "").strip().lower()
-    explicit_confirmation = re.search(
-        r"(?<!\w)(?:potwierdź|potwierdz|confirm)\s+plan_id\s*:\s*[0-9a-f]{8,64}(?!\w)",
-        text,
-    )
-    if explicit_confirmation:
-        return True
-    repair_command = re.search(
-        r"(?:^|[.!?]\s*)(?:(?:proszę|prosze)\s+)?napraw(?:ić|ic)?\b"
-        r"|(?:chcę żebyś|chce zebys)\s+napraw(?:ił|ila|ić|ic)\b",
-        text,
-    )
-    repair_phrases = (
-        "mam błąd", "mam blad", "nie działa", "nie dziala",
-        "crash", "wywala", "bug", "error", "raport diagnostyczny",
-        "traceback", "logi diagnostyczne",
-    )
-    return bool(repair_command) or any(phrase in text for phrase in repair_phrases)
-
+    """Route repair and explicit feature-building requests to Ghost Hand."""
+    return needs_ghost_hand(message)
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest):
