@@ -5,3 +5,8 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 scripts/reports/*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.key
