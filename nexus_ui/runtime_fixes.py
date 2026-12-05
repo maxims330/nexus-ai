@@ -155,7 +155,7 @@ class RuntimeFixesMixin:
         for label, handler, accent in (
             ("＋  Zdjęcie z urządzenia", pick_image, True),
             ("▤  Dokument lub plik", pick_any, False),
-            ("ℹ  Raport diagnostyczny", lambda *_: (popup.dismiss(), self.write_device_diagnostic_report(), self.popup("Diagnostyka", "Raport zapisany w prywatnym katalogu aplikacji (nexus-diagnostic-report.txt). Nie zawiera sekretów.")), False),
+            ("ℹ  Raport diagnostyczny", lambda *_: (popup.dismiss(), self._write_diagnostic_report_from_menu()), False),
             ("Anuluj", lambda *_: popup.dismiss(), False),
         ):
             b = Factory.NexusButton(
@@ -454,6 +454,22 @@ class RuntimeFixesMixin:
             )
 
 
+    def _write_diagnostic_report_from_menu(self) -> str:
+        """Create a report and show an accurate result instead of a false success."""
+        report_path = self.write_device_diagnostic_report()
+        if report_path:
+            self.popup(
+                "Diagnostyka",
+                "Raport zapisany w prywatnym katalogu aplikacji jako nexus-diagnostic-report.txt.",
+            )
+        else:
+            self.popup(
+                "Diagnostyka",
+                "Nie udało się zapisać raportu. Sprawdź wolne miejsce i uprawnienia aplikacji.",
+            )
+        return report_path
+
+
     def write_device_diagnostic_report(self) -> str:
         """Write a redacted diagnostic summary to the private data directory.
 
@@ -461,7 +477,13 @@ class RuntimeFixesMixin:
         via adb or file share if the user encounters issues on HyperOS 3.
         """
         from datetime import datetime, timezone
-        data_dir = Path(getattr(self, "user_data_dir", "."))
+        raw_data_dir = getattr(self, "user_data_dir", None)
+        if not raw_data_dir:
+            logging.getLogger("NEXUS.runtime").error(
+                "Cannot write diagnostic report: private app data directory is unavailable"
+            )
+            return ""
+        data_dir = Path(raw_data_dir)
         data_dir.mkdir(parents=True, exist_ok=True)
         report_path = data_dir / "nexus-diagnostic-report.txt"
         lines = [
