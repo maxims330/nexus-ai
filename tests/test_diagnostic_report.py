@@ -7,6 +7,8 @@ import ast
 import unittest
 from pathlib import Path
 
+from nexus_ui.runtime_fixes import _redact_diagnostic_text
+
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "nexus_ui" / "runtime_fixes.py"
 ENTRY = ROOT / "main.py"
@@ -58,6 +60,23 @@ class DiagnosticReportTests(unittest.TestCase):
         self.assertIn("Client token present:", self.runtime_source)
         self.assertIn('"yes" if str(getattr(self, "settings", {}).get("client_token"', self.runtime_source)
         self.assertIn("[REDACTED]", self.runtime_source)
+
+    def test_diagnostic_redaction_handles_json_headers_and_environment_values(self):
+        dirty = (
+            '{"api_key": "openrouter-secret-value", '
+            '"Authorization": "Bearer sk-secret-token-123456789", '
+            '"NEXUS_CLIENT_TOKEN": "client-secret-value"} '
+            'GROQ_API_KEY=groq-secret-value'
+        )
+        safe = _redact_diagnostic_text(dirty)
+        for secret in (
+            "openrouter-secret-value",
+            "sk-secret-token-123456789",
+            "client-secret-value",
+            "groq-secret-value",
+        ):
+            self.assertNotIn(secret, safe)
+        self.assertGreaterEqual(safe.count("[REDACTED]"), 4)
 
 
 if __name__ == "__main__":
