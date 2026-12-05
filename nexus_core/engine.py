@@ -41,6 +41,17 @@ _FREE_TIER_NOTICE = (
     "Obowiązują limity darmowych endpointów i dostępność dostawców może się zmieniać."
 )
 
+def _sanitize_provider_error(message: str, max_len: int = 400) -> str:
+    """Keep useful provider diagnostics while preventing credentials leaking to clients."""
+    safe = (message or "").replace("\r", " ").replace("\n", " ").strip()
+    if not safe:
+        return "provider request failed"
+    safe = re.sub(r"(?i)(bearer\s+)\S+", r"\1[REDACTED]", safe)
+    safe = re.sub(r"(?i)(authorization\s*[:=]\s*)\S+", r"\1[REDACTED]", safe)
+    safe = re.sub(r"(?i)((?:api[_-]?key|token|secret|password)\s*[:=]\s*)\S+", r"\1[REDACTED]", safe)
+    safe = re.sub(r"(?i)\b(?:sk-|or-v1-|gsk_|xai-)[a-zA-Z0-9_-]{8,}", "[REDACTED]", safe)
+    return safe[:max_len]
+
 
 @dataclass(frozen=True)
 class ProviderConfig:
@@ -390,7 +401,7 @@ class NexusCore:
         for provider, result in zip(selected_providers, results):
             if isinstance(result, Exception):
                 err_str = str(result)
-                errors.append({"model": provider.name, "error": err_str})
+                errors.append({"model": provider.name, "error": _sanitize_provider_error(err_str)})
                 self.router.record_result(provider.name, success=False, error=err_str)
             else:
                 answers.append({"model": provider.name, "answer": result})
@@ -484,7 +495,7 @@ class NexusCore:
             best = self._pick_best_worker_answer(answers)
             final_answer = best["answer"]
             synthesis_model = None
-            errors.append({"model": "nexus-synthesis", "error": str(err)})
+            errors.append({"model": "nexus-synthesis", "error": _sanitize_provider_error(str(err))})
 
         return {
             "answer": final_answer,
