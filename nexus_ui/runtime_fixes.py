@@ -155,6 +155,7 @@ class RuntimeFixesMixin:
         for label, handler, accent in (
             ("＋  Zdjęcie z urządzenia", pick_image, True),
             ("▤  Dokument lub plik", pick_any, False),
+            ("ℹ  Raport diagnostyczny", lambda *_: (popup.dismiss(), self.write_device_diagnostic_report(), self.popup("Diagnostyka", "Raport zapisany w prywatnym katalogu aplikacji (nexus-diagnostic-report.txt). Nie zawiera sekretów.")), False),
             ("Anuluj", lambda *_: popup.dismiss(), False),
         ):
             b = Factory.NexusButton(
@@ -451,3 +452,41 @@ class RuntimeFixesMixin:
             Clock.schedule_once(
                 lambda _dt, e=str(exc)[:180]: self._show_error("Błąd: " + e), 0
             )
+
+
+    def write_device_diagnostic_report(self) -> str:
+        """Write a redacted diagnostic summary to the private data directory.
+
+        The report contains no secrets and is intended for later collection
+        via adb or file share if the user encounters issues on HyperOS 3.
+        """
+        from datetime import datetime, timezone
+        data_dir = Path(getattr(self, "user_data_dir", "."))
+        data_dir.mkdir(parents=True, exist_ok=True)
+        report_path = data_dir / "nexus-diagnostic-report.txt"
+        lines = [
+            "NEXUS AI Device Diagnostic Report",
+            "Generated: {}".format(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")),
+            "Package: app.nexusai.mobile",
+            "Backend URL configured: {}".format(
+                "yes" if str(getattr(self, "settings", {}).get("api_url", "")).startswith("https://") else "no"
+            ),
+            "Client token present: {}".format(
+                "yes" if str(getattr(self, "settings", {}).get("client_token", "")).strip() else "no"
+            ),
+            "Multi-Brain: disabled (zero-cost independent groups not verified)",
+            "",
+            "--- Local crash diagnostics (redacted) ---",
+            self._collect_local_crash_diagnostics(limit=8000) or "(none)",
+        ]
+        content = "\n".join(lines)
+        # Final redaction pass
+        content = re.sub(r"(?i)(bearer\s+)\S+", r"\1[REDACTED]", content)
+        content = re.sub(r"(?i)\b(?:sk-|or-v1-|gsk_|xai-)[a-zA-Z0-9_-]{8,}", "[REDACTED]", content)
+        try:
+            report_path.write_text(content, encoding="utf-8")
+            logging.getLogger("NEXUS.runtime").info("Wrote diagnostic report to %s", report_path.name)
+            return str(report_path)
+        except OSError as exc:
+            logging.getLogger("NEXUS.runtime").exception("Could not write diagnostic report")
+            return ""
