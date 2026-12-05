@@ -34,6 +34,14 @@ def sanitize_attachments(raw: list | None) -> tuple[list[dict[str, Any]], list[s
         name = str(item.get("name") or "plik")[:120]
         mime = str(item.get("mime") or "application/octet-stream").lower().split(";")[0].strip()
         b64 = str(item.get("data_base64") or "")
+        is_image = mime in _ALLOWED_IMAGE or mime.startswith("image/")
+        # Reject oversized Base64 before allocating the decoded byte buffer.
+        # The estimate is conservative and the exact decoded size is checked below.
+        limit = MAX_IMAGE_BYTES if is_image else MAX_DOC_BYTES
+        max_encoded_length = ((limit + 2) // 3) * 4
+        if len(b64) > max_encoded_length:
+            errors.append("Za duży plik: " + name)
+            continue
         try:
             data = base64.b64decode(b64, validate=True)
         except Exception:
@@ -42,7 +50,6 @@ def sanitize_attachments(raw: list | None) -> tuple[list[dict[str, Any]], list[s
         if not data:
             errors.append("Pusty plik: " + name)
             continue
-        is_image = mime in _ALLOWED_IMAGE or mime.startswith("image/")
         image_signatures = {
             "image/png": data.startswith(b"\x89PNG\r\n\x1a\n"),
             "image/jpeg": data.startswith(b"\xff\xd8\xff"),
