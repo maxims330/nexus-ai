@@ -75,7 +75,9 @@ class Audit52Tests(unittest.TestCase):
         (wt / "tests").mkdir()
         (wt / "tests" / "__init__.py").write_text("")
         (wt / "tests" / "test_ghost_hand_ok.py").write_text(
-            "import unittest\\nclass T(unittest.TestCase):\\n    def test_ok(self): self.assertTrue(True)\\n"
+            "import unittest" + chr(10)
+            + "class T(unittest.TestCase):" + chr(10)
+            + "    def test_ok(self): self.assertTrue(True)" + chr(10)
         )
         ctrl.worktree_path = wt
         ctrl.current_operation_id = "op-preflight"
