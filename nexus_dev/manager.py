@@ -9,7 +9,8 @@ Przepływ jest wymuszony w kodzie:
     5. rollback                                    → przywrócenie stanu
 
 Zmiana bez zgody nie zostanie zastosowana. Zmieniona treść unieważnia zgodę.
-Odrzuconej zmiany nie da się zastosować.
+Odrzuconej zmiany nie da się zastosować. Wycofanie zmiany wymaga tego samego
+tokenu, którym została zatwierdzona.
 """
 
 from __future__ import annotations
@@ -190,7 +191,11 @@ class DevEngine:
 
     # -- testy -----------------------------------------------------------
     def run_tests(self, change_id: str, targets: Optional[list[str]] = None) -> dict[str, Any]:
-        """Uruchom testy na kopii zmiany. Zwraca prawdziwy wynik."""
+        """Uruchom testy na kopii zmiany. Zwraca prawdziwy wynik.
+
+        Wykonanie wymaga potwierdzonej izolacji systemowej. Bez niej silnik
+        zwraca `ran=False` z przyczyną — nie wykonuje niezaufanego kodu.
+        """
         entry = self._applied.get(change_id)
         if not entry:
             return {
@@ -213,11 +218,15 @@ class DevEngine:
         test_result = engine.run_pytest(targets)
         if not test_result.ran:
             # Brak uruchomionych testów nie jest zaliczeniem. Zgłaszamy wprost.
+            status = "not_run"
+            if "zablokowane" in (test_result.error or ""):
+                status = "blocked_no_isolation"
             result = {
                 "compile": compile_result.to_dict(),
                 "tests": test_result.to_dict(),
                 "passed": False,
-                "status": "not_run",
+                "status": status,
+                "isolation": engine.isolation_status(),
             }
             entry["result"]["tests"] = result
             return result
@@ -230,9 +239,41 @@ class DevEngine:
         entry["result"]["tests"] = result
         return result
 
+    # -- uprawnienia rollbacku -------------------------------------------
+    def _rollback_authorized(self, change_id: str, token: str) -> bool:
+        """Czy podany token uprawnia do wycofania tej zmiany.
+
+        Token musi być tym samym, którym zmiana została zastosowana. Porównanie
+        odbywa się w stałym czasie przez `secrets.compare_digest` na odciskach.
+        """
+        import hashlib
+        import secrets as _secrets
+
+        if not token:
+            return False
+        supplied = hashlib.sha256(token.encode()).hexdigest()
+        stored = self.approvals.token_hash_for(change_id)
+        if not stored:
+            return False
+        return _secrets.compare_digest(str(stored), supplied)
+
     # -- rollback --------------------------------------------------------
-    def rollback(self, change_id: str) -> dict[str, Any]:
-        """Przywróć stan sprzed zmiany i usuń izolowany katalog."""
+    def rollback(
+        self,
+        change_id: str,
+        token: str = "",
+        *,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Przywróć stan sprzed zmiany i usuń izolowany katalog.
+
+        Bezpieczeństwo: rollback wymaga tego samego tokenu, którym zmiana
+        została zatwierdzona. Bez tego posiadacz tokenu klienta mógłby wycofać
+        cudzą zmianę, znając jedynie jej `change_id`, niszcząc pracę w
+        izolowanym workspace. `force=True` jest przeznaczone wyłącznie dla
+        wywołań wewnętrznych (sprzątanie własnego stanu w testach) i nigdy nie
+        jest ustawiane przez endpoint HTTP.
+        """
         entry = self._applied.get(change_id)
         if not entry:
             loaded = self.rollback_store.load_snapshot(change_id)
@@ -242,6 +283,17 @@ class DevEngine:
                     "change_id": change_id,
                     "error": "Brak zapisanego stanu dla tej zmiany",
                 }
+
+        if not force and not self._rollback_authorized(change_id, token):
+            return {
+                "rolled_back": False,
+                "change_id": change_id,
+                "error": (
+                    "Brak uprawnienia do wycofania tej zmiany: wymagany token "
+                    "zatwierdzenia użyty przy jej zastosowaniu."
+                ),
+            }
+
         work: ControlledWorkspace = entry["workspace"] if entry else ControlledWorkspace.create_temp(
             prefix="nexus-dev-rollback-"
         )
