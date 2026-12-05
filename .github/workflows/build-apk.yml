@@ -194,6 +194,12 @@ jobs:
             libncurses5-dev libncursesw5-dev \
             libtinfo5
 
+      - name: Restore persistent debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: nexus-ai-debug-keystore-v1
+
       - name: Install Buildozer
         run: |
           python -m venv .venv
