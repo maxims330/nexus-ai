@@ -177,6 +177,37 @@ class NexusCoreRouterIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mocked.call_args.args[0].name, "primary")
 
 
+    async def test_synthesis_rate_limit_is_recorded_against_judge_provider_group(self):
+        providers = [
+            make_provider("or-primary", "openrouter.ai", "openrouter/free"),
+            make_provider(
+                "or-secondary", "openrouter.ai",
+                "google/gemma-4-26b-a4b-it:free",
+            ),
+            make_provider("groq-backup", "api.groq.com", "openai/gpt-oss-120b"),
+        ]
+        core = NexusCore(providers, judge_provider="or-primary")
+        calls = {"or-primary": 0}
+
+        def fake_completion(provider, messages, max_tokens):
+            if provider.name == "or-primary":
+                calls["or-primary"] += 1
+                if calls["or-primary"] > 1:
+                    raise NexusCoreError("or-primary returned HTTP 429: rate limited")
+            return provider.name + " worker answer"
+
+        with patch.object(NexusCore, "_chat_completion", side_effect=fake_completion):
+            result = await core.answer("Przeanalizuj dokładnie ten problem.")
+
+        self.assertIsNone(result["synthesis_model"])
+        self.assertEqual(result["answer"], "or-primary worker answer")
+        status = core.router.status_summary()
+        self.assertFalse(status["or-primary"]["available"])
+        self.assertFalse(status["or-secondary"]["available"])
+        self.assertEqual(status["or-primary"]["consecutive_failures"], 1)
+        self.assertEqual(status["or-secondary"]["consecutive_failures"], 1)
+        self.assertTrue(status["groq-backup"]["available"])
+
     async def test_partial_success_redacts_provider_secrets_from_returned_errors(self):
         providers = [
             make_provider("primary", "openrouter.ai", "openrouter/free"),
