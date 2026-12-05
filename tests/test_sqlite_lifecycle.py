@@ -57,10 +57,10 @@ class SQLiteLifecycleTests(unittest.TestCase):
             connection.execute(
                 """
                 INSERT INTO sessions
-                    (session_id, attempts, pending_plan_json, history_json, operation_json)
-                VALUES (?, ?, ?, ?, ?)
+                    (session_id, attempts, pending_plan_json, confirmed_plan_id, history_json, operation_json)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                ("broken-session", 2, "{broken", "{broken", "{broken"),
+                ("broken-session", 2, "{broken", "plan-id", "{broken", "{broken"),
             )
 
         state = store.load("broken-session")
@@ -68,6 +68,8 @@ class SQLiteLifecycleTests(unittest.TestCase):
         self.assertIsNone(state["pending_plan"])
         self.assertEqual(state["history"], [])
         self.assertIsNone(state["operation"])
+        self.assertFalse(store.atomic_confirm_plan("broken-session", "plan-id"))
+        self.assertFalse(store.atomic_consume_confirmation("broken-session", "plan-id"))
 
     def test_non_string_session_tokens_are_rejected_safely(self):
         manager = SessionManager(self.root / "tokens.db")
