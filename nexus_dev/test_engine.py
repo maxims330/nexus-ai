@@ -8,11 +8,19 @@ uprawnień co backend: ten sam użytkownik, ten system plików, ta sieć.
 Kod testowy mógłby wykonać `os.system("cat /etc/passwd")` albo wysłać
 dane na zewnątrz — i nic z poniższego by tego nie powstrzymało.
 
-Dlatego wykonanie niezaufanych testów jest ZABLOKOWANE, dopóki nie
-zostanie zapewniona rzeczywista izolacja systemowa (osobny kontener,
-bubblewrap/firejail, przestrzenie nazw, seccomp, odcięcie sieci i
-read-only rootfs). Moduł rozpoznaje dostępność takiej bariery przez
-`detect_isolation()` i tylko wtedy pozwala na uruchomienie.
+Dlatego wykonanie niezaufanych testów jest ZABLOKOWANE. Blokady NIE da się
+zdjąć zmienną środowiskową: nazwa mechanizmu nie jest dowodem jego działania,
+a `NEXUS_DEV_TEST_ISOLATION=container` ustawione w zwykłym środowisku nie
+tworzy żadnego sandboxa.
+
+Odblokowanie wymaga zarejestrowania w tym module RZECZYWISTEGO runnera
+izolowanego — obiektu implementującego `IsolatedRunner`, który sam wykonuje
+testy w kontenerze/sandboxie systemowym. Rejestracja odbywa się wyłącznie
+w kodzie (`register_isolated_runner`), nigdy przez zmienną środowiskową,
+więc przypadkowe ustawienie `env` niczego nie otwiera.
+
+Dopóki taki runner nie jest zarejestrowany i zweryfikowany, `run_pytest()`
+zwraca `ran=False` i nie wykonuje kodu.
 
 Kontrola składni (`compileall`/`py_compile`) pozostaje dostępna, bo nie
 wykonuje kodu — jedynie go parsuje.
@@ -23,8 +31,10 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Optional, Protocol
 
 DEFAULT_TIMEOUT = 180
 MAX_OUTPUT_CHARS = 6000
@@ -103,14 +113,29 @@ def clean_environment(base: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-# Sygnał, że środowisko zapewnia prawdziwą izolację procesu testowego.
-# Ustawiany przez warstwę uruchomieniową, gdy testy działają w kontenerze
-# albo sandboxie systemowym. Brak sygnału = brak izolacji = brak zgody
-# na wykonanie niezaufanego kodu.
-ISOLATION_ENV_FLAG = "NEXUS_DEV_TEST_ISOLATION"
+# Bramka bezpieczeństwa wykonania testów.
+#
+# ZASADA: nazwa mechanizmu izolacji nie jest dowodem jego działania.
+# Zmienna środowiskowa może zostać ustawiona przez kogokolwiek i w żadnym
+# stopniu nie tworzy sandboxa, dlatego NIE jest tu używana jako sygnał.
+#
+# Odblokowanie wymaga zarejestrowania obiektu `IsolatedRunner` w kodzie.
+# Rejestracja jest możliwa wyłącznie przez `register_isolated_runner()`,
+# a runner musi realnie wykonać testy w izolacji i zwrócić wynik.
 
-# Wartości, które oznaczają potwierdzoną izolację systemową.
-_CONFIRMED_ISOLATION = frozenset({"container", "bubblewrap", "firejail", "nsjail"})
+
+class IsolatedRunner(Protocol):
+    """Kontrakt runnera, który wykonuje testy w rzeczywistej izolacji.
+
+    Implementacja musi uruchomić kod w kontenerze albo sandboxie systemowym
+    z odciętą siecią i ograniczonym systemem plików. Zwrócenie wyniku jest
+    dowodem, że wykonanie nastąpiło — nie sama nazwa mechanizmu.
+    """
+
+    mechanism: str
+
+    def run(self, workspace: Path, targets: list[str], timeout: int) -> "TestResult":
+        ...
 
 
 @dataclass
@@ -129,41 +154,65 @@ class IsolationStatus:
         }
 
 
-def detect_isolation(env: dict[str, str] | None = None) -> IsolationStatus:
-    """Rozpoznaj, czy środowisko zapewnia rzeczywistą izolację testów.
+_isolated_runner: Optional["IsolatedRunner"] = None
+_runner_lock = threading.Lock()
 
-    Sprawdza wyłącznie sygnały pochodzące z warstwy uruchomieniowej.
-    Nie wnioskuje izolacji z istnienia katalogu tymczasowego ani z
-    oczyszczonego `env` — te środki nie ograniczają uprawnień procesu,
-    więc nie mogą być podstawą do uznania środowiska za bezpieczne.
+
+def register_isolated_runner(runner: "IsolatedRunner") -> None:
+    """Zarejestruj runner wykonujący testy w rzeczywistej izolacji.
+
+    Wywołanie należy do warstwy uruchomieniowej backendu po skonfigurowaniu
+    kontenera albo sandboxa systemowego. Dopóki nie zostanie wywołane,
+    wykonanie niezaufanych testów pozostaje zablokowane.
+
+    Rejestracja odbywa się wyłącznie w kodzie — celowo nie istnieje żadna
+    ścieżka przez zmienną środowiskową, żeby ustawienie `env` nie mogło
+    odblokować wykonania.
     """
-    source = env if env is not None else os.environ
-    flag = (source.get(ISOLATION_ENV_FLAG) or "").strip().lower()
-    if flag in _CONFIRMED_ISOLATION:
-        return IsolationStatus(
-            available=True,
-            mechanism=flag,
-            reason="Wykryto potwierdzoną izolację systemową: " + flag,
+    if runner is None or not callable(getattr(runner, "run", None)):
+        raise ValueError(
+            "Runner izolacji musi implementować metodę run(workspace, targets, timeout)"
         )
-    if flag:
+    mechanism = str(getattr(runner, "mechanism", "") or "").strip()
+    if not mechanism:
+        raise ValueError("Runner izolacji musi deklarować nazwę mechanizmu")
+    with _runner_lock:
+        global _isolated_runner
+        _isolated_runner = runner
+
+
+def clear_isolated_runner() -> None:
+    """Wycofaj rejestrację runnera izolacji (np. przy zamykaniu aplikacji)."""
+    with _runner_lock:
+        global _isolated_runner
+        _isolated_runner = None
+
+
+def detect_isolation(env: dict[str, str] | None = None) -> IsolationStatus:
+    """Rozpoznaj, czy dostępny jest zweryfikowany runner izolowany.
+
+    `env` jest przyjmowane wyłącznie dla zgodności sygnatury i NIE wpływa
+    na wynik. Zmienna środowiskowa nie może odblokować wykonania, bo nie
+    jest dowodem istnienia sandboxa.
+    """
+    with _runner_lock:
+        runner = _isolated_runner
+    if runner is None:
         return IsolationStatus(
             available=False,
-            mechanism=flag,
+            mechanism="none",
             reason=(
-                "Nieznany mechanizm izolacji '{}'. Dozwolone: {}.".format(
-                    flag, ", ".join(sorted(_CONFIRMED_ISOLATION))
-                )
+                "Brak zarejestrowanego runnera izolacji. Wykonanie niezaufanych "
+                "testów jest zablokowane. Zmienna środowiskowa nie odblokowuje "
+                "wykonania — wymagana jest rejestracja runnera wykonującego testy "
+                "w kontenerze lub sandboxie systemowym z odciętą siecią."
             ),
         )
+    mechanism = str(getattr(runner, "mechanism", "unknown"))
     return IsolationStatus(
-        available=False,
-        mechanism="none",
-        reason=(
-            "Brak potwierdzonej izolacji systemowej. Uruchamianie niezaufanych "
-            "testów jest zablokowane. Wymagany: kontener z odciętą siecią i "
-            "read-only rootfs, albo bubblewrap/firejail/nsjail. Ustaw "
-            "{} na nazwę mechanizmu po jego skonfigurowaniu.".format(ISOLATION_ENV_FLAG)
-        ),
+        available=True,
+        mechanism=mechanism,
+        reason="Zarejestrowany runner izolacji: " + mechanism,
     )
 
 
@@ -197,8 +246,8 @@ class TestEngine:
         zerowego. Brak testów jest zgłaszany jako `ran=False`, nigdy jako
         zaliczenie.
 
-        WYMAGA potwierdzonej izolacji systemowej (patrz `detect_isolation`).
-        Bez niej zwraca `ran=False` z przyczyną — nigdy nie wykonuje kodu.
+        WYMAGA zarejestrowanego runnera izolacji (patrz `detect_isolation`).
+        Bez niego zwraca `ran=False` z przyczyną — nigdy nie wykonuje kodu.
         """
         selection = targets or ["tests"]
         existing = [t for t in selection if (self.workspace / t).exists()]
@@ -208,7 +257,7 @@ class TestEngine:
                 error="Nie znaleziono wskazanych testów: " + ", ".join(selection),
             )
 
-        # BRAMKA BEZPIECZEŃSTWA: bez rzeczywistej izolacji systemowej
+        # BRAMKA BEZPIECZEŃSTWA: bez zarejestrowanego runnera izolacji
         # nie wykonujemy niezaufanego kodu. Zwracamy jawny status zamiast
         # udawać, że sandbox istnieje.
         isolation = detect_isolation()
