@@ -233,12 +233,29 @@ class GhostHandController:
         self._save_state()
 
     def _check_base_branch(self) -> str:
-        """Resolve HEAD to an explicitly allowlisted branch, including detached CI checkouts.
+        """Resolve an allowlisted base branch, including Render detached checkouts.
 
-        A detached HEAD is accepted only when Git can prove that the exact HEAD
-        commit is contained in one of the allowlisted branches. We never infer a
-        branch from a commit message or silently fall back to main.
+        Render documents RENDER_GIT_BRANCH and RENDER_GIT_COMMIT for each deploy.
+        When present, both must agree with the checked-out HEAD. Local detached
+        checkouts still require Git to prove branch containment.
         """
+        import os
+
+        render_branch = os.environ.get("RENDER_GIT_BRANCH", "").strip()
+        render_commit = os.environ.get("RENDER_GIT_COMMIT", "").strip().lower()
+        if render_branch or render_commit:
+            if render_branch not in self.ALLOWED_BASE_BRANCHES:
+                raise GhostHandError(
+                    f"Niedozwolona gałąź wdrożenia Render: {render_branch or '(brak)'}. "
+                    f"Dozwolone: {sorted(self.ALLOWED_BASE_BRANCHES)}"
+                )
+            head = self._run_git(["rev-parse", "HEAD"]).strip().lower()
+            if not re.fullmatch(r"[0-9a-f]{40,64}", render_commit) or head != render_commit:
+                raise GhostHandError(
+                    "Commit HEAD nie zgadza się z RENDER_GIT_COMMIT; blokuję naprawę."
+                )
+            return render_branch
+
         branch = self._run_git(["rev-parse", "--abbrev-ref", "HEAD"]).strip()
         if branch in self.ALLOWED_BASE_BRANCHES:
             return branch
