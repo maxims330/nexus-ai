@@ -5,6 +5,7 @@ Zero-cost only. Never treats models of the same provider as independent sources.
 from __future__ import annotations
 
 import time
+import threading
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set
 from urllib.parse import urlparse
@@ -44,6 +45,7 @@ class SmartRouter:
     def __init__(self, providers: List[ProviderConfig]) -> None:
         self.providers = list(providers)
         self.health: Dict[str, ProviderHealth] = {}
+        self._lock = threading.RLock()
         self._init_health()
 
     def _init_health(self) -> None:
@@ -63,11 +65,11 @@ class SmartRouter:
         return host or "unknown"
 
     def available_providers(self, now: Optional[float] = None) -> List[ProviderConfig]:
-        now = now or time.time()
+        now = time.time() if now is None else now
         return [p for p in self.providers if self.health[p.name].is_available(now)]
 
     def independent_groups_available(self, now: Optional[float] = None) -> Set[str]:
-        now = now or time.time()
+        now = time.time() if now is None else now
         return {self.health[p.name].independent_group for p in self.available_providers(now)}
 
     def select_for_request(
@@ -78,7 +80,7 @@ class SmartRouter:
         now: Optional[float] = None,
     ) -> List[ProviderConfig]:
         """Return ordered list of providers to try (max_attempts)."""
-        now = now or time.time()
+        now = time.time() if now is None else now
         candidates = self.available_providers(now)
         if require_vision:
             candidates = [p for p in candidates if p.supports_vision]
@@ -92,19 +94,23 @@ class SmartRouter:
             if preferred_p:
                 ordered.append(preferred_p)
 
-        # Then others, preferring different independent groups
+        # First pass: take at most one provider from each independent group.
+        # This prevents two OpenRouter models from displacing a Groq/Cloudflare
+        # fallback merely because they appear earlier in configuration.
         seen_groups = {self.health[p.name].independent_group for p in ordered}
         for p in candidates:
             if p in ordered:
                 continue
             group = self.health[p.name].independent_group
-            if group not in seen_groups or len(ordered) < max_attempts:
-                ordered.append(p)
-                seen_groups.add(group)
+            if group in seen_groups:
+                continue
+            ordered.append(p)
+            seen_groups.add(group)
             if len(ordered) >= max_attempts:
-                break
+                return ordered[:max_attempts]
 
-        # Fill remaining slots if needed
+        # Second pass: use additional models from an existing group only after
+        # every available independent group has had a chance.
         for p in candidates:
             if p not in ordered and len(ordered) < max_attempts:
                 ordered.append(p)
@@ -112,24 +118,26 @@ class SmartRouter:
         return ordered[:max_attempts]
 
     def record_result(self, provider_name: str, success: bool, error: str = "") -> None:
-        health = self.health.get(provider_name)
-        if not health:
-            return
         now = time.time()
-        if success:
-            health.record_success(now)
-        else:
-            health.record_failure(now, error)
+        with self._lock:
+            health = self.health.get(provider_name)
+            if not health:
+                return
+            if success:
+                health.record_success(now)
+            else:
+                health.record_failure(now, error)
 
     def status_summary(self) -> Dict[str, Dict]:
         now = time.time()
-        out = {}
-        for name, h in self.health.items():
-            out[name] = {
-                "independent_group": h.independent_group,
-                "available": h.is_available(now),
-                "consecutive_failures": h.consecutive_failures,
-                "cooldown_remaining_s": max(0, int(h.cooldown_until - now)),
-                "last_error": h.last_error or None,
+        with self._lock:
+            return {
+                name: {
+                    "independent_group": health.independent_group,
+                    "available": health.is_available(now),
+                    "consecutive_failures": health.consecutive_failures,
+                    "cooldown_remaining_s": max(0, int(health.cooldown_until - now)),
+                    "last_error": health.last_error or None,
+                }
+                for name, health in self.health.items()
             }
-        return out
