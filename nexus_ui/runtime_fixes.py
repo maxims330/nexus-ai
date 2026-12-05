@@ -24,6 +24,22 @@ from nexus_ui.storage import DEFAULT_SETTINGS, save_json
 from nexus_ui.themes import THEMES, normalize_theme
 
 
+def _redact_diagnostic_text(value: str) -> str:
+    """Redact common header, JSON, environment and provider-token secret formats."""
+    content = (value or "").replace("\r", " ").replace("\n", " ")
+    content = re.sub(
+        r"""(?i)(["']?(?:authorization|api[_-]?key|token|password|secret)["']?\s*[:=]\s*["']?(?:bearer\s+)?)[^"'\s,;}]+""",
+        r"\1[REDACTED]",
+        content,
+    )
+    content = re.sub(
+        r"(?i)\b(?:sk-[a-zA-Z0-9_-]{8,}|or-v1-[a-zA-Z0-9_-]{8,}|gsk_[a-zA-Z0-9_-]{8,}|xai-[a-zA-Z0-9_-]{8,})\b",
+        "[REDACTED]",
+        content,
+    )
+    return content
+
+
 class RuntimeFixesMixin:
     """Overrides that fix crash paths and complete attachment send flow."""
 
@@ -33,11 +49,13 @@ class RuntimeFixesMixin:
         runtime_path = getattr(self, "runtime_log_path", None)
         if runtime_path:
             candidates.append(("runtime", Path(runtime_path)))
-        data_dir = Path(getattr(self, "user_data_dir", "."))
-        candidates.extend((
-            ("python-crash", data_dir / "nexus-crash.log"),
-            ("native-crash", data_dir / "nexus-native-crash.log"),
-        ))
+        raw_data_dir = getattr(self, "user_data_dir", None)
+        if raw_data_dir:
+            data_dir = Path(raw_data_dir)
+            candidates.extend((
+                ("python-crash", data_dir / "nexus-crash.log"),
+                ("native-crash", data_dir / "nexus-native-crash.log"),
+            ))
         chunks = []
         remaining = max(0, min(int(limit), 18000))
         for label, path in candidates:
@@ -50,18 +68,7 @@ class RuntimeFixesMixin:
                     content = handle.read()[-tail_size:]
                 if not content.strip():
                     continue
-                content = re.sub(
-                    r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+",
-                    r"\1[REDACTED]", content,
-                )
-                content = re.sub(
-                    r"(?i)((?:api[_-]?key|token|password|secret)\s*[:=]\s*)[^\s,;]+",
-                    r"\1[REDACTED]", content,
-                )
-                content = re.sub(
-                    r"(?i)\b(?:sk-[a-zA-Z0-9_-]{8,}|or-v1-[a-zA-Z0-9_-]{8,}|gsk_[a-zA-Z0-9_-]{8,}|xai-[a-zA-Z0-9_-]{8,})\b",
-                    "[REDACTED]", content,
-                )
+                content = _redact_diagnostic_text(content)
                 chunks.append("=== {} ===\n{}".format(label, content))
                 remaining -= len(content)
             except (OSError, ValueError):
@@ -501,10 +508,7 @@ class RuntimeFixesMixin:
             "--- Local crash diagnostics (redacted) ---",
             self._collect_local_crash_diagnostics(limit=8000) or "(none)",
         ]
-        content = "\n".join(lines)
-        # Final redaction pass
-        content = re.sub(r"(?i)(bearer\s+)\S+", r"\1[REDACTED]", content)
-        content = re.sub(r"(?i)\b(?:sk-|or-v1-|gsk_|xai-)[a-zA-Z0-9_-]{8,}", "[REDACTED]", content)
+        content = _redact_diagnostic_text("\n".join(lines))
         try:
             report_path.write_text(content, encoding="utf-8")
             logging.getLogger("NEXUS.runtime").info("Wrote diagnostic report to %s", report_path.name)
