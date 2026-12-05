@@ -65,15 +65,9 @@ jobs:
       - name: Install pinned stable Android SDK packages
         run: |
           set -euo pipefail
-          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+          SDK_ROOT="${ANDROID_HOME:?ANDROID_HOME is not set}"
           SDKMANAGER="$(command -v sdkmanager)"
           mkdir -p "$SDK_ROOT/tools/bin"
-          # setup-android already accepts licenses in ANDROID_HOME. Reuse those
-          # accepted license files for Buildozer's separate SDK root.
-          if [ -d "${ANDROID_HOME}/licenses" ]; then
-            mkdir -p "$SDK_ROOT/licenses"
-            cp -a "${ANDROID_HOME}/licenses/." "$SDK_ROOT/licenses/"
-          fi
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
             "platform-tools" \
             "platforms;android-35" \
@@ -206,6 +200,8 @@ jobs:
         run: |
           . .venv/bin/activate
           java -version
+          export ANDROIDSDK="$ANDROID_HOME"
+          export ANDROID_HOME="$ANDROID_HOME"
           buildozer android debug
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
