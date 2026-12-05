@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from backend.attachments import build_user_content, sanitize_attachments
+from backend.dev_api import router as dev_router
 from backend.core import build_instructions, sanitize_history
 from backend.ip_utils import resolve_client_ip
 from nexus_core.engine import NexusCore, NexusCoreError
@@ -21,6 +22,7 @@ from nexus_ghost.manager import get_manager
 from nexus_ghost.sessions import get_session_manager
 
 app = FastAPI(title="NEXUS AI Backend", version="0.5.0")
+app.include_router(dev_router)
 logger = logging.getLogger("nexus.backend")
 
 def _client_auth_error(provided_token: str | None):
@@ -35,7 +37,7 @@ def _client_auth_error(provided_token: str | None):
 
 @app.middleware("http")
 async def enforce_client_auth(request: Request, call_next):
-    if request.url.path in {"/chat", "/models", "/ghost/session"}:
+    if request.url.path in {"/chat", "/models", "/ghost/session"} or request.url.path.startswith("/dev/"):
         failure = _client_auth_error(request.headers.get("x-nexus-client-token"))
         if failure:
             status_code, detail = failure
