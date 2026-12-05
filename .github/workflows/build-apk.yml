@@ -59,6 +59,21 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK with stable build tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+
+      - name: Prepare SDK layout for Buildozer
+        run: |
+          mkdir -p "$ANDROID_HOME/tools/bin"
+          ln -sf "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME/tools/bin/sdkmanager"
+          test -x "$ANDROID_HOME/tools/bin/sdkmanager"
+          "$ANDROID_HOME/tools/bin/sdkmanager" --version
+
       - name: Verify repository source
         run: |
           test -f main.py
@@ -183,6 +198,8 @@ jobs:
         run: |
           . .venv/bin/activate
           java -version
+          export APP_ANDROID_SDK_PATH="$ANDROID_HOME"
+          export APP_ANDROID_SKIP_UPDATE="1"
           buildozer android debug
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
