@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from nexus_ghost.store import GhostHandStore
-from nexus_ui.ghost_session import is_feature_request as _is_feature_request, is_repair_request as _is_repair_request
+from nexus_ui.ghost_intents import is_feature_request as _is_feature_request, is_repair_request as _is_repair_request
 
 
 class GhostHandError(RuntimeError):
