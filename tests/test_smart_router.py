@@ -55,6 +55,23 @@ class TestSmartRouter:
         groups = [router.health[p.name].independent_group for p in selected]
         assert len(set(groups)) == 2
 
+    def test_distinct_groups_are_selected_before_duplicate_provider_groups(self):
+        providers = [
+            _make_provider("or1", "openrouter.ai", "openrouter/free"),
+            _make_provider("or2", "openrouter.ai", "google/gemma-4-26b-a4b-it:free"),
+            _make_provider("groq1", "api.groq.com", "openai/gpt-oss-120b"),
+        ]
+        router = SmartRouter(providers)
+        selected = router.select_for_request(max_attempts=2)
+        assert [provider.name for provider in selected] == ["or1", "groq1"]
+
+    def test_explicit_zero_timestamp_is_not_replaced_with_wall_clock(self):
+        provider = _make_provider("or1", "openrouter.ai", "openrouter/free")
+        router = SmartRouter([provider])
+        router.health["or1"].cooldown_until = 1.0
+        assert router.available_providers(now=0.0) == []
+        assert router.available_providers(now=2.0) == [provider]
+
 
 class TestNexusCoreFallback:
     @pytest.mark.asyncio
