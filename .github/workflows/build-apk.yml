@@ -64,18 +64,21 @@ jobs:
         with:
           packages: ''
 
-      - name: Install stable Android SDK packages
+      - name: Prepare Buildozer SDK with stable components
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Prepare SDK layout for Buildozer
-        run: |
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          test -n "$SDKMANAGER"
-          mkdir -p "$ANDROID_HOME/tools/bin"
-          ln -sf "$SDKMANAGER" "$ANDROID_HOME/tools/bin/sdkmanager"
-          test -x "$ANDROID_HOME/tools/bin/sdkmanager"
-          "$ANDROID_HOME/tools/bin/sdkmanager" --version
+          SDK_SOURCE="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_SOURCE"
+          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+          CMDLINE_TOOLS_DIR="$(find "$SDK_SOURCE/cmdline-tools" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$CMDLINE_TOOLS_DIR"
+          TOOLS_VERSION="${CMDLINE_TOOLS_DIR##*/}"
+          mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/tools/bin"
+          ln -sfn "$CMDLINE_TOOLS_DIR" "$SDK_ROOT/cmdline-tools/$TOOLS_VERSION"
+          ln -sfn "$CMDLINE_TOOLS_DIR/bin/sdkmanager" "$SDK_ROOT/tools/bin/sdkmanager"
+          yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses
+          yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
+          "$SDK_ROOT/tools/bin/sdkmanager" --version
 
       - name: Verify repository source
         run: |
@@ -201,8 +204,6 @@ jobs:
         run: |
           . .venv/bin/activate
           java -version
-          export APP_ANDROID_SDK_PATH="$ANDROID_HOME"
-          export APP_ANDROID_SKIP_UPDATE="1"
           buildozer android debug
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
