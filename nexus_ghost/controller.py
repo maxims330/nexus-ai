@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from nexus_ghost.store import GhostHandStore
+from nexus_ui.ghost_intents import is_feature_request as _is_feature_request, is_repair_request as _is_repair_request
 
 
 class GhostHandError(RuntimeError):
@@ -69,31 +70,24 @@ class GhostHandController:
         )
 
     def is_repair_request(self, message: str) -> bool:
-        text = (message or "").lower()
-        repair_command = re.search(
-            r"(?:^|[.!?]\s*)(?:(?:proszę|prosze)\s+)?napraw(?:ić|ic)?\b"
-            r"|(?:chcę żebyś|chce zebys)\s+napraw(?:ił|ila|ić|ic)\b",
-            text,
-        )
-        triggers = (
-            "napraw błąd",
-            "ghost hand",
-            "fix the error",
-            "fix bug",
-            "napraw to",
-            "mam błąd",
-            "mam blad",
-            "nie działa",
-            "nie dziala",
-            "crash",
-            "wywala",
-            "bug",
-            "error",
-            "raport diagnostyczny",
-        )
-        return bool(repair_command) or any(t in text for t in triggers)
+        return _is_repair_request(message)
 
-    def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
+    def is_feature_request(self, message: str) -> bool:
+        return _is_feature_request(message)
+
+    def classify_request(self, message: str) -> Optional[str]:
+        """Classify explicit development requests without capturing ordinary chat."""
+        if self.is_feature_request(message):
+            return "feature"
+        if self.is_repair_request(message):
+            return "repair"
+        return None
+
+    def collect_diagnostics(
+        self,
+        logs: Optional[str] = None,
+        request_type: Optional[str] = None,
+    ) -> Dict[str, Any]:
         safe_logs = re.sub(
             r"(?i)(bearer\s+|api[_-]?key\s*[:=]\s*|token\s*[:=]\s*)([^\s,;]+)",
             r"\1[REDACTED]",
@@ -114,24 +108,41 @@ class GhostHandController:
             "head": self._run_git(["rev-parse", "HEAD"]),
             "recent_commits": self._run_git(["log", "--oneline", "-5"]),
         }
-        # Give the repair model real, bounded source context instead of asking it to
-        # invent a patch from an error message alone.
+        # Include bounded context from both the mobile app and backend. Keep each
+        # file small enough that the model sees several relevant modules, not only
+        # the first three files in the list.
         source_context = {}
         total_chars = 0
-        for relative in (
-            "nexus_ui/app.py",
-            "nexus_ui/app_base.py",
-            "nexus_ui/storage.py",
-            "nexus_ghost/chat_integration.py",
-            "nexus_ghost/controller.py",
-            "backend/app.py",
-        ):
+        if request_type == "feature":
+            source_files = (
+                ("nexus_ui/app.py", 2400),
+                ("nexus_ui/app_base.py", 1800),
+                ("nexus_ui/storage.py", 1600),
+                ("backend/app.py", 2000),
+                ("nexus_core/engine.py", 1800),
+                ("nexus_core/smart_router.py", 1400),
+                ("nexus_ghost/chat_integration.py", 1800),
+                ("nexus_ghost/controller.py", 1800),
+                ("nexus_ghost/patch_generator.py", 1200),
+            )
+        else:
+            source_files = (
+                ("backend/app.py", 2400),
+                ("nexus_ghost/chat_integration.py", 2000),
+                ("nexus_ghost/controller.py", 2400),
+                ("nexus_ghost/patch_generator.py", 1600),
+                ("nexus_ui/app.py", 1800),
+                ("nexus_ui/app_base.py", 1400),
+                ("nexus_ui/storage.py", 1200),
+                ("nexus_core/engine.py", 1400),
+            )
+        for relative, char_limit in source_files:
             candidate = self.workspace / relative
             try:
                 if candidate.is_file():
                     source = candidate.read_text(encoding="utf-8", errors="replace")
-                    source = source[:5000]
-                    if total_chars + len(source) > 18000:
+                    source = source[:char_limit]
+                    if total_chars + len(source) > 16500:
                         break
                     source_context[relative] = source
                     total_chars += len(source)
@@ -144,16 +155,34 @@ class GhostHandController:
         self._save_state()
         return diag
 
-    def analyze_and_plan(self, message: str, diagnostics: Dict[str, Any]) -> Dict[str, Any]:
+    def analyze_and_plan(
+        self,
+        message: str,
+        diagnostics: Dict[str, Any],
+        request_type: str = "repair",
+    ) -> Dict[str, Any]:
+        if request_type not in {"repair", "feature"}:
+            raise ValueError("Unsupported Ghost Hand request type")
         plan_id = uuid.uuid4().hex[:12]
+        if request_type == "feature":
+            proposed_changes = [
+                "Review the existing project architecture",
+                "Implement the requested feature in the correct modules",
+                "Add or update regression tests",
+            ]
+            likely_area = "nexus_ui or backend based on the feature request"
+        else:
+            proposed_changes = ["Review diagnostics", "Prepare minimal repair patch in worktree"]
+            likely_area = "nexus_ui or backend based on logs" if diagnostics.get("logs_provided") else "unknown"
         plan = {
             "plan_id": plan_id,
             "session_id": self.session_id,
             "detected": True,
             "status": "awaiting_confirmation",
             "message_excerpt": message[:300],
-            "likely_area": "nexus_ui or backend based on logs" if diagnostics.get("logs_provided") else "unknown",
-            "proposed_changes": ["Review diagnostics", "Prepare minimal patch in worktree"],
+            "request_type": request_type,
+            "likely_area": likely_area,
+            "proposed_changes": proposed_changes,
             "requires_confirmation": True,
             "confirmed": False,
             "max_attempts": self.MAX_ATTEMPTS,

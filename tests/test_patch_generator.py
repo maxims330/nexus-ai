@@ -41,3 +41,34 @@ class PatchGeneratorTests(unittest.TestCase):
         src = open("nexus_ui/app.py", encoding="utf-8").read()
         self.assertNotIn("note_photo", src)
         self.assertNotIn("zdjecie.jpg", src)
+
+
+    def test_feature_patch_prompt_requests_real_implementation(self):
+        import asyncio
+
+        class FakeCore:
+            prompt = None
+
+            async def answer(self, prompt, preferred_model="auto"):
+                self.prompt = prompt
+                return {
+                    "answer": """diff --git a/nexus_ui/feature.py b/nexus_ui/feature.py
+--- /dev/null
++++ b/nexus_ui/feature.py
+@@ -0,0 +1 @@
++def feature():
++    return True
+"""
+                }
+
+        core = FakeCore()
+        result = asyncio.run(
+            generate_patch_for_plan(
+                {"request_type": "feature", "message_excerpt": "Dodaj funkcję eksportu"},
+                {"source_context": {}},
+                core=core,
+            )
+        )
+        self.assertIsNotNone(result)
+        self.assertIn("Zaimplementuj opisaną nową funkcję", core.prompt)
+        self.assertIn("testy regresyjne", core.prompt)

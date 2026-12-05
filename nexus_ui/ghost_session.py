@@ -8,6 +8,8 @@ from __future__ import annotations
 import requests
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from nexus_ui.ghost_intents import needs_ghost_hand
+
 
 def _client_headers(settings: Dict[str, Any]) -> Dict[str, str]:
     token = str((settings or {}).get("client_token") or "").strip()
@@ -42,9 +44,7 @@ def prepare_chat_payload(
     Returns (payload, error_message). error_message is set only on controlled failure.
     """
     payload: Dict[str, Any] = {"message": message}
-    lower = message.lower()
-    needs_ghost = any(w in lower for w in ("napraw", "potwierd", "confirm", "plan_id"))
-    if not needs_ghost:
+    if not needs_ghost_hand(message):
         return payload, None
 
     token = get_or_refresh_session_token(base_url, settings.get("ghost_session_token"), settings.get("client_token"))
