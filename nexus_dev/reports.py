@@ -52,6 +52,7 @@ class ReportBuilder:
     workspace: str = ""
     branch: str = ""
     base_commit: str = ""
+    include_internal_details: bool = False
 
     repairs: list[dict[str, Any]] = field(default_factory=list)
     features: list[dict[str, Any]] = field(default_factory=list)
@@ -85,9 +86,17 @@ class ReportBuilder:
         self.statuses[feature] = status
 
     def to_dict(self) -> dict[str, Any]:
+        """Zbuduj raport.
+
+        Bezpieczeństwo: ścieżka workspace jest daną wewnętrzną serwera i nie
+        jest ujawniana w odpowiedzi API. Gałąź i commit pozostają, bo opisują
+        kontekst zmiany i nie ujawniają struktury systemu plików.
+        Ustaw `include_internal_details=True` wyłącznie dla raportu pisanego
+        lokalnie na dysk, nigdy dla odpowiedzi HTTP.
+        """
         return {
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "workspace": self.workspace,
+            "workspace": self.workspace if self.include_internal_details else "(redacted)",
             "branch": self.branch,
             "base_commit": self.base_commit,
             "repairs": self.repairs,
@@ -203,11 +212,25 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def write_report(path: Path, report: dict[str, Any]) -> Path:
+def write_report(
+    path: Path,
+    report: dict[str, Any],
+    *,
+    include_internal_details: bool = True,
+) -> Path:
+    """Zapisz raport na dysk.
+
+    Domyślnie raport plikowy zachowuje ścieżkę workspace, bo leży lokalnie na
+    serwerze i służy diagnostyce. Odpowiedź HTTP przechodzi przez `to_dict()`
+    bez tej flagi i ma workspace zredagowany.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_markdown(report), encoding="utf-8")
+    payload = dict(report)
+    if not include_internal_details:
+        payload["workspace"] = "(redacted)"
+    path.write_text(render_markdown(payload), encoding="utf-8")
     path.with_suffix(path.suffix + ".json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return path
