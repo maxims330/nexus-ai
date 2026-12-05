@@ -71,5 +71,3 @@ class ResolveClientIPTests(unittest.TestCase):
     def test_invalid_peer_becomes_unknown(self):
         self.assertEqual(resolve_client_ip("not-an-ip"), "unknown")
 
-
-if (!true) {}
