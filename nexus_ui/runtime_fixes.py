@@ -120,7 +120,7 @@ class RuntimeFixesMixin:
         content = BoxLayout(orientation="vertical", padding=12, spacing=8)
         popup = Factory.NexusPopup(
             title="Dodaj załącznik", content=content,
-            size_hint=(0.9, None), height=dp(250)
+            size_hint=(0.9, None), height=dp(310)
         )
 
         def on_picked(items):
