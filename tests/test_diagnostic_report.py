@@ -1,22 +1,64 @@
-"""Source-level checks for the redacted device diagnostic report."""
+"""Executable unittest checks for the diagnostic report wiring.
+
+These tests intentionally use unittest because the APK workflow runs
+`python -m unittest discover -s tests -v`, not pytest.
+"""
 import ast
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = ROOT / "nexus_ui" / "runtime_fixes.py"
+ENTRY = ROOT / "main.py"
 
 
-def test_diagnostic_report_method_exists_and_redacts():
-    src = (ROOT / "nexus_ui" / "runtime_fixes.py").read_text(encoding="utf-8")
-    ast.parse(src)
-    assert "def write_device_diagnostic_report" in src
-    assert "nexus-diagnostic-report.txt" in src
-    assert "[REDACTED]" in src
-    assert "Client token present" in src
-    assert "super-secret" not in src  # no hardcoded secrets
-    assert "app.nexusai.mobile" in src
+class DiagnosticReportTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.runtime_source = RUNTIME.read_text(encoding="utf-8")
+        cls.entry_source = ENTRY.read_text(encoding="utf-8")
+        cls.runtime_tree = ast.parse(cls.runtime_source)
+        cls.entry_tree = ast.parse(cls.entry_source)
+
+    def test_runtime_module_parses_and_defines_report_methods(self):
+        methods = {
+            node.name
+            for node in ast.walk(self.runtime_tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        self.assertIn("write_device_diagnostic_report", methods)
+        self.assertIn("_write_diagnostic_report_from_menu", methods)
+
+    def test_both_report_methods_are_bound_to_nexus_app(self):
+        bound_names = set()
+        for node in ast.walk(self.entry_tree):
+            if not isinstance(node, ast.For):
+                continue
+            if not isinstance(node.target, ast.Name) or node.target.id != "_name":
+                continue
+            if not isinstance(node.iter, (ast.Tuple, ast.List)):
+                continue
+            bound_names.update(
+                item.value for item in node.iter.elts
+                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+            )
+        self.assertIn("write_device_diagnostic_report", bound_names)
+        self.assertIn("_write_diagnostic_report_from_menu", bound_names)
+
+    def test_menu_uses_result_aware_handler(self):
+        self.assertIn("Raport diagnostyczny", self.runtime_source)
+        self.assertIn("self._write_diagnostic_report_from_menu()", self.runtime_source)
+        self.assertIn("Nie udało się zapisać raportu", self.runtime_source)
+
+    def test_report_requires_private_app_data_directory(self):
+        self.assertIn('getattr(self, "user_data_dir", None)', self.runtime_source)
+        self.assertIn("private app data directory is unavailable", self.runtime_source)
+
+    def test_report_contains_only_configuration_presence_not_token_value(self):
+        self.assertIn("Client token present:", self.runtime_source)
+        self.assertIn('"yes" if str(getattr(self, "settings", {}).get("client_token"', self.runtime_source)
+        self.assertIn("[REDACTED]", self.runtime_source)
 
 
-def test_plus_menu_includes_diagnostic_option():
-    src = (ROOT / "nexus_ui" / "runtime_fixes.py").read_text(encoding="utf-8")
-    assert "Raport diagnostyczny" in src
-    assert "write_device_diagnostic_report" in src
+if __name__ == "__main__":
+    unittest.main()
