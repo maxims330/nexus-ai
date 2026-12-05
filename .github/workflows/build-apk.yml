@@ -211,7 +211,7 @@ jobs:
       - name: Verify APK package, permissions, and signature
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROIDSDK:-$HOME/.buildozer/android/platform/android-sdk}}"
+          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
           BUILD_TOOLS="$SDK_ROOT/build-tools"
           APKSIGNER="$(find "$BUILD_TOOLS" -type f -name apksigner -perm -u+x | sort -V | tail -n 1)"
           AAPT="$(find "$BUILD_TOOLS" -type f -name aapt -perm -u+x | sort -V | tail -n 1)"
