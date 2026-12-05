@@ -67,14 +67,21 @@ jobs:
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:?ANDROID_HOME is not set}"
           SDKMANAGER="$(command -v sdkmanager)"
-          mkdir -p "$SDK_ROOT/tools/bin"
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
-          ln -sf "$SDKMANAGER" "$SDK_ROOT/tools/bin/sdkmanager"
           test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
           "$SDK_ROOT/build-tools/35.0.0/aidl" || test "$?" -eq 1
+
+          # Buildozer 1.6.0 still probes its default SDK directory.
+          # Point that exact path at the SDK installed by setup-android.
+          BUILDOZER_SDK="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$(dirname "$BUILDOZER_SDK")"
+          ln -sfn "$SDK_ROOT" "$BUILDOZER_SDK"
+          test -x "$BUILDOZER_SDK/build-tools/35.0.0/aidl"
+          echo "Buildozer SDK path: $BUILDOZER_SDK"
+          echo "Android SDK target: $(readlink -f "$BUILDOZER_SDK")"
 
       - name: Verify repository source
         run: |
