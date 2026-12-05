@@ -19,8 +19,14 @@ testy w kontenerze/sandboxie systemowym. Rejestracja odbywa się wyłącznie
 w kodzie (`register_isolated_runner`), nigdy przez zmienną środowiskową,
 więc przypadkowe ustawienie `env` niczego nie otwiera.
 
-Dopóki taki runner nie jest zarejestrowany i zweryfikowany, `run_pytest()`
-zwraca `ran=False` i nie wykonuje kodu.
+KLUCZOWA ZASADA: gdy runner jest zarejestrowany, `run_pytest()` przekazuje
+wykonanie WYŁĄCZNIE do niego. Nie istnieje ścieżka, w której po pozytywnym
+sprawdzeniu bramki testy wracają do lokalnego `subprocess.run()` — taki
+powrót oznaczałby wykonanie poza sandboxem. `_run()` jest używane tylko
+przez `compile_preflight()`, które nie wykonuje kodu testowego.
+
+Dopóki taki runner nie jest zarejestrowany, `run_pytest()` zwraca
+`ran=False` i nie wykonuje kodu.
 
 Kontrola składni (`compileall`/`py_compile`) pozostaje dostępna, bo nie
 wykonuje kodu — jedynie go parsuje.
@@ -130,9 +136,14 @@ class IsolatedRunner(Protocol):
     Implementacja musi uruchomić kod w kontenerze albo sandboxie systemowym
     z odciętą siecią i ograniczonym systemem plików. Zwrócenie wyniku jest
     dowodem, że wykonanie nastąpiło — nie sama nazwa mechanizmu.
+
+    Pole `executes_isolated` musi być ustawione na True. Sam obiekt z metodą
+    `run()` nie jest dowodem izolacji, dlatego rejestracja bez tej deklaracji
+    jest odrzucana.
     """
 
     mechanism: str
+    executes_isolated: bool
 
     def run(self, workspace: Path, targets: list[str], timeout: int) -> "TestResult":
         ...
@@ -176,6 +187,14 @@ def register_isolated_runner(runner: "IsolatedRunner") -> None:
     mechanism = str(getattr(runner, "mechanism", "") or "").strip()
     if not mechanism:
         raise ValueError("Runner izolacji musi deklarować nazwę mechanizmu")
+    # Runner musi jawnie potwierdzić, że wykonuje kod w izolacji. Bez tej
+    # deklaracji zwykły obiekt z metodą run() zostałby uznany za bezpieczny,
+    # a to jest dokładnie ta pomyłka, której unikamy.
+    if not bool(getattr(runner, "executes_isolated", False)):
+        raise ValueError(
+            "Runner izolacji musi jawnie deklarować executes_isolated = True; "
+            "sam obiekt z metodą run() nie jest dowodem izolacji"
+        )
     with _runner_lock:
         global _isolated_runner
         _isolated_runner = runner
@@ -217,14 +236,19 @@ def detect_isolation(env: dict[str, str] | None = None) -> IsolationStatus:
 
 
 class TestEngine:
-    """Uruchamia compileall oraz wybrane testy w katalogu zmiany."""
+    """Kontrola składni oraz wykonanie testów przez runner izolowany."""
 
     def __init__(self, workspace: Path, timeout: int = DEFAULT_TIMEOUT) -> None:
         self.workspace = Path(workspace).resolve()
         self.timeout = int(timeout)
 
     def compile_preflight(self, directories: list[str] | None = None) -> TestResult:
-        """Kontrola składni wszystkich modułów zmiany (bez wykonywania kodu)."""
+        """Kontrola składni wszystkich modułów zmiany (bez wykonywania kodu).
+
+        Ta metoda celowo używa lokalnego `subprocess.run()`: `compileall`
+        wyłącznie parsuje pliki i nie wykonuje kodu testowego, więc nie
+        wymaga sandboxa.
+        """
         dirs = directories or [
             name for name in ("nexus_ui", "nexus_core", "nexus_ghost", "nexus_dev",
                               "backend", "tests")
@@ -239,15 +263,16 @@ class TestEngine:
         return self._run(command, expect_pytest=False)
 
     def run_pytest(self, targets: list[str] | None = None) -> TestResult:
-        """Uruchom testy dla wskazanych ścieżek (domyślnie cały tests/).
+        """Wykonaj testy WYŁĄCZNIE przez zarejestrowany runner izolacji.
 
-        Preferuje pytest, jeśli jest zainstalowany. Gdy go nie ma
-        (środowisko bez sieci), używa wbudowanego runnera zależnościowo
-        zerowego. Brak testów jest zgłaszany jako `ran=False`, nigdy jako
-        zaliczenie.
+        Gdy runner jest zarejestrowany, wykonanie przechodzi wyłącznie do
+        `runner.run()`. Żadna ścieżka nie prowadzi stąd do `self._run()` ani
+        do lokalnego `subprocess.run()` — taki powrót oznaczałby wykonanie
+        niezaufanego kodu poza sandboxem.
 
-        WYMAGA zarejestrowanego runnera izolacji (patrz `detect_isolation`).
-        Bez niego zwraca `ran=False` z przyczyną — nigdy nie wykonuje kodu.
+        Bez zarejestrowanego runnera zwraca `ran=False` z przyczyną i nie
+        wykonuje kodu. Brak runnera albo jego błąd nigdy nie powoduje
+        cichego powrotu do zwykłego procesu.
         """
         selection = targets or ["tests"]
         existing = [t for t in selection if (self.workspace / t).exists()]
@@ -268,41 +293,40 @@ class TestEngine:
                 error="Wykonanie testów zablokowane: " + isolation.reason,
             )
 
-        if _pytest_available():
-            command = [
-                sys.executable, "-m", "pytest", "-q", "--no-header",
-                "-p", "no:cacheprovider", *existing,
-            ]
-        else:
-            runner = self._locate_fallback_runner()
-            if runner is None:
-                return TestResult(
-                    ran=False,
-                    passed=False,
-                    error=(
-                        "Brak pytest i brak wbudowanego runnera — testów nie uruchomiono"
-                    ),
-                )
-            command = [
-                sys.executable, str(runner), *existing,
-            ]
-        return self._run(command, expect_pytest=True)
+        # Wykonanie przechodzi WYŁĄCZNIE przez zarejestrowany runner.
+        with _runner_lock:
+            runner = _isolated_runner
+        if runner is None:
+            return TestResult(
+                ran=False,
+                passed=False,
+                error="Wykonanie testów zablokowane: brak zarejestrowanego runnera izolacji.",
+            )
 
-    def _locate_fallback_runner(self) -> Path | None:
-        """Znajdź runner testów WEWNĄTRZ katalogu zmiany.
+        try:
+            outcome = runner.run(self.workspace, list(existing), self.timeout)
+        except Exception as exc:
+            # Błąd runnera nie może spowodować cichego powrotu do zwykłego
+            # procesu — zwracamy jawny brak wykonania.
+            return TestResult(
+                ran=False,
+                passed=False,
+                error="Runner izolacji zgłosił błąd: {}".format(type(exc).__name__),
+            )
 
-        Kolejność ma znaczenie: najpierw workspace, żeby testy uruchamiały
-        się względem kopii zmiany, a nie względem drzewa źródłowego.
-        """
-        candidates = [
-            self.workspace / "run_tests.py",
-        ]
-        here = Path(__file__).resolve()
-        candidates.extend([here.parent.parent / "run_tests.py"])
-        for candidate in candidates:
-            if candidate.is_file():
-                return candidate
-        return None
+        if not isinstance(outcome, TestResult):
+            return TestResult(
+                ran=False,
+                passed=False,
+                error="Runner izolacji zwrócił nieprawidłowy wynik (oczekiwano TestResult).",
+            )
+        if not outcome.ran:
+            return TestResult(
+                ran=False,
+                passed=False,
+                error=outcome.error or "Runner izolacji nie wykonał testów.",
+            )
+        return outcome
 
     def run_full_suite(self) -> TestResult:
         return self.run_pytest(["tests"])
@@ -312,6 +336,11 @@ class TestEngine:
         return detect_isolation().to_dict()
 
     def _run(self, command: list[str], *, expect_pytest: bool) -> TestResult:
+        """Uruchom proces lokalnie — wyłącznie dla kontroli składni.
+
+        NIE jest używane do wykonywania testów. Testy idą przez runner
+        izolacji; ta metoda obsługuje `compileall`, które nie wykonuje kodu.
+        """
         env = clean_environment()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["PYTHONHASHSEED"] = "0"
