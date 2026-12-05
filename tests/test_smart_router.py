@@ -177,5 +177,29 @@ class NexusCoreRouterIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mocked.call_args.args[0].name, "primary")
 
 
+    async def test_partial_success_redacts_provider_secrets_from_returned_errors(self):
+        providers = [
+            make_provider("primary", "openrouter.ai", "openrouter/free"),
+            make_provider("backup", "api.groq.com", "openai/gpt-oss-120b"),
+        ]
+        core = NexusCore(providers)
+
+        def fake_completion(provider, messages, max_tokens):
+            if provider.name == "primary":
+                raise NexusCoreError(
+                    "HTTP 500 Authorization: Bearer sk-super-secret-123456789"
+                )
+            return "backup answer"
+
+        with patch.object(NexusCore, "_chat_completion", side_effect=fake_completion):
+            result = await core.answer("hello")
+
+        self.assertEqual(result["answer"], "backup answer")
+        self.assertEqual(len(result["errors"]), 1)
+        error = result["errors"][0]["error"]
+        self.assertIn("[REDACTED]", error)
+        self.assertNotIn("sk-super-secret-123456789", error)
+
+
 if __name__ == "__main__":
     unittest.main()
