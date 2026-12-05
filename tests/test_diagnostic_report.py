@@ -7,7 +7,7 @@ import ast
 import unittest
 from pathlib import Path
 
-from nexus_ui.runtime_fixes import _redact_diagnostic_text
+from nexus_ui.diagnostics import redact_diagnostic_text
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "nexus_ui" / "runtime_fixes.py"
@@ -68,7 +68,7 @@ class DiagnosticReportTests(unittest.TestCase):
             '"NEXUS_CLIENT_TOKEN": "client-secret-value"} '
             'GROQ_API_KEY=groq-secret-value'
         )
-        safe = _redact_diagnostic_text(dirty)
+        safe = redact_diagnostic_text(dirty)
         for secret in (
             "openrouter-secret-value",
             "sk-secret-token-123456789",
