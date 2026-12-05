@@ -1,4 +1,3 @@
-
 [app]
 title = NEXUS AI
 package.name = mobile
@@ -9,8 +8,8 @@ android.presplash_color = #09051F
 source.dir = .
 source.include_exts = py,kv,png,jpg,json
 source.include_patterns = assets/*,nexus_ui/*
-source.exclude_dirs = backend,nexus_core,nexus_ghost,tests,scripts,.github,.buildozer,.venv,verified-packages,grok-transfer
-version = 1.0.9
+source.exclude_dirs = backend,nexus_core,nexus_ghost,tests,scripts,.github,.buildozer,.venv,verified-packages,__pycache__
+version = 1.1.0
 requirements = python3,kivy==2.3.2,requests,charset-normalizer==3.4.4,urllib3,idna,certifi
 orientation = portrait
 fullscreen = 1
