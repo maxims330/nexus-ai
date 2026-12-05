@@ -32,6 +32,7 @@ class ProviderHealth:
         self.consecutive_failures += 1
         safe_error = (error or "provider request failed").replace("\r", " ").replace("\n", " ").strip()
         safe_error = re.sub(r"(?i)(bearer\s+)\S+", r"\1[REDACTED]", safe_error)
+        safe_error = re.sub(r"(?i)(authorization\s*[:=]\s*)\S+", r"\1[REDACTED]", safe_error)
         safe_error = re.sub(r"(?i)(api[_-]?key\s*[:=]\s*)\S+", r"\1[REDACTED]", safe_error)
         safe_error = re.sub(r"(?i)(token\s*[:=]\s*)\S+", r"\1[REDACTED]", safe_error)
         safe_error = re.sub(r"(?i)\b(?:sk-|or-v1-|gsk_|xai-)[a-zA-Z0-9_-]{8,}", "[REDACTED]", safe_error)
