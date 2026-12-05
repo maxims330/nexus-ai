@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 import threading
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, Optional
 
 
 class GhostHandStore:
@@ -24,9 +25,27 @@ class GhostHandStore:
         conn.row_factory = sqlite3.Row
         return conn
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        conn = self._conn()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _decode_json(value: Optional[str], default: Any) -> Any:
+        if not value:
+            return default
+        try:
+            return json.loads(value)
+        except (TypeError, ValueError):
+            return default
+
     def _init_db(self) -> None:
         with self._lock:
-            with self._conn() as conn:
+            with self._connection() as conn:
                 conn.execute("""
                     CREATE TABLE IF NOT EXISTS sessions (
                         session_id TEXT PRIMARY KEY,
@@ -42,7 +61,7 @@ class GhostHandStore:
 
     def load(self, session_id: str) -> Dict[str, Any]:
         with self._lock:
-            with self._conn() as conn:
+            with self._connection() as conn:
                 row = conn.execute(
                     "SELECT * FROM sessions WHERE session_id = ?",
                     (session_id,),
@@ -54,12 +73,15 @@ class GhostHandStore:
                         "confirmed_plan_id": None,
                         "history": [],
                     }
+                pending_plan = self._decode_json(row["pending_plan_json"], None)
+                history = self._decode_json(row["history_json"], [])
+                operation = self._decode_json(row["operation_json"], None)
                 return {
                     "attempts": row["attempts"],
-                    "pending_plan": json.loads(row["pending_plan_json"]) if row["pending_plan_json"] else None,
+                    "pending_plan": pending_plan if isinstance(pending_plan, dict) else None,
                     "confirmed_plan_id": row["confirmed_plan_id"],
-                    "history": json.loads(row["history_json"] or "[]"),
-                    "operation": json.loads(row["operation_json"]) if row["operation_json"] else None,
+                    "history": history if isinstance(history, list) else [],
+                    "operation": operation if isinstance(operation, dict) else None,
                 }
 
     def save(
@@ -72,7 +94,7 @@ class GhostHandStore:
         operation: Optional[Dict] = None,
     ) -> None:
         with self._lock:
-            with self._conn() as conn:
+            with self._connection() as conn:
                 conn.execute(
                     """
                     INSERT INTO sessions (session_id, attempts, pending_plan_json, confirmed_plan_id, history_json, operation_json)
@@ -100,7 +122,7 @@ class GhostHandStore:
     def atomic_confirm_plan(self, session_id: str, plan_id: str) -> bool:
         """Record explicit consent without consuming it before setup succeeds."""
         with self._lock:
-            with self._conn() as conn:
+            with self._connection() as conn:
                 conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute(
                     "SELECT pending_plan_json, confirmed_plan_id FROM sessions WHERE session_id = ?",
@@ -109,7 +131,10 @@ class GhostHandStore:
                 if not row or not row["pending_plan_json"]:
                     conn.rollback()
                     return False
-                plan = json.loads(row["pending_plan_json"])
+                plan = self._decode_json(row["pending_plan_json"], None)
+                if not isinstance(plan, dict):
+                    conn.rollback()
+                    return False
                 if (plan.get("plan_id") != plan_id or plan.get("session_id") != session_id
                         or plan.get("confirmed") or plan.get("consumed")):
                     conn.rollback()
@@ -127,7 +152,7 @@ class GhostHandStore:
     def atomic_consume_confirmation(self, session_id: str, plan_id: str) -> bool:
         """Consume consent only when execution is about to begin."""
         with self._lock:
-            with self._conn() as conn:
+            with self._connection() as conn:
                 conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute(
                     "SELECT pending_plan_json, confirmed_plan_id FROM sessions WHERE session_id = ?",
@@ -153,6 +178,6 @@ class GhostHandStore:
 
     def delete(self, session_id: str) -> None:
         with self._lock:
-            with self._conn() as conn:
+            with self._connection() as conn:
                 conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
                 conn.commit()
