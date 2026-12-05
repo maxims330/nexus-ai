@@ -207,6 +207,9 @@ class DevEngine:
         potem zapis plików i snapshotu. Gdy zapis plików albo snapshotu
         zawiedzie, workspace jest usuwany, a wyjątek zgłaszany — silnik nie
         deklaruje sukcesu, którego nie ma.
+
+        `workspace_root` jest przekazywany do magazynu, żeby po restarcie
+        procesu silnik odnalazł właściwy katalog konkretnej zmiany.
         """
         record = self.approvals.get(change_id)
         if not record:
