@@ -129,26 +129,44 @@ def _ghost_hand_status() -> dict:
     workspace = Path(__file__).resolve().parent.parent
     git_available = (workspace / ".git").exists()
     github_token_configured = bool(os.environ.get("NEXUS_GITHUB_TOKEN", "").strip())
-    branch = ""
+    branch = os.environ.get("RENDER_GIT_BRANCH", "").strip()
+    deployed_commit = os.environ.get("RENDER_GIT_COMMIT", "").strip().lower()
+    head_commit = ""
     if git_available:
         try:
-            result = subprocess.run(
-                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            head_result = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
                 cwd=workspace, capture_output=True, text=True, timeout=5,
             )
-            if result.returncode == 0:
-                branch = result.stdout.strip()
+            if head_result.returncode == 0:
+                head_commit = head_result.stdout.strip().lower()
+            # Render checks out a specific commit, often with detached HEAD.
+            # Its documented deploy metadata is the authoritative branch source.
+            if not branch:
+                branch_result = subprocess.run(
+                    ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                    cwd=workspace, capture_output=True, text=True, timeout=5,
+                )
+                if branch_result.returncode == 0:
+                    branch = branch_result.stdout.strip()
         except (OSError, subprocess.SubprocessError):
             branch = ""
+            head_commit = ""
+    if deployed_commit:
+        commit_matches_deploy = bool(head_commit) and head_commit == deployed_commit
+    else:
+        # Local development can use a named branch without Render metadata.
+        commit_matches_deploy = bool(head_commit) and branch != "HEAD"
     branch_allowed = branch in (
         "feature/nexus-models-ghost-hand",
         "feature/nexus-ui-redesign-phase1",
-    )
+    ) and commit_matches_deploy
     return {
         "ghost_hand_enabled": True,
         "git_workspace_available": git_available,
         "git_branch": branch or None,
         "git_branch_allowed": branch_allowed,
+        "git_commit_matches_deploy": commit_matches_deploy,
         "github_publish_configured": github_token_configured,
         "autorepair_ready": git_available and branch_allowed and github_token_configured,
     }
