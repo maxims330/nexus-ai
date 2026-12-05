@@ -25,7 +25,7 @@ def resolve_client_ip(
     """Resolve the client address using only the configured trusted proxy chain.
 
     The proxy appends its observed peer to X-Forwarded-For. With N trusted
-    proxies, the client address is therefore N entries from the right.
+    proxies, the client address is the Nth entry from the right.
     Invalid, incomplete, or malformed chains fall back to the socket peer.
     """
     peer = _valid_ip(remote_addr) or "unknown"
@@ -43,5 +43,5 @@ def resolve_client_ip(
     if not chain or any(not part for part in chain) or len(chain) <= hops:
         return peer
 
-    candidate = _valid_ip(chain[-(hops + 1)])
+    candidate = _valid_ip(chain[-hops])
     return candidate or peer
