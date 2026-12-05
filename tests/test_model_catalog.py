@@ -33,12 +33,16 @@ class ModelCatalogTests(unittest.TestCase):
         index = next(i for i, line in enumerate(lines) if "key: NEXUS_FREE_MODELS" in line)
         raw = lines[index + 1].split("value:", 1)[1].strip().strip("'")
         providers = json.loads(raw)
-        self.assertEqual(len(providers), 4)
+        self.assertEqual(len(providers), 5)
         self.assertTrue(all(item["free_tier_only"] for item in providers))
         openrouter = [item for item in providers if item["base_url"] == "https://openrouter.ai/api/v1"]
+        groq = [item for item in providers if item["base_url"] == "https://api.groq.com/openai/v1"]
         self.assertEqual(len(openrouter), 4)
+        self.assertEqual(len(groq), 1)
         self.assertTrue(all(item.get("supports_vision", False) for item in openrouter))
-        self.assertNotIn("      - key: GROQ_API_KEY", lines)
+        self.assertFalse(groq[0].get("supports_vision", False))
+        self.assertEqual(groq[0]["api_key_env"], "GROQ_API_KEY")
+        self.assertIn("      - key: GROQ_API_KEY", lines)
     def test_empty_configured(self):
         annotated = annotate_availability(get_catalog(), [])
         self.assertTrue(all(not x["available"] for x in annotated))
