@@ -318,25 +318,37 @@ class BackendAppTests(unittest.TestCase):
         self.assertIn("openrouter-free", clean)
         self.assertIn("Rate limit", clean)
 
-    def test_health_keeps_legacy_fields_and_adds_core_readiness(self):
+    def test_health_returns_exactly_minimal_public_fields(self):
+        """Publiczny /health zwraca WYŁĄCZNIE trzy pola techniczne.
+
+        Kontrakt: `/health` jest endpointem BEZ autoryzacji, więc nie może
+        ujawniać gotowości rdzenia, liczby providerów ani stanu silnika DEV.
+        Dane operacyjne są dostępne pod chronionym `/dev/status`.
+        """
         fake = FakeNexusCore(provider_count=2)
         with patch("backend.app.get_nexus_core", return_value=fake):
             payload = health()
+        self.assertEqual(set(payload.keys()), {"status", "service", "api_version"})
         self.assertEqual(payload["status"], "ok")
         self.assertEqual(payload["service"], "nexus-ai")
-        self.assertEqual(payload["engine"], "NEXUS CORE")
-        self.assertTrue(payload["core_ready"])
-        self.assertTrue(payload["providers_configured"])
-        self.assertEqual(payload["provider_count"], 2)
-        self.assertNotIn("api_key", str(payload).lower())
+        for forbidden in (
+            "engine",
+            "core_ready",
+            "providers_configured",
+            "provider_count",
+            "skipped_count",
+            "dev_engine_ready",
+            "git_branch",
+            "ghost_hand_enabled",
+        ):
+            self.assertNotIn(forbidden, payload, "wyciek pola do /health: " + forbidden)
 
-    def test_health_reports_not_ready_when_core_cannot_start(self):
+    def test_health_stays_ok_when_core_cannot_start(self):
+        """Brak modeli nie może psuć publicznego health-checku."""
         with patch("backend.app.get_nexus_core", side_effect=ValueError("bad env")):
             payload = health()
         self.assertEqual(payload["status"], "ok")
-        self.assertFalse(payload["core_ready"])
-        self.assertFalse(payload["providers_configured"])
-        self.assertEqual(payload["provider_count"], 0)
+        self.assertEqual(set(payload.keys()), {"status", "service", "api_version"})
 
     def test_core_status_never_exposes_secrets(self):
         with patch("backend.app.get_nexus_core", side_effect=ValueError("x")):
@@ -401,6 +413,70 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(system_prompt, "Jesteś NEXUS. Rozmawiaj naturalnie.")
         self.assertNotIn("niezależnym modelem analizującym", system_prompt)
         self.assertNotIn("Instrukcje dotyczące stylu i roli asystenta", system_prompt)
+
+
+class DevStatusDiagnosticsTests(unittest.TestCase):
+    """Stan silnika DEV sprawdzany pod chronionym /dev/status, nie w /health."""
+
+    def _request(self, path, token="T" * 48):
+        return SimpleNamespace(
+            url=SimpleNamespace(path=path),
+            headers={"x-nexus-client-token": token},
+        )
+
+    def test_dev_status_reports_modules_and_model_availability(self):
+        from backend import dev_api
+
+        fake_engine = SimpleNamespace(
+            status=lambda: {
+                "workspace": "(redacted)",
+                "branch": "astra/client-b-integration",
+                "head": "deadbeef",
+                "git_available": True,
+                "model_available": False,
+                "syntax_ok": True,
+                "pending_approvals": [],
+                "applied_changes": [],
+                "modules": ["approval", "rollback", "manager", "sandbox"],
+            }
+        )
+        with patch.object(dev_api, "get_engine", return_value=fake_engine):
+            result = dev_api.dev_status(self._request("/dev/status"))
+
+        self.assertTrue(result["auth_enforced"])
+        self.assertIn("approval", result["modules"])
+        self.assertIn("model_available", result)
+        self.assertIs(result["model_available"], False)
+
+    def test_dev_status_does_not_expose_absolute_paths(self):
+        """Odpowiedź /dev/status nie może ujawniać absolutnej ścieżki workspace."""
+        from backend import dev_api
+
+        fake_engine = SimpleNamespace(
+            status=lambda: {
+                "workspace": "(redacted)",
+                "branch": "astra/client-b-integration",
+                "model_available": False,
+                "modules": ["approval", "rollback"],
+                "pending_approvals": [],
+            }
+        )
+        with patch.object(dev_api, "get_engine", return_value=fake_engine):
+            result = dev_api.dev_status(self._request("/dev/status"))
+
+        blob = str(result)
+        self.assertNotIn("/srv", blob)
+        self.assertNotIn("/home", blob)
+        self.assertNotIn("/Users", blob)
+        self.assertEqual(result["workspace"], "(redacted)")
+
+    def test_dev_status_requires_client_token(self):
+        """Autoryzacja /dev/* nie może zostać osłabiona."""
+        from backend.app import _is_protected_path
+
+        self.assertTrue(_is_protected_path("/dev/status"))
+        self.assertTrue(_is_protected_path("/dev/rollback"))
+        self.assertFalse(_is_protected_path("/health"))
 
 
 if __name__ == "__main__":
