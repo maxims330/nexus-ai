@@ -4,7 +4,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: nexus-apk-${{ github.event.pull_request.head.ref || github.ref_name }}
+  # Keep each commit's verification run; a later push must not cancel the APK build.
+  group: nexus-apk-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 on:
