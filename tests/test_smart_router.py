@@ -61,7 +61,7 @@ class TestNexusCoreFallback:
     async def test_fallback_on_429(self):
         providers = [
             _make_provider("primary", "openrouter.ai", "openrouter/free"),
-            _make_provider("backup", "api.groq.com", "openai/gpt-oss-120b"),
+            _make_provider("backup", "openrouter.ai", "google/gemma-4-26b-a4b-it:free"),
         ]
         core = NexusCore(providers)
 
@@ -79,7 +79,7 @@ class TestNexusCoreFallback:
     async def test_all_providers_fail(self):
         providers = [
             _make_provider("p1", "openrouter.ai", "openrouter/free"),
-            _make_provider("p2", "api.groq.com", "openai/gpt-oss-120b"),
+            _make_provider("p2", "openrouter.ai", "google/gemma-4-31b-it:free"),
         ]
         core = NexusCore(providers)
 
