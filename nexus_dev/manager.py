@@ -10,7 +10,7 @@ Przepływ jest wymuszony w kodzie:
 
 Zmiana bez zgody nie zostanie zastosowana. Zmieniona treść unieważnia zgodę.
 Odrzuconej zmiany nie da się zastosować. Wycofanie zmiany wymaga tego samego
-tokenu, którym została zatwierdzona.
+tokenu, którym została zatwierdzona. Absolutne ścieżki nie trafiają do API.
 """
 
 from __future__ import annotations
@@ -31,6 +31,20 @@ from nexus_dev.rollback import RollbackManager, RollbackStore
 from nexus_dev.sandbox import ControlledWorkspace
 from nexus_dev.test_engine import TestEngine
 from nexus_dev.validator import validate_change
+
+
+def _workspace_id(root: Path) -> str:
+    """Stabilny identyfikator workspace bez ujawniania ścieżki absolutnej.
+
+    Klient potrzebuje sposobu odwołania się do katalogu zmiany, ale nie
+    może poznawać struktury systemu plików serwera. Zwracamy skrót SHA-256
+    z nazwy katalogu — pozwala rozpoznać ten sam workspace, nie ujawnia
+    gdzie leży.
+    """
+    import hashlib
+
+    digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()
+    return "ws-" + digest[:16]
 
 
 class DevEngine:
@@ -59,6 +73,42 @@ class DevEngine:
         self.test_timeout = int(test_timeout)
         self._lock = threading.Lock()
         self._applied: dict[str, dict[str, Any]] = {}
+        # Odtwórz stan zastosowanych zmian po restarcie procesu.
+        self._restore_applied_from_store()
+
+    def _restore_applied_from_store(self) -> None:
+        """Odtwórz _applied z trwałego magazynu po restarcie backendu.
+
+        Bez tego po restarcie API zgłaszałoby „brak zapisanego stanu" mimo
+        że workspace nadal leży na dysku — albo odwrotnie, deklarowało
+        udany rollback, nie mając czym zarządzać. Odtwarzamy wyłącznie
+        identyfikatory i ścieżki; snapshot pozostaje w bazie.
+        """
+        try:
+            pending = self.rollback_store.list_snapshots()
+        except Exception:
+            return
+        for entry in pending:
+            change_id = entry.get("change_id")
+            if not change_id:
+                continue
+            work_root = entry.get("workspace_root")
+            workspace = None
+            if work_root:
+                try:
+                    workspace = ControlledWorkspace(Path(work_root), create=False)
+                except Exception:
+                    workspace = None
+            self._applied[change_id] = {
+                "workspace": workspace,
+                "result": {
+                    "change_id": change_id,
+                    "applied": True,
+                    "workspace_id": _workspace_id(Path(work_root)) if work_root else None,
+                    "files_written": entry.get("applied_paths") or [],
+                    "kind": "restored",
+                },
+            }
 
     # -- diagnostyka -----------------------------------------------------
     def diagnose(self, report: str = "", logs: Optional[str] = None) -> dict[str, Any]:
@@ -165,19 +215,23 @@ class DevEngine:
                         snapshot.setdefault(relative, None)
                     work.write_text(relative, content)
                     applied_paths.append(relative)
-                self.rollback_store.save_snapshot(change_id, snapshot, applied_paths)
+                self.rollback_store.save_snapshot(
+                    change_id, snapshot, applied_paths, workspace_root=str(work.root)
+                )
             except Exception as exc:
                 work.remove()
                 raise DevEngineError(
                     "Nie udało się zastosować zmiany: {}".format(type(exc).__name__)
                 ) from exc
 
+            # Bezpieczeństwo: nie ujawniamy absolutnej ścieżki katalogu
+            # tymczasowego. Klient dostaje identyfikator workspace i listę
+            # zapisanych plików — wystarczające do dalszej pracy.
             result = {
                 "change_id": change_id,
                 "applied": True,
-                "workspace": str(work.root),
+                "workspace_id": _workspace_id(work.root),
                 "files_written": applied_paths,
-                "path": str(work.root),
                 "kind": (payload.get("kind") or "repair"),
             }
             self._applied[change_id] = {"workspace": work, "result": result}
@@ -193,17 +247,26 @@ class DevEngine:
     def run_tests(self, change_id: str, targets: Optional[list[str]] = None) -> dict[str, Any]:
         """Uruchom testy na kopii zmiany. Zwraca prawdziwy wynik.
 
-        Wykonanie wymaga potwierdzonej izolacji systemowej. Bez niej silnik
-        zwraca `ran=False` z przyczyną — nie wykonuje niezaufanego kodu.
+        Wykonanie wymaga zarejestrowanego runnera izolacji. Bez niego silnik
+        zwraca `ran=False` ze statusem `blocked_no_isolation` — nie wykonuje
+        niezaufanego kodu i nie deklaruje sukcesu.
         """
         entry = self._applied.get(change_id)
         if not entry:
             return {
                 "ran": False,
                 "passed": False,
+                "status": "not_applied",
                 "error": "Zmiana nie jest zastosowana — brak środowiska testowego",
             }
-        work: ControlledWorkspace = entry["workspace"]
+        work = entry.get("workspace")
+        if work is None:
+            return {
+                "ran": False,
+                "passed": False,
+                "status": "blocked_no_isolation",
+                "error": "Workspace zmiany jest niedostępny po restarcie.",
+            }
         engine = TestEngine(work.root, timeout=self.test_timeout)
         compile_result = engine.compile_preflight()
         if not compile_result.passed:
@@ -294,21 +357,29 @@ class DevEngine:
                 ),
             }
 
-        work: ControlledWorkspace = entry["workspace"] if entry else ControlledWorkspace.create_temp(
-            prefix="nexus-dev-rollback-"
-        )
+        work = entry.get("workspace") if entry else None
+        if work is None:
+            work = ControlledWorkspace.create_temp(prefix="nexus-dev-rollback-")
         result = self.rollbacks.rollback(change_id, work)
         work.remove()
         self._applied.pop(change_id, None)
         if result.get("rolled_back"):
             self.approvals.mark_rolled_back(change_id)
+            self.rollback_store.forget_snapshot(change_id)
         return result
 
     # -- raport ----------------------------------------------------------
     def status(self) -> dict[str, Any]:
+        """Status silnika dla API.
+
+        Bezpieczeństwo: absolutna ścieżka workspace nie jest ujawniana
+        klientowi. Zwracamy znacznik "(redacted)" — dane potrzebne do
+        działania (gałąź, commit, moduły, liczba oczekujących zmian)
+        pozostają dostępne.
+        """
         diag = self.collector.collect()
         return {
-            "workspace": str(self.workspace),
+            "workspace": "(redacted)",
             "branch": diag.current_branch,
             "head": diag.head_commit,
             "git_available": diag.git_available,
