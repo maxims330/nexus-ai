@@ -30,6 +30,12 @@ class TestRuntimeFixes(unittest.TestCase):
         self.assertIn("nexus-native-crash.log", src)
         self.assertIn("all_threads=True", src)
 
+    def test_entry_point_does_not_write_to_home_before_app_initialization(self):
+        src = (ROOT / "main.py").read_text(encoding="utf-8")
+        self.assertIn("Do not touch HOME or create files at import time", src)
+        self.assertNotIn("Path.home()", src)
+        self.assertNotIn("faulthandler.enable", src)
+
     def test_main_installs_runtime_last(self):
         """RuntimeFixesMixin must win over earlier mixins via last setattr."""
         src = (ROOT / "main.py").read_text(encoding="utf-8")
