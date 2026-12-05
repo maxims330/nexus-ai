@@ -179,7 +179,7 @@ jobs:
 
       - name: Prepare stable Android SDK packages
         run: |
-          set -euo pipefail
+          set -eu
           SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
           SYSTEM_SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$SYSTEM_SDK/cmdline-tools/latest/bin/sdkmanager"
@@ -191,7 +191,8 @@ jobs:
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-          ln -sf "$SDKMANAGER" "$SDK_ROOT/tools/bin/sdkmanager"
+          printf '#!/usr/bin/env bash\\nexec "%s" "$@"\\n' "$SDKMANAGER" > "$SDK_ROOT/tools/bin/sdkmanager"
+          chmod +x "$SDK_ROOT/tools/bin/sdkmanager"
           test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
           test -x "$SDK_ROOT/platform-tools/adb"
           echo "APP_ANDROID_SDK_PATH=$SDK_ROOT" >> "$GITHUB_ENV"
