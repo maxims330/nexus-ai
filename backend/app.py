@@ -169,6 +169,11 @@ def get_nexus_core() -> NexusCore:
 
 
 def _ghost_hand_status() -> dict:
+    """Stan Ghost Hand — dane wewnętrzne, NIE ujawniane w /health.
+
+    Zawiera ścieżkę workspace i nazwę gałęzi, więc nie może trafić do
+    publicznego endpointu. Zachowane dla diagnostyki wewnętrznej.
+    """
     workspace = Path(__file__).resolve().parent.parent
     git_available = (workspace / ".git").exists()
     github_token_configured = bool(os.environ.get("NEXUS_GITHUB_TOKEN", "").strip())
@@ -198,6 +203,7 @@ def _ghost_hand_status() -> dict:
 
 
 def _core_status() -> dict:
+    """Stan NEXUS CORE — dane wewnętrzne, NIE ujawniane w /health."""
     try:
         nexus = get_nexus_core()
     except (ValueError, TypeError):
@@ -217,14 +223,9 @@ def _core_status() -> dict:
 
 
 def _dev_status() -> dict:
-    """Ogólny status techniczny NEXUS DEV dla publicznego /health.
+    """Stan silnika NEXUS DEV — używany przez chroniony /dev/status.
 
-    Bezpieczeństwo: /health jest endpointem BEZ autoryzacji, więc zwraca
-    wyłącznie ogólny stan techniczny. Informacje operacyjne — dostępność
-    modelu i liczba zmian oczekujących na zatwierdzenie — NIE są tu
-    ujawniane; są dostępne pod chronionym /dev/status. Nie ujawniamy też
-    wyjątków, ścieżek ani tokenów. Przyczynę awarii zapisujemy wyłącznie
-    w logu serwera jako WARNING.
+    Nie jest dołączany do publicznego /health.
     """
     try:
         from nexus_dev.manager import get_dev_engine
@@ -246,17 +247,26 @@ def _dev_status() -> dict:
 
 @app.get("/health")
 def health():
-    payload = {
+    """Publiczny status usługi — wyłącznie minimum techniczne.
+
+    Bezpieczeństwo: /health jest endpointem BEZ autoryzacji. Zwracamy tylko
+    nazwę usługi i wersję API, żeby monitoring mógł sprawdzić żywotność.
+    Celowo NIE ujawniamy tu:
+      * stanu NEXUS CORE (`_core_status`) — liczby providerów i konfiguracji,
+      * stanu Ghost Hand (`_ghost_hand_status`) — gałęzi, dostępności Git,
+      * stanu silnika DEV (`_dev_status`),
+      * informacji o konfiguracji tokenu klienta.
+
+    Dane diagnostyczne pozostają dostępne pod chronionymi endpointami:
+    `/dev/status` dla silnika rozwoju. Funkcje `_core_status`,
+    `_ghost_hand_status` i `_dev_status` zachowujemy — są używane wewnętrznie
+    i przez chronione endpointy.
+    """
+    return {
         "status": "ok",
         "service": "nexus-ai",
-        "engine": "NEXUS CORE",
         "api_version": app.version,
-        "client_auth_configured": len(os.environ.get("NEXUS_CLIENT_TOKEN", "").strip()) >= 32,
     }
-    payload.update(_core_status())
-    payload.update(_ghost_hand_status())
-    payload.update(_dev_status())
-    return payload
 
 
 
