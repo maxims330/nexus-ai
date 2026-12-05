@@ -3,7 +3,7 @@
 Wszystkie zmiany plików przechodzą przez ten moduł. Jego zadania:
 
 * odrzucać ścieżki absolutne i wychodzące poza workspace (path traversal),
-* odrzucać dowiązania symboliczne wskazujące poza workspace,
+* odrzucać dowiązania symboliczne — zarówno root, jak i komponenty pośrednie,
 * ograniczać zapisy do jawnie dozwolonych prefiksów,
 * pilnować limitu rozmiaru pojedynczego pliku i całej zmiany.
 
@@ -79,17 +79,55 @@ def is_allowed_target(relative: str) -> bool:
     return any(relative.startswith(prefix) for prefix in ALLOWED_PREFIXES)
 
 
+def _reject_symlinked_components(path: Path) -> None:
+    """Odrzuć ścieżkę, której dowolny istniejący komponent jest dowiązaniem.
+
+    Sprawdza kolejne prefiksy ścieżki od korzenia systemu. Dzięki temu
+    pośredni katalog będący dowiązaniem (np. /tmp/link/proj) nie przejdzie
+    niezauważony, nawet jeśli sam końcowy element nie jest dowiązaniem.
+    """
+    stack: list[Path] = []
+    probe = path
+    while True:
+        stack.append(probe)
+        parent = probe.parent
+        if parent == probe:
+            break
+        probe = parent
+    for component in reversed(stack):
+        if component.is_symlink():
+            raise WorkspaceViolation(
+                "Komponent ścieżki jest dowiązaniem: " + str(component)
+            )
+
+
 class ControlledWorkspace:
     """Izolowany katalog roboczy, w którym silnik może zapisywać pliki."""
 
     def __init__(self, root: Path, *, create: bool = True) -> None:
-        self.root = Path(root).resolve()
+        """Utwórz kontrolowany katalog roboczy.
+
+        Kolejność walidacji ma znaczenie: sprawdzamy ORYGINALNĄ ścieżkę,
+        zanim ją rozwiążemy. Wcześniejsza wersja wołała `Path(root).resolve()`
+        jako pierwsze, a `resolve()` zamienia dowiązanie na jego cel — przez
+        co porównanie „real != self.root" nigdy nie wykrywało root-symlinka.
+        """
+        original = Path(root)
+        # 1. Sprawdź oryginał, zanim cokolwiek rozwiążemy.
+        if original.is_symlink():
+            raise WorkspaceViolation(
+                "Katalog roboczy jest dowiązaniem: " + str(original)
+            )
+        # 2. Sprawdź dowiązania na pośrednich komponentach oryginalnej ścieżki.
+        _reject_symlinked_components(original)
+        # 3. Dopiero teraz rozwiązujemy ścieżkę.
+        self.root = original.resolve()
         if create:
             self.root.mkdir(parents=True, exist_ok=True)
         if not self.root.is_dir():
             raise WorkspaceViolation("Katalog roboczy nie istnieje: " + str(self.root))
-        real = self.root.resolve(strict=True)
-        if real != self.root:
+        # 4. Kontrola po utworzeniu: gdyby katalog powstał jako dowiązanie.
+        if self.root.is_symlink():
             raise WorkspaceViolation("Katalog roboczy jest dowiązaniem: " + str(self.root))
 
     @classmethod
