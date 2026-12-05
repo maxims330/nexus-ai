@@ -25,7 +25,7 @@ class ResolveClientIPTests(unittest.TestCase):
                 "192.0.2.10", "198.51.100.7, 203.0.113.8, 203.0.113.9",
                 trust_proxy=True, trusted_hops=2,
             ),
-            "198.51.100.7",
+            "203.0.113.8",
         )
 
     def test_rejects_spoofed_leftmost_entry(self):
@@ -53,7 +53,7 @@ class ResolveClientIPTests(unittest.TestCase):
     def test_falls_back_when_selected_address_is_invalid(self):
         self.assertEqual(
             resolve_client_ip(
-                "192.0.2.10", "not-an-ip, 203.0.113.8",
+                "192.0.2.10", "203.0.113.8, not-an-ip",
                 trust_proxy=True, trusted_hops=1,
             ),
             "192.0.2.10",
@@ -65,7 +65,7 @@ class ResolveClientIPTests(unittest.TestCase):
                 "2001:0db8::1", "2001:db8::2, 2001:db8::3",
                 trust_proxy=True, trusted_hops=1,
             ),
-            "2001:db8::2",
+            "2001:db8::3",
         )
 
     def test_invalid_peer_becomes_unknown(self):
