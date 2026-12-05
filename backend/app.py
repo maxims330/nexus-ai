@@ -21,7 +21,7 @@ from nexus_ghost.chat_integration import handle_ghost_hand_message
 from nexus_ghost.manager import get_manager
 from nexus_ghost.sessions import get_session_manager
 
-app = FastAPI(title="NEXUS AI Backend", version="0.5.0")
+app = FastAPI(title="NEXUS AI Backend", version="0.6.0")
 app.include_router(dev_router)
 logger = logging.getLogger("nexus.backend")
 
@@ -35,9 +35,26 @@ def _client_auth_error(provided_token: str | None):
     return None
 
 
+_PROTECTED_EXACT_PATHS = {"/chat", "/models", "/ghost/session"}
+_PROTECTED_PATH_PREFIXES = ("/dev/",)
+
+
+def _is_protected_path(path: str) -> bool:
+    """Czy ścieżka wymaga tokenu klienta.
+
+    Prefiks /dev/ obejmuje cały silnik rozwoju. Dopasowanie po prefiksie jest
+    celowe: każdy endpoint /dev/* jest chroniony automatycznie, zamiast
+    zależeć od ręcznego dopisania ścieżki do zbioru. Bez tego /dev/approve
+    i /dev/rollback przyjmowałyby żądania bez autoryzacji.
+    """
+    if path in _PROTECTED_EXACT_PATHS:
+        return True
+    return any(path.startswith(prefix) for prefix in _PROTECTED_PATH_PREFIXES)
+
+
 @app.middleware("http")
 async def enforce_client_auth(request: Request, call_next):
-    if request.url.path in {"/chat", "/models", "/ghost/session"} or request.url.path.startswith("/dev/"):
+    if _is_protected_path(request.url.path):
         failure = _client_auth_error(request.headers.get("x-nexus-client-token"))
         if failure:
             status_code, detail = failure
@@ -199,6 +216,39 @@ def _core_status() -> dict:
     }
 
 
+def _dev_status() -> dict:
+    """Ogólny status inicjalizacji NEXUS DEV dla /health.
+
+    Bezpieczeństwo: zwracamy wyłącznie ogólny stan (gotowe / niegotowe)
+    oraz listę modułów. Nie ujawniamy wyjątków, ścieżek, tokenów ani
+    żadnych szczegółów wewnętrznych. Przyczynę awarii zapisujemy wyłącznie
+    w logu serwera jako WARNING.
+    """
+    try:
+        from nexus_dev.manager import get_dev_engine
+
+        engine = get_dev_engine(Path(__file__).resolve().parent.parent)
+        preview = engine.status()
+    except Exception as exc:
+        logger.warning(
+            "NEXUS DEV engine failed to initialise: %s", type(exc).__name__
+        )
+        # Wymóg bezpieczeństwa: /health zwraca wyłącznie ogólny stan.
+        # Bez nazw wyjątków, ścieżek, tokenów ani szczegółów wewnętrznych.
+        return {
+            "dev_engine_ready": False,
+            "dev_modules": [],
+            "dev_auth_enforced": True,
+        }
+    return {
+        "dev_engine_ready": True,
+        "dev_modules": preview.get("modules", []),
+        "dev_model_available": bool(preview.get("model_available")),
+        "dev_pending_approvals": len(preview.get("pending_approvals", []) or []),
+        "dev_auth_enforced": True,
+    }
+
+
 @app.get("/health")
 def health():
     payload = {
@@ -210,6 +260,7 @@ def health():
     }
     payload.update(_core_status())
     payload.update(_ghost_hand_status())
+    payload.update(_dev_status())
     return payload
 
 
