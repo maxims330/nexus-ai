@@ -9,6 +9,7 @@ Zasady, których ten moduł pilnuje:
 * token zatwierdzenia jest wymagany do zastosowania zmiany,
 * zmiana treści unieważnia zgodę (sprawdzane w ApprovalStore),
 * odrzuconej zmiany nie można ponownie zatwierdzić,
+* wycofanie zmiany wymaga tokenu, którym została zatwierdzona,
 * tokenów nie logujemy i nie zwracamy w ponownym żądaniu.
 """
 
@@ -78,6 +79,18 @@ class ChangeOnlyRequest(BaseModel):
     targets: list[str] = Field(default_factory=list, max_length=20)
 
 
+class RollbackRequest(BaseModel):
+    """Żądanie wycofania zmiany.
+
+    Token jest obowiązkowy i musi być tym samym tokenem, którym zmiana
+    została zatwierdzona. Bez niego posiadacz tokenu klienta mógłby wycofać
+    cudzą zmianę, znając jedynie jej `change_id`.
+    """
+
+    change_id: str = Field(min_length=1, max_length=64)
+    token: str = Field(min_length=8, max_length=256)
+
+
 class TestsRequest(BaseModel):
     change_id: str = Field(min_length=1, max_length=64)
     targets: list[str] = Field(default_factory=list, max_length=20)
@@ -102,6 +115,12 @@ def _engine_error(exc: Exception) -> HTTPException:
 
 @router.get("/status")
 def dev_status(request: Request) -> dict[str, Any]:
+    """Pełny status silnika — wyłącznie dla uwierzytelnionego klienta.
+
+    Informacje operacyjne (`model_available`, `pending_approvals`) są tu,
+    a nie w publicznym /health, żeby nie ujawniać rozpoznania systemu
+    nieuwierzytelnionemu klientowi.
+    """
     engine = get_engine()
     status = engine.status()
     status["auth_enforced"] = True
@@ -173,10 +192,16 @@ def dev_tests(body: TestsRequest, request: Request) -> dict[str, Any]:
 
 
 @router.post("/rollback")
-def dev_rollback(body: ChangeOnlyRequest, request: Request) -> dict[str, Any]:
+def dev_rollback(body: RollbackRequest, request: Request) -> dict[str, Any]:
+    """Wycofaj zmianę w izolowanym workspace.
+
+    Wymaga tokenu zatwierdzenia tej konkretnej zmiany. `force=True` nie jest
+    i nie będzie wystawiane przez HTTP — ta ścieżka istnieje wyłącznie dla
+    wywołań wewnętrznych.
+    """
     engine = get_engine()
     try:
-        return engine.rollback(body.change_id)
+        return engine.rollback(body.change_id, body.token)
     except Exception as exc:
         raise _engine_error(exc) from exc
 
