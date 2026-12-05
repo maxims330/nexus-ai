@@ -22,6 +22,7 @@ from nexus_ui.file_payload import build_chat_attachments
 from nexus_ui.reply_quality import is_usable_reply, normalize_reply
 from nexus_ui.storage import DEFAULT_SETTINGS, save_json
 from nexus_ui.themes import THEMES, normalize_theme
+from nexus_ui.diagnostics import redact_diagnostic_text as _redact_diagnostic_text
 
 
 class RuntimeFixesMixin:
@@ -33,11 +34,13 @@ class RuntimeFixesMixin:
         runtime_path = getattr(self, "runtime_log_path", None)
         if runtime_path:
             candidates.append(("runtime", Path(runtime_path)))
-        data_dir = Path(getattr(self, "user_data_dir", "."))
-        candidates.extend((
-            ("python-crash", data_dir / "nexus-crash.log"),
-            ("native-crash", data_dir / "nexus-native-crash.log"),
-        ))
+        raw_data_dir = getattr(self, "user_data_dir", None)
+        if raw_data_dir:
+            data_dir = Path(raw_data_dir)
+            candidates.extend((
+                ("python-crash", data_dir / "nexus-crash.log"),
+                ("native-crash", data_dir / "nexus-native-crash.log"),
+            ))
         chunks = []
         remaining = max(0, min(int(limit), 18000))
         for label, path in candidates:
@@ -50,18 +53,7 @@ class RuntimeFixesMixin:
                     content = handle.read()[-tail_size:]
                 if not content.strip():
                     continue
-                content = re.sub(
-                    r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+",
-                    r"\1[REDACTED]", content,
-                )
-                content = re.sub(
-                    r"(?i)((?:api[_-]?key|token|password|secret)\s*[:=]\s*)[^\s,;]+",
-                    r"\1[REDACTED]", content,
-                )
-                content = re.sub(
-                    r"(?i)\b(?:sk-[a-zA-Z0-9_-]{8,}|or-v1-[a-zA-Z0-9_-]{8,}|gsk_[a-zA-Z0-9_-]{8,}|xai-[a-zA-Z0-9_-]{8,})\b",
-                    "[REDACTED]", content,
-                )
+                content = _redact_diagnostic_text(content)
                 chunks.append("=== {} ===\n{}".format(label, content))
                 remaining -= len(content)
             except (OSError, ValueError):
@@ -120,7 +112,7 @@ class RuntimeFixesMixin:
         content = BoxLayout(orientation="vertical", padding=12, spacing=8)
         popup = Factory.NexusPopup(
             title="Dodaj załącznik", content=content,
-            size_hint=(0.9, None), height=dp(250)
+            size_hint=(0.9, None), height=dp(310)
         )
 
         def on_picked(items):
@@ -155,6 +147,7 @@ class RuntimeFixesMixin:
         for label, handler, accent in (
             ("＋  Zdjęcie z urządzenia", pick_image, True),
             ("▤  Dokument lub plik", pick_any, False),
+            ("ℹ  Raport diagnostyczny", lambda *_: (popup.dismiss(), self._write_diagnostic_report_from_menu()), False),
             ("Anuluj", lambda *_: popup.dismiss(), False),
         ):
             b = Factory.NexusButton(
@@ -451,3 +444,60 @@ class RuntimeFixesMixin:
             Clock.schedule_once(
                 lambda _dt, e=str(exc)[:180]: self._show_error("Błąd: " + e), 0
             )
+
+
+    def _write_diagnostic_report_from_menu(self) -> str:
+        """Create a report and show an accurate result instead of a false success."""
+        report_path = self.write_device_diagnostic_report()
+        if report_path:
+            self.popup(
+                "Diagnostyka",
+                "Raport zapisany w prywatnym katalogu aplikacji jako nexus-diagnostic-report.txt.",
+            )
+        else:
+            self.popup(
+                "Diagnostyka",
+                "Nie udało się zapisać raportu. Sprawdź wolne miejsce i uprawnienia aplikacji.",
+            )
+        return report_path
+
+
+    def write_device_diagnostic_report(self) -> str:
+        """Write a redacted diagnostic summary to the private data directory.
+
+        The report contains no secrets and is intended for later collection
+        via adb or file share if the user encounters issues on HyperOS 3.
+        """
+        from datetime import datetime, timezone
+        raw_data_dir = getattr(self, "user_data_dir", None)
+        if not raw_data_dir:
+            logging.getLogger("NEXUS.runtime").error(
+                "Cannot write diagnostic report: private app data directory is unavailable"
+            )
+            return ""
+        data_dir = Path(raw_data_dir)
+        data_dir.mkdir(parents=True, exist_ok=True)
+        report_path = data_dir / "nexus-diagnostic-report.txt"
+        lines = [
+            "NEXUS AI Device Diagnostic Report",
+            "Generated: {}".format(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")),
+            "Package: app.nexusai.mobile",
+            "Backend URL configured: {}".format(
+                "yes" if str(getattr(self, "settings", {}).get("api_url", "")).startswith("https://") else "no"
+            ),
+            "Client token present: {}".format(
+                "yes" if str(getattr(self, "settings", {}).get("client_token", "")).strip() else "no"
+            ),
+            "Multi-Brain: disabled (zero-cost independent groups not verified)",
+            "",
+            "--- Local crash diagnostics (redacted) ---",
+            self._collect_local_crash_diagnostics(limit=8000) or "(none)",
+        ]
+        content = _redact_diagnostic_text("\n".join(lines))
+        try:
+            report_path.write_text(content, encoding="utf-8")
+            logging.getLogger("NEXUS.runtime").info("Wrote diagnostic report to %s", report_path.name)
+            return str(report_path)
+        except OSError as exc:
+            logging.getLogger("NEXUS.runtime").exception("Could not write diagnostic report")
+            return ""

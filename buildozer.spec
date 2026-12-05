@@ -19,8 +19,12 @@ android.api = 35
 android.minapi = 24
 android.archs = arm64-v8a
 android.accept_sdk_license = True
+# CI installs stable SDK packages in Buildozer's own SDK root.
+android.skip_update = True
 
 p4a.branch = develop
+# Pin the upstream fix for Android wheel installation (charset-normalizer).
+p4a.commit = 5865575d81d53617784428ee29f57be2716311ea
 
 [buildozer]
 log_level = 2

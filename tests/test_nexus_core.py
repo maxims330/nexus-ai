@@ -15,10 +15,10 @@ class NexusCoreTests(unittest.TestCase):
         )
 
 
-    def test_rejects_groq_even_when_marked_free_tier(self):
+    def test_rejects_unlisted_groq_model_even_when_marked_free_tier(self):
         groq = ProviderConfig(
             "groq", "https://api.groq.com/openai/v1", "key",
-            "openai/gpt-oss-20b", free_tier_only=True,
+            "model-not-on-nexus-free-allowlist", free_tier_only=True,
         )
         with self.assertRaisesRegex(ValueError, "allowlist"):
             NexusCore([groq])

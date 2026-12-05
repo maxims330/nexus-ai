@@ -4,7 +4,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: nexus-apk-${{ github.event.pull_request.head.ref || github.ref_name }}
+  # Keep each commit's verification run; a later push must not cancel the APK build.
+  group: nexus-apk-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 on:
@@ -27,6 +28,7 @@ on:
       - feature/nexus-personality-v1
       - feature/nexus-models-ghost-hand
       - fix/chat-keyboard-ux
+      - "fix/**"
 
 jobs:
   build:
@@ -56,6 +58,28 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Prepare Buildozer SDK with stable components
+        run: |
+          SDK_SOURCE="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_SOURCE"
+          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+          CMDLINE_TOOLS_DIR="$(find "$SDK_SOURCE/cmdline-tools" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$CMDLINE_TOOLS_DIR"
+          TOOLS_VERSION="${CMDLINE_TOOLS_DIR##*/}"
+          mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/tools/bin"
+          ln -sfn "$CMDLINE_TOOLS_DIR" "$SDK_ROOT/cmdline-tools/$TOOLS_VERSION"
+          ln -sfn "$CMDLINE_TOOLS_DIR" "$SDK_ROOT/cmdline-tools/latest"
+          ln -sfn "$CMDLINE_TOOLS_DIR/bin/sdkmanager" "$SDK_ROOT/tools/bin/sdkmanager"
+          yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses
+          yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
+          "$SDK_ROOT/tools/bin/sdkmanager" --version
 
       - name: Verify repository source
         run: |
@@ -170,6 +194,31 @@ jobs:
             libncurses5-dev libncursesw5-dev \
             libtinfo5
 
+      - name: Restore persistent debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: nexus-ai-debug-keystore-v1
+
+      - name: Ensure persistent Android debug signing key exists
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          keytool -list -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey
+          test -s "$HOME/.android/debug.keystore"
+
       - name: Install Buildozer
         run: |
           python -m venv .venv
@@ -180,6 +229,8 @@ jobs:
       - name: Build Android APK
         run: |
           . .venv/bin/activate
+          export ANDROID_HOME="$HOME/.buildozer/android/platform/android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
           java -version
           buildozer android debug
         env:
@@ -188,7 +239,7 @@ jobs:
       - name: Verify APK package, permissions, and signature
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROIDSDK:-$HOME/.buildozer/android/platform/android-sdk}}"
+          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
           BUILD_TOOLS="$SDK_ROOT/build-tools"
           APKSIGNER="$(find "$BUILD_TOOLS" -type f -name apksigner -perm -u+x | sort -V | tail -n 1)"
           AAPT="$(find "$BUILD_TOOLS" -type f -name aapt -perm -u+x | sort -V | tail -n 1)"

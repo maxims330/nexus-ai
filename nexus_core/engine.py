@@ -16,7 +16,22 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 
-_FREE_HOSTS = {"openrouter.ai"}
+_FREE_HOSTS = {
+    "openrouter.ai",
+    "api.groq.com",
+    "api.cloudflare.com",
+}
+_GROQ_FREE_MODELS = {
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+}
+_CLOUDFLARE_FREE_MODELS = {
+    "@cf/google/gemma-4-26b-a4b-it",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/openai/gpt-oss-20b",
+    "@cf/qwen/qwen3.8-27b",
+}
 _ALLOWED_HOSTS = _FREE_HOSTS
 
 
@@ -25,6 +40,17 @@ _FREE_TIER_NOTICE = (
     "Działa na modelach skonfigurowanych na serwerze. "
     "Obowiązują limity darmowych endpointów i dostępność dostawców może się zmieniać."
 )
+
+def _sanitize_provider_error(message: str, max_len: int = 400) -> str:
+    """Keep useful provider diagnostics while preventing credentials leaking to clients."""
+    safe = (message or "").replace("\r", " ").replace("\n", " ").strip()
+    if not safe:
+        return "provider request failed"
+    safe = re.sub(r"(?i)(bearer\s+)\S+", r"\1[REDACTED]", safe)
+    safe = re.sub(r"(?i)(authorization\s*[:=]\s*)\S+", r"\1[REDACTED]", safe)
+    safe = re.sub(r"(?i)((?:api[_-]?key|token|secret|password)\s*[:=]\s*)\S+", r"\1[REDACTED]", safe)
+    safe = re.sub(r"(?i)\b(?:sk-|or-v1-|gsk_|xai-)[a-zA-Z0-9_-]{8,}", "[REDACTED]", safe)
+    return safe[:max_len]
 
 
 @dataclass(frozen=True)
@@ -57,6 +83,22 @@ class ProviderConfig:
             self.model.endswith(":free") or self.model == "openrouter/free"
         ):
             raise ValueError("OpenRouter model must be a :free model or openrouter/free")
+        if host == "api.groq.com" and self.model not in _GROQ_FREE_MODELS:
+            raise ValueError("Groq model is not on the verified free-model allowlist")
+        if host == "api.cloudflare.com":
+            if self.model not in _CLOUDFLARE_FREE_MODELS:
+                raise ValueError("Cloudflare model is not on the verified free-model allowlist")
+            path_parts = parsed.path.strip("/").split("/")
+            account_id = path_parts[3] if len(path_parts) == 6 else ""
+            if (
+                len(path_parts) != 6
+                or path_parts[:3] != ["client", "v4", "accounts"]
+                or path_parts[4:] != ["ai", "v1"]
+                or not re.fullmatch(r"[a-fA-F0-9]{32}", account_id)
+            ):
+                raise ValueError(
+                    "Cloudflare base_url must contain a valid 32-character account ID and end in /ai/v1"
+                )
 
 
 class NexusCoreError(RuntimeError):
@@ -77,6 +119,9 @@ class NexusCore:
         self.judge_provider = judge_provider
         self.max_tokens = max_tokens
         self.skipped = list(skipped or [])
+        # Lazy import to avoid circular dependency
+        from nexus_core.smart_router import SmartRouter
+        self.router = SmartRouter(self.providers)
         if not self.providers:
             raise ValueError("Configure at least one model with a non-empty API key")
         if len({p.name for p in self.providers}) != len(self.providers):
@@ -262,14 +307,18 @@ class NexusCore:
 
     def list_models(self) -> List[Dict[str, Any]]:
         out = []
+        router_status = self.router.status_summary()
         for provider in self.providers:
             host = (urlparse(provider.base_url).hostname or "configured").lower()
+            health = router_status.get(provider.name, {})
             out.append(
                 {
                     "id": provider.name,
                     "name": provider.name,
                     "model": provider.model,
                     "provider": host,
+                    "independent_group": health.get("independent_group", host),
+                    "router_health": health,
                     "supports_vision": bool(provider.supports_vision),
                     "free_tier_only": bool(provider.free_tier_only),
                 }
@@ -321,47 +370,26 @@ class NexusCore:
                 raise NexusCoreError("Selected model is not configured on this NEXUS server")
 
         is_multimodal = isinstance(user_content, list)
-        vision_providers = [p for p in self.providers if bool(getattr(p, "supports_vision", False))]
-        if is_multimodal:
-            if selected_provider is not None and not bool(getattr(selected_provider, "supports_vision", False)):
-                raise NexusCoreError(
-                    "Wybrany model nie obsługuje analizy obrazów. Wybierz model z obsługą vision lub tryb automatyczny."
-                )
-            if selected_provider is None and not vision_providers:
-                raise NexusCoreError(
-                    "Na serwerze nie skonfigurowano modelu z obsługą obrazów."
-                )
-            eligible_providers = [selected_provider] if selected_provider else vision_providers
-            if multi_brain:
-                selected_providers = []
-                seen_hosts = set()
-                for candidate in eligible_providers:
-                    candidate_host = (urlparse(candidate.base_url).hostname or "").lower()
-                    if candidate_host in seen_hosts:
-                        continue
-                    selected_providers.append(candidate)
-                    seen_hosts.add(candidate_host)
-                    if len(selected_providers) >= 3:
-                        break
-            else:
-                selected_providers = eligible_providers[:1]
-        elif selected_provider is not None:
+        if is_multimodal and selected_provider is not None and not selected_provider.supports_vision:
+            raise NexusCoreError(
+                "Wybrany model nie obsługuje analizy obrazów. Wybierz model z obsługą vision lub tryb automatyczny."
+            )
+
+        if selected_provider is not None:
+            # Explicit model selection is intentional and never silently switches providers.
             selected_providers = [selected_provider]
-        elif multi_brain or self._needs_deep_analysis(question):
-            # Multi-Brain means independent providers, not several model IDs
-            # sharing one vendor quota. Use at most one route per host.
-            selected_providers = []
-            seen_hosts = set()
-            for candidate in self.providers:
-                candidate_host = (urlparse(candidate.base_url).hostname or "").lower()
-                if candidate_host in seen_hosts:
-                    continue
-                selected_providers.append(candidate)
-                seen_hosts.add(candidate_host)
-                if len(selected_providers) >= 3:
-                    break
         else:
-            selected_providers = self.providers[:1]
+            needs_multiple_brains = multi_brain or self._needs_deep_analysis(question)
+            selected_providers = self.router.select_for_request(
+                require_vision=is_multimodal,
+                max_attempts=3 if needs_multiple_brains else 1,
+                independent_only=needs_multiple_brains,
+            )
+            if not selected_providers:
+                if is_multimodal:
+                    raise NexusCoreError("Brak dostępnego modelu vision poza limitem lub okresem przerwy.")
+                raise NexusCoreError("Wszystkie skonfigurowane źródła modeli są obecnie w okresie przerwy.")
+
         tasks = [
             asyncio.to_thread(self._chat_completion, provider, messages, max_tokens)
             for provider in selected_providers
@@ -372,41 +400,36 @@ class NexusCore:
         errors: List[Dict[str, str]] = []
         for provider, result in zip(selected_providers, results):
             if isinstance(result, Exception):
-                errors.append({"model": provider.name, "error": str(result)})
+                err_str = str(result)
+                errors.append({"model": provider.name, "error": _sanitize_provider_error(err_str)})
+                self.router.record_result(provider.name, success=False, error=err_str)
             else:
                 answers.append({"model": provider.name, "answer": result})
+                self.router.record_result(provider.name, success=True)
 
-        # Ordinary chat uses one primary model for speed, but a failed primary
-        # must not take down the whole assistant when another provider is configured.
-        # Image requests may only fail over to providers explicitly marked vision-capable.
+        # Automatic requests may fail over only to providers the router currently
+        # considers available. Never bypass an active cooldown when every route is paused.
         if not answers and selected_provider is None:
-            fallback_pool = vision_providers if is_multimodal else self.providers
-            attempted = {p.name for p in selected_providers}
-            attempted_hosts = {
-                (urlparse(p.base_url).hostname or "").lower() for p in selected_providers
-            }
-            # Prefer a genuinely independent provider before trying another model
-            # behind the same gateway and consuming the same shared quota.
-            fallback_order = [
-                p for p in fallback_pool
-                if p.name not in attempted
-                and (urlparse(p.base_url).hostname or "").lower() not in attempted_hosts
-            ] + [
-                p for p in fallback_pool
-                if p.name not in attempted
-                and (urlparse(p.base_url).hostname or "").lower() in attempted_hosts
+            attempted = {provider.name for provider in selected_providers}
+            remaining = [
+                provider for provider in self.router.select_for_request(
+                    require_vision=is_multimodal,
+                    max_attempts=len(self.providers),
+                )
+                if provider.name not in attempted
             ]
-            for provider in fallback_order:
-                if provider.name in attempted:
-                    continue
+            for provider in remaining:
                 try:
                     fallback_answer = await asyncio.to_thread(
                         self._chat_completion, provider, messages, max_tokens
                     )
                 except Exception as err:
-                    errors.append({"model": provider.name, "error": str(err)})
+                    err_str = str(err)
+                    errors.append({"model": provider.name, "error": err_str})
+                    self.router.record_result(provider.name, success=False, error=err_str)
                     continue
                 answers.append({"model": provider.name, "answer": fallback_answer})
+                self.router.record_result(provider.name, success=True)
                 break
 
         if not answers:
@@ -467,12 +490,17 @@ class NexusCore:
             )
             if not (final_answer or "").strip():
                 raise NexusCoreError("Synthesis returned an empty answer")
+            self.router.record_result(judge.name, success=True)
             synthesis_model = judge.name
         except Exception as err:
+            # Synthesis is a real provider request too. Record its result so a
+            # judge-side 429 cools the whole shared quota group just like a
+            # worker-side 429, instead of repeatedly hammering that endpoint.
+            self.router.record_result(judge.name, success=False, error=str(err))
             best = self._pick_best_worker_answer(answers)
             final_answer = best["answer"]
             synthesis_model = None
-            errors.append({"model": "nexus-synthesis", "error": str(err)})
+            errors.append({"model": "nexus-synthesis", "error": _sanitize_provider_error(str(err))})
 
         return {
             "answer": final_answer,
