@@ -8,8 +8,12 @@ Walidator nie uruchamia kodu użytkownika ani modelu. Sprawdza:
   (os.system, shell=True, eval, exec na danych zewnętrznych),
 * to, czy zmiana nie próbuje wejść poza dozwolone katalogi.
 
-Wykryte wzorce nie blokują automatycznie całej zmiany — są raportowane
-jako ustalenia, a decyzja o blokadzie należy do reguł w `apply`.
+Konstrukcje niebezpieczne są wykrywane przez AST, nie przez dopasowanie
+tekstu, i BLOKUJĄ zatwierdzenie zmiany. Dopasowanie tekstowe dawało
+fałszywe trafienia: wzorzec „eval(" występował w komentarzu, w łańcuchu
+albo w nazwie zmiennej i blokował legalny kod. Analiza drzewa składni
+rozpoznaje wyłącznie faktyczne wywołania i wybiera kontekst, a nie samą
+obecność znaków.
 """
 
 from __future__ import annotations
@@ -27,15 +31,38 @@ from nexus_dev.sandbox import (
     normalise_relative_path,
 )
 
-# Wzorce, które w kodzie serwerowym NEXUS-a są traktowane jako podejrzane.
-_SUSPICIOUS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("os.system", re.compile(r"\bos\.system\s*\(")),
+# Wywołania zabronione bezwarunkowo: nazwa kwalifikowana -> etykieta.
+_FORBIDDEN_CALLS: dict[str, str] = {
+    "os.system": "os.system",
+    "os.popen": "os.popen",
+    "os.execv": "os.execv",
+    "os.execl": "os.execl",
+    "os.execvp": "os.execvp",
+    "os.spawnl": "os.spawnl",
+    "os.spawnv": "os.spawnv",
+    "pickle.loads": "pickle.loads",
+    "pickle.load": "pickle.load",
+    "marshal.loads": "marshal.loads",
+    "dill.loads": "dill.loads",
+}
+
+# Wbudowane wywołania zabronione bezwarunkowo.
+_FORBIDDEN_BUILTINS: frozenset[str] = frozenset({"eval", "exec", "compile", "__import__"})
+
+# Funkcje subprocess: dozwolone tylko wtedy, gdy pierwszy argument jest
+# jawną listą/krotką (bez shell). Wywołanie z łańcuchem = powłoka systemowa.
+_SUBPROCESS_FUNCS: frozenset[str] = frozenset({
+    "subprocess.run", "subprocess.call", "subprocess.check_call",
+    "subprocess.check_output", "subprocess.Popen", "subprocess.getoutput",
+    "subprocess.getstatusoutput",
+})
+
+# Wzorce tekstowe pozostawione jako druga linia obrony dla kodu, którego
+# AST nie rozłoży (np. pliki nie-.py, składnia nierozpoznana).
+_TEXT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("shell=True", re.compile(r"shell\s*=\s*True")),
-    ("eval(", re.compile(r"(?<![\w.])eval\s*\(")),
-    ("exec(", re.compile(r"(?<![\w.])exec\s*\(")),
-    ("__import__", re.compile(r"__import__\s*\(")),
+    ("os.system", re.compile(r"\bos\.system\s*\(")),
     ("pickle.loads", re.compile(r"\bpickle\.loads\s*\(")),
-    ("subprocess bez listy", re.compile(r"subprocess\.\w+\(\s*[\"']")),
 )
 
 
@@ -57,6 +84,116 @@ class ValidationReport:
         }
 
 
+def _qualified_name(node: ast.AST) -> str:
+    """Zbuduj nazwę kwalifikowaną dla atrybutu lub nazwy (np. os.system)."""
+    parts: list[str] = []
+    current: ast.AST | None = node
+    while isinstance(current, ast.Attribute):
+        parts.append(current.attr)
+        current = current.value
+    if isinstance(current, ast.Name):
+        parts.append(current.id)
+    return ".".join(reversed(parts))
+
+
+def _is_literal_sequence(node: ast.AST) -> bool:
+    """Czy węzeł jest jawną listą lub krotką (bezpieczna forma argumentów)."""
+    return isinstance(node, (ast.List, ast.Tuple))
+
+
+def analyse_python_safety(relative: str, content: str, report: ValidationReport) -> None:
+    """Wykryj niebezpieczne konstrukcje przez AST i zablokuj zmianę.
+
+    Analiza jest kontekstowa: łańcuch „eval" w komentarzu lub docstringu
+    nie jest wywołaniem i nie blokuje. Dopiero faktyczne wywołanie
+    `eval(...)`, `os.system(...)` albo `subprocess.run("...", shell=True)`
+    ustawia `ok = False`.
+    """
+    try:
+        tree = ast.parse(content, filename=relative)
+    except SyntaxError:
+        # Błąd składni jest raportowany osobno; nie dublujemy komunikatu.
+        return
+    except (ValueError, RecursionError):
+        return
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        line = getattr(node, "lineno", 0)
+        name = _qualified_name(func)
+
+        # 1. Wywołania kwalifikowane zabronione (os.system, pickle.loads, ...)
+        if name in _FORBIDDEN_CALLS:
+            report.ok = False
+            report.errors.append(
+                "{}:{}: zabronione wywołanie '{}'".format(
+                    relative, line, _FORBIDDEN_CALLS[name]
+                )
+            )
+            continue
+
+        # 2. Wbudowane zabronione (eval, exec, compile, __import__)
+        if isinstance(func, ast.Name) and func.id in _FORBIDDEN_BUILTINS:
+            # Bezpieczny wyjątek: compile() na literale stałym jest używany
+            # przez py_compile i wywoływany z listą argumentów; nadal jednak
+            # blokujemy w kodzie generowanym, bo model nie potrzebuje compile.
+            report.ok = False
+            report.errors.append(
+                "{}:{}: zabronione wywołanie wbudowane '{}()'".format(relative, line, func.id)
+            )
+            continue
+
+        # 3. subprocess: dozwolone tylko z jawną listą argumentów i bez shell.
+        if name in _SUBPROCESS_FUNCS:
+            shell_flag = None
+            for keyword in node.keywords:
+                if keyword.arg == "shell":
+                    shell_flag = keyword.value
+            if isinstance(shell_flag, ast.Constant) and shell_flag.value is True:
+                report.ok = False
+                report.errors.append(
+                    "{}:{}: '{}' z shell=True jest zabronione".format(relative, line, name)
+                )
+                continue
+            first = node.args[0] if node.args else None
+            if first is None:
+                continue
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                report.ok = False
+                report.errors.append(
+                    "{}:{}: '{}' wywołane z łańcuchem zamiast listy argumentów".format(
+                        relative, line, name
+                    )
+                )
+            elif not _is_literal_sequence(first):
+                report.warnings.append(
+                    "{}:{}: '{}' z dynamiczną listą argumentów — zweryfikuj ręcznie".format(
+                        relative, line, name
+                    )
+                )
+            continue
+
+        # 4. os.system ukryte za aliasem (np. from os import system; system(...))
+        if isinstance(func, ast.Name) and func.id in {"system", "popen"}:
+            report.warnings.append(
+                "{}:{}: możliwe wywołanie powłoki przez alias '{}()' — zweryfikuj ręcznie".format(
+                    relative, line, func.id
+                )
+            )
+
+
+def scan_suspicious(relative: str, content: str, report: ValidationReport) -> None:
+    """Druga linia obrony: wzorce tekstowe dla treści nierozłożonej przez AST."""
+    for label, pattern in _TEXT_PATTERNS:
+        for match in pattern.finditer(content):
+            line = content.count("\n", 0, match.start()) + 1
+            report.warnings.append(
+                "{}:{}: wzorzec tekstowy '{}'".format(relative, line, label)
+            )
+
+
 def validate_python_syntax(relative: str, content: str, report: ValidationReport) -> None:
     """Sprawdź, czy plik .py jest poprawnym modułem Pythona."""
     try:
@@ -71,17 +208,8 @@ def validate_python_syntax(relative: str, content: str, report: ValidationReport
         report.errors.append("{}: nie można przetworzyć pliku: {}".format(relative, type(exc).__name__))
 
 
-def scan_suspicious(relative: str, content: str, report: ValidationReport) -> None:
-    for label, pattern in _SUSPICIOUS_PATTERNS:
-        for match in pattern.finditer(content):
-            line = content.count("\n", 0, match.start()) + 1
-            report.warnings.append(
-                "{}:{}: wykryto wzorzec '{}'".format(relative, line, label)
-            )
-
-
 def validate_change(files: Mapping[str, str]) -> ValidationReport:
-    """Zwaliduj kompletną zmianę: ścieżki, rozmiar, składnię, wzorce.
+    """Zwaliduj kompletną zmianę: ścieżki, rozmiar, składnię, bezpieczeństwo.
 
     `files` mapuje ścieżkę względną na pełną nową treść pliku.
     """
@@ -119,6 +247,7 @@ def validate_change(files: Mapping[str, str]) -> ValidationReport:
         report.checked_files.append(relative)
         if relative.endswith(".py"):
             validate_python_syntax(relative, content, report)
+            analyse_python_safety(relative, content, report)
             scan_suspicious(relative, content, report)
         elif "\x00" in content:
             report.ok = False
