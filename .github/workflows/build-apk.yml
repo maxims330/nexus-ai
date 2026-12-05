@@ -177,6 +177,26 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install buildozer==1.6.0 legacy-cgi setuptools Cython==0.29.34
 
+      - name: Prepare stable Android SDK packages
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+          SYSTEM_SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$SYSTEM_SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SYSTEM_SDK" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)"
+          fi
+          test -x "$SDKMANAGER"
+          mkdir -p "$SDK_ROOT/tools/bin"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          ln -sf "$SDKMANAGER" "$SDK_ROOT/tools/bin/sdkmanager"
+          test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
+          test -x "$SDK_ROOT/platform-tools/adb"
+          echo "APP_ANDROID_SDK_PATH=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "APP_ANDROID_SKIP_UPDATE=1" >> "$GITHUB_ENV"
+
       - name: Build Android APK
         run: |
           . .venv/bin/activate
