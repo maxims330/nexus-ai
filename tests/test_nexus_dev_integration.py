@@ -1,4 +1,12 @@
-"""Testy integracyjne silnika NEXUS DEV: zatwierdzenie → apply → testy → rollback."""
+"""Testy integracyjne silnika NEXUS DEV: zatwierdzenie → apply → testy → rollback.
+
+UWAGA o workspace: `approve()` celowo NIE zwraca klucza `workspace`
+(redakcja absolutnej ścieżki). Testy czytają stan wewnętrzny silnika
+przez `engine._applied[change_id]["workspace"].root`.
+
+UWAGA o rollbacku: rollback wymaga tokenu zatwierdzenia tej samej zmiany.
+Testy przekazują ten sam token — autoryzacja nie jest omijana.
+"""
 
 import sys
 from pathlib import Path
@@ -9,6 +17,17 @@ import pytest
 
 from nexus_dev.errors import ApprovalInvalid, ApprovalRequired, ContentChanged
 from nexus_dev.manager import DevEngine
+
+
+def _applied_root(engine, change_id):
+    """Katalog roboczy zmiany z wewnętrznego stanu silnika.
+
+    `assert entry is not None` daje czytelny komunikat, gdy po restarcie
+    workspace zniknął — zamiast `AttributeError` z `NoneType`.
+    """
+    entry = engine._applied[change_id]["workspace"]
+    assert entry is not None, "workspace zmiany nie istnieje — rollback niemożliwy"
+    return entry.root
 
 
 @pytest.fixture()
@@ -39,7 +58,10 @@ def test_approve_applies_change_in_isolated_workspace(engine):
     token, change_id = _seed(engine, {"backend/app.py": "NEW = 2\n"})
     result = engine.approve(change_id, token)
     assert result["applied"] is True
-    applied = Path(result["workspace"]) / "backend" / "app.py"
+    # Redakcja: ścieżka robocza nie może wyciekać przez odpowiedź API.
+    assert "workspace" not in result
+    assert "workspace_id" in result
+    applied = _applied_root(engine, change_id) / "backend" / "app.py"
     assert applied.read_text(encoding="utf-8") == "NEW = 2\n"
     # Oryginalny projekt pozostaje nietknięty.
     assert (engine.workspace / "backend" / "app.py").read_text(encoding="utf-8") == "OLD = 1\n"
@@ -87,16 +109,77 @@ def test_rejected_change_never_applies(engine):
 def test_rollback_restores_previous_state(engine):
     token, change_id = _seed(engine, {"backend/app.py": "NEW = 2\n"})
     result = engine.approve(change_id, token)
-    ws = Path(result["workspace"])
+    assert "workspace" not in result
+    ws = _applied_root(engine, change_id)
     assert (ws / "backend" / "app.py").read_text(encoding="utf-8") == "NEW = 2\n"
-    rolled = engine.rollback(change_id)
+    # Rollback wymaga tokenu zatwierdzenia tej samej zmiany.
+    rolled = engine.rollback(change_id, token)
     assert rolled["rolled_back"] is True
     assert "backend/app.py" in rolled["restored"]
     assert not ws.exists()
 
 
+def test_rollback_without_valid_token_changes_nothing(engine):
+    """Regresja: brak prawidłowego tokenu nie może zmienić stanu.
+
+    Wymagania:
+    * `rolled_back` jest False,
+    * zawartość workspace pozostaje niezmieniona,
+    * snapshot pozostaje zapisany — odmowa nie niszczy stanu rollbacku.
+    """
+    token, change_id = _seed(engine, {"backend/app.py": "NEW = 2\n"})
+    engine.approve(change_id, token)
+    ws = _applied_root(engine, change_id)
+    before = (ws / "backend" / "app.py").read_text(encoding="utf-8")
+
+    refused = engine.rollback(change_id, "zly-token-000000")
+
+    assert refused["rolled_back"] is False
+    assert ws.exists(), "odmowa rollbacku nie może usuwać workspace"
+    assert (ws / "backend" / "app.py").read_text(encoding="utf-8") == before
+    assert engine.rollback_store.load_snapshot(change_id) is not None, (
+        "odmowa rollbacku nie może usuwać snapshotu"
+    )
+
+    # Poprawny token nadal działa — odmowa nie zużyła uprawnienia.
+    rolled = engine.rollback(change_id, token)
+    assert rolled["rolled_back"] is True
+
+
+def test_rollback_without_token_at_all_changes_nothing(engine):
+    """Brak tokenu (domyślny pusty) również musi być odrzucony."""
+    token, change_id = _seed(engine, {"backend/app.py": "NEW = 2\n"})
+    engine.approve(change_id, token)
+    ws = _applied_root(engine, change_id)
+    before = (ws / "backend" / "app.py").read_text(encoding="utf-8")
+
+    refused = engine.rollback(change_id)
+
+    assert refused["rolled_back"] is False
+    assert (ws / "backend" / "app.py").read_text(encoding="utf-8") == before
+    assert engine.rollback_store.load_snapshot(change_id) is not None
+
+
+def test_rollback_with_foreign_token_changes_nothing(engine):
+    """Token innej zmiany nie uprawnia do wycofania tej zmiany."""
+    token_a, change_a = _seed(engine, {"backend/app.py": "A = 1\n"}, change_id="foreign-a")
+    token_b, change_b = _seed(
+        engine, {"nexus_core/b.py": "B = 1\n"}, change_id="foreign-b"
+    )
+    engine.approve(change_a, token_a)
+    engine.approve(change_b, token_b)
+    ws_b = _applied_root(engine, change_b)
+    before = (ws_b / "nexus_core" / "b.py").read_text(encoding="utf-8")
+
+    refused = engine.rollback(change_b, token_a)
+
+    assert refused["rolled_back"] is False
+    assert (ws_b / "nexus_core" / "b.py").read_text(encoding="utf-8") == before
+    assert engine.rollback_store.load_snapshot(change_b) is not None
+
+
 def test_rollback_without_snapshot_reports_failure(engine):
-    result = engine.rollback("never-applied")
+    result = engine.rollback("never-applied", "T" * 32)
     assert result["rolled_back"] is False
 
 
@@ -114,7 +197,6 @@ def test_syntax_error_blocks_apply(engine):
 
 def test_tests_run_in_isolated_copy(engine):
     import shutil
-    from pathlib import Path
 
     files = {
         "nexus_core/feature.py": "def double(v):\n    return v * 2\n",
@@ -124,10 +206,10 @@ def test_tests_run_in_isolated_copy(engine):
         ),
     }
     token, change_id = _seed(engine, files)
-    result = engine.approve(change_id, token)
+    engine.approve(change_id, token)
     runner = Path(__file__).resolve().parent.parent / "run_tests.py"
     if runner.is_file():
-        shutil.copy(runner, Path(result["workspace"]) / "run_tests.py")
+        shutil.copy(runner, _applied_root(engine, change_id) / "run_tests.py")
     outcome = engine.run_tests(change_id)
     assert outcome["status"] == "passed", outcome
     assert outcome["passed"] is True
@@ -135,7 +217,6 @@ def test_tests_run_in_isolated_copy(engine):
 
 def test_failing_tests_are_reported_as_failed(engine):
     import shutil
-    from pathlib import Path
 
     files = {
         "nexus_core/feature.py": "def double(v):\n    return v\n",
@@ -145,10 +226,10 @@ def test_failing_tests_are_reported_as_failed(engine):
         ),
     }
     token, change_id = _seed(engine, files)
-    result = engine.approve(change_id, token)
+    engine.approve(change_id, token)
     runner = Path(__file__).resolve().parent.parent / "run_tests.py"
     if runner.is_file():
-        shutil.copy(runner, Path(result["workspace"]) / "run_tests.py")
+        shutil.copy(runner, _applied_root(engine, change_id) / "run_tests.py")
     outcome = engine.run_tests(change_id)
     assert outcome["passed"] is False
     assert outcome["status"] == "failed"
@@ -159,6 +240,8 @@ def test_status_reports_real_state(engine):
     assert status["git_available"] is False
     assert status["model_available"] is False
     assert "approval" in status["modules"]
+    # Redakcja: status nie ujawnia absolutnej ścieżki workspace.
+    assert status["workspace"] == "(redacted)"
 
 
 def test_diagnose_reports_syntax_errors(engine):
