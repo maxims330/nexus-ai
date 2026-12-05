@@ -19,6 +19,8 @@ android.api = 35
 android.minapi = 24
 android.archs = arm64-v8a
 android.accept_sdk_license = True
+# CI installs stable SDK packages in Buildozer's own SDK root.
+android.skip_update = True
 
 p4a.branch = master
 
