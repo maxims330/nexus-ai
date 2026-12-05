@@ -59,12 +59,14 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install pinned stable Android SDK packages
         run: |
           set -euo pipefail
           SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          SDKMANAGER="$(command -v sdkmanager)"
           mkdir -p "$SDK_ROOT/tools/bin"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
