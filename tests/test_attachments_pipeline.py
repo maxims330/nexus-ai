@@ -1,18 +1,30 @@
 import base64
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from backend.attachments import build_user_content, sanitize_attachments
+from backend.attachments import MAX_DOC_BYTES, build_user_content, sanitize_attachments
 
 
 class TestAttachmentsPipeline(unittest.TestCase):
     def test_reject_empty(self):
         accepted, errors = sanitize_attachments([{"name": "x", "mime": "text/plain", "data_base64": ""}])
         self.assertEqual(accepted, [])
+
+    def test_rejects_oversized_base64_before_decoding(self):
+        encoded_limit = ((MAX_DOC_BYTES + 2) // 3) * 4
+        payload = "A" * (encoded_limit + 4)
+        with patch("backend.attachments.base64.b64decode") as decoder:
+            accepted, errors = sanitize_attachments(
+                [{"name": "large.txt", "mime": "text/plain", "data_base64": payload}]
+            )
+            decoder.assert_not_called()
+        self.assertEqual(accepted, [])
+        self.assertTrue(any("Za duży plik" in error for error in errors))
 
     def test_accept_text_doc(self):
         raw = b"Hello NEXUS document"
