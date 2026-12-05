@@ -59,7 +59,9 @@ class DiagnosticReportTests(unittest.TestCase):
     def test_report_contains_only_configuration_presence_not_token_value(self):
         self.assertIn("Client token present:", self.runtime_source)
         self.assertIn('"yes" if str(getattr(self, "settings", {}).get("client_token"', self.runtime_source)
-        self.assertIn("[REDACTED]", self.runtime_source)
+        diagnostics_source = (ROOT / "nexus_ui" / "diagnostics.py").read_text(encoding="utf-8")
+        self.assertIn("redact_diagnostic_text", self.runtime_source)
+        self.assertIn("[REDACTED]", diagnostics_source)
 
     def test_diagnostic_redaction_handles_json_headers_and_environment_values(self):
         dirty = (
