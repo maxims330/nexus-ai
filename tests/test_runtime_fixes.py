@@ -29,18 +29,17 @@ class TestRuntimeFixes(unittest.TestCase):
         self.assertIn("all_threads=True", src)
 
     def test_main_installs_runtime_last(self):
-        """RuntimeFixesMixin must win over earlier mixins via last setattr."""
+        """RuntimeFixesMixin is applied after settings and attachment mixins."""
         src = (ROOT / "main.py").read_text(encoding="utf-8")
         self.assertIn("RuntimeFixesMixin", src)
-        # Application order (getattr sites), not import order.
-        pos_settings = src.find("getattr(SettingsActionsMixin")
-        pos_attach = src.find("getattr(AttachmentActionsMixin")
-        pos_runtime = src.find("getattr(RuntimeFixesMixin")
+        pos_settings = src.find('_install(\n        NexusApp, SettingsActionsMixin')
+        pos_attach = src.find('_install(\n        NexusApp, AttachmentActionsMixin')
+        pos_runtime = src.find('_install(\n        NexusApp, RuntimeFixesMixin')
         self.assertNotEqual(pos_settings, -1)
+        self.assertNotEqual(pos_attach, -1)
         self.assertNotEqual(pos_runtime, -1)
-        self.assertLess(pos_settings, pos_runtime)
-        if pos_attach != -1:
-            self.assertLess(pos_attach, pos_runtime)
+        self.assertLess(pos_settings, pos_attach)
+        self.assertLess(pos_attach, pos_runtime)
 
 
     def test_main_installs_every_runtime_worker_helper(self):
