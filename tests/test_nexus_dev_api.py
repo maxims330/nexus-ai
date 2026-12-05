@@ -6,6 +6,10 @@ poprawnym zachowaniem i jest tu sprawdzane.
 
 Testy autoryzacji działają na middleware `enforce_client_auth` z
 backend.app, tak samo jak istniejące tests/test_client_auth.py.
+
+UWAGA o rollbacku: `/dev/rollback` wymaga tokenu zatwierdzenia tej samej
+zmiany. Pełny cykl w testach przekazuje ten sam token, którym zmiana została
+zatwierdzona — testy nie omijają tego zabezpieczenia.
 """
 
 from __future__ import annotations
@@ -42,7 +46,6 @@ class DevPrefixAuthorizationTests(unittest.TestCase):
             self.assertTrue(_is_protected_path(path), path)
 
     def test_dev_prefix_is_not_prefix_confused_with_other_paths(self):
-        # /devices nie jest /dev/
         self.assertFalse(_is_protected_path("/devices"))
         self.assertFalse(_is_protected_path("/development"))
 
@@ -92,7 +95,6 @@ class DevPrefixAuthorizationTests(unittest.TestCase):
         self.assertEqual(response, "reached")
 
     def test_approve_requires_token_before_any_engine_call(self):
-        """Bez tokenu żądanie nie może dotrzeć do silnika."""
         reached = {"value": False}
 
         async def downstream(_request):
@@ -201,16 +203,53 @@ class DevApiContractTests(unittest.TestCase):
 
         with patch.object(dev_api, "get_engine") as engine_factory:
             engine = SimpleNamespace(
-                rollback=lambda change_id: {
+                rollback=lambda change_id, token: {
                     "rolled_back": False,
                     "change_id": change_id,
                     "error": "Brak zapisanego stanu dla tej zmiany",
                 }
             )
             engine_factory.return_value = engine
-            body = dev_api.ChangeOnlyRequest(change_id="c1")
+            body = dev_api.RollbackRequest(change_id="c1", token="T" * 32)
             result = dev_api.dev_rollback(body, _request("/dev/rollback"))
         self.assertFalse(result["rolled_back"])
+
+    def test_rollback_requires_token_in_request_model(self):
+        """Pydantic musi wymagać tokenu — bez niego 422."""
+        from pydantic import ValidationError
+
+        from backend.dev_api import RollbackRequest
+
+        with self.assertRaises(ValidationError):
+            RollbackRequest(change_id="c1")
+
+    def test_rollback_rejects_unknown_fields(self):
+        """Nieznane pola są odrzucane, a nie cicho ignorowane."""
+        from pydantic import ValidationError
+
+        from backend.dev_api import RollbackRequest
+
+        with self.assertRaises(ValidationError):
+            RollbackRequest(change_id="c1", token="T" * 32, force=True)
+
+    def test_rollback_passes_token_to_engine(self):
+        """Token z żądania musi trafić do silnika — nie może być pominięty."""
+        from backend import dev_api
+
+        seen = {}
+
+        def fake_rollback(change_id, token):
+            seen["change_id"] = change_id
+            seen["token"] = token
+            return {"rolled_back": True, "change_id": change_id}
+
+        with patch.object(dev_api, "get_engine") as factory:
+            factory.return_value = SimpleNamespace(rollback=fake_rollback)
+            body = dev_api.RollbackRequest(change_id="chg9", token="X" * 40)
+            result = dev_api.dev_rollback(body, _request("/dev/rollback"))
+        self.assertTrue(result["rolled_back"])
+        self.assertEqual(seen["change_id"], "chg9")
+        self.assertEqual(seen["token"], "X" * 40)
 
     def test_reject_marks_change_rejected(self):
         from backend import dev_api
@@ -234,7 +273,6 @@ class DevApiContractTests(unittest.TestCase):
         with patch.object(dev_api, "get_engine") as engine_factory:
             engine = SimpleNamespace(
                 status=lambda: {
-                    "workspace": "/srv",
                     "branch": "astra/client-b-integration",
                     "model_available": False,
                     "modules": ["approval", "rollback"],
@@ -283,12 +321,34 @@ class DevEngineApprovalFlowTests(unittest.TestCase):
                 (work / "nexus_core" / "feature.py").read_text(encoding="utf-8"),
                 "def double(v):\n    return v * 2\n",
             )
-            # Główny projekt nietknięty
             self.assertFalse((engine.workspace / "nexus_core" / "feature.py").exists())
 
-            rolled = engine.rollback("flow1")
+            # Rollback wymaga tego samego tokenu, którym zmiana została zatwierdzona.
+            rolled = engine.rollback("flow1", token)
             self.assertTrue(rolled["rolled_back"])
             self.assertFalse(work.exists())
+
+    def test_rollback_without_token_changes_nothing(self):
+        """Nieprawidłowy token nie może zmienić stanu workspace."""
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._engine(tmp)
+            files = {"nexus_core/feature.py": "VALUE = 1\n"}
+            token = engine.approvals.create("flow3", {"kind": "repair", "files": files})
+            applied = engine.approve("flow3", token)
+            work = Path(applied["workspace"])
+            self.assertTrue(work.exists())
+
+            refused = engine.rollback("flow3", "zly-token-000000")
+            self.assertFalse(refused["rolled_back"])
+            # Workspace pozostaje nietknięty po odmowie.
+            self.assertTrue(work.exists())
+            self.assertEqual(
+                (work / "nexus_core" / "feature.py").read_text(encoding="utf-8"),
+                "VALUE = 1\n",
+            )
 
     def test_rollback_restores_existing_file(self):
         import tempfile
@@ -305,11 +365,19 @@ class DevEngineApprovalFlowTests(unittest.TestCase):
                 (Path(work) / "backend" / "app.py").read_text(encoding="utf-8"),
                 "NEW = 2\n",
             )
-            engine.rollback("flow2")
+            engine.rollback("flow2", token)
             self.assertEqual(
                 (engine.workspace / "backend" / "app.py").read_text(encoding="utf-8"),
                 "OLD = 1\n",
             )
+
+    def test_rollback_unknown_change_reports_failure(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._engine(tmp)
+            result = engine.rollback("nie-istnieje", "T" * 32)
+        self.assertFalse(result["rolled_back"])
 
     def test_feature_builder_without_model_reports_requires_model(self):
         import tempfile
