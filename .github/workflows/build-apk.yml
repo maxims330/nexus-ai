@@ -74,6 +74,7 @@ jobs:
           TOOLS_VERSION="${CMDLINE_TOOLS_DIR##*/}"
           mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/tools/bin"
           ln -sfn "$CMDLINE_TOOLS_DIR" "$SDK_ROOT/cmdline-tools/$TOOLS_VERSION"
+          ln -sfn "$CMDLINE_TOOLS_DIR" "$SDK_ROOT/cmdline-tools/latest"
           ln -sfn "$CMDLINE_TOOLS_DIR/bin/sdkmanager" "$SDK_ROOT/tools/bin/sdkmanager"
           yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses
           yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
@@ -203,6 +204,8 @@ jobs:
       - name: Build Android APK
         run: |
           . .venv/bin/activate
+          export ANDROID_HOME="$HOME/.buildozer/android/platform/android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
           java -version
           buildozer android debug
         env:
