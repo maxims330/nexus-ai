@@ -92,7 +92,14 @@ class BackendAppTests(unittest.TestCase):
     def test_ghost_hand_intent_detects_repair_requests(self):
         self.assertTrue(_is_ghost_hand_intent("Mam błąd w aplikacji"))
         self.assertTrue(_is_ghost_hand_intent("Nexus się wywala"))
+        self.assertTrue(_is_ghost_hand_intent("NEXUS, napraw błąd w czacie"))
         self.assertFalse(_is_ghost_hand_intent("Opowiedz mi o planie naprawy miasta"))
+
+    def test_ghost_hand_intent_detects_feature_requests_without_capturing_normal_chat(self):
+        self.assertTrue(_is_ghost_hand_intent("NEXUS, dodaj funkcję eksportu rozmów"))
+        self.assertTrue(_is_ghost_hand_intent("Zaimplementuj moduł automatycznej naprawy"))
+        self.assertFalse(_is_ghost_hand_intent("Dodaj mleko do listy zakupów"))
+        self.assertFalse(_is_ghost_hand_intent("Czy możesz potwierdzić, że to działa?"))
 
     def test_chat_request_trims_message_and_rejects_whitespace_only(self):
         self.assertEqual(ChatRequest(message="  hello  ").message, "hello")

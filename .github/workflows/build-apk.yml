@@ -177,6 +177,35 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install buildozer==1.6.0 legacy-cgi setuptools Cython==0.29.34
 
+      - name: Prepare stable Android SDK packages
+        run: |
+          set -eu
+          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+          SYSTEM_SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$SYSTEM_SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SYSTEM_SDK" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)"
+          fi
+          test -x "$SDKMANAGER"
+          AVDMANAGER="$SYSTEM_SDK/cmdline-tools/latest/bin/avdmanager"
+          if [ ! -x "$AVDMANAGER" ]; then
+            AVDMANAGER="$(find "$SYSTEM_SDK" -type f -name avdmanager -perm -u+x | sort -V | tail -n 1)"
+          fi
+          test -x "$AVDMANAGER"
+          mkdir -p "$SDK_ROOT/tools/bin"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$SDKMANAGER" > "$SDK_ROOT/tools/bin/sdkmanager"
+          printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$AVDMANAGER" > "$SDK_ROOT/tools/bin/avdmanager"
+          chmod +x "$SDK_ROOT/tools/bin/sdkmanager" "$SDK_ROOT/tools/bin/avdmanager"
+          test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
+          test -x "$SDK_ROOT/platform-tools/adb"
+          echo "APP_ANDROID_SDK_PATH=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "APP_ANDROID_SKIP_UPDATE=1" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
       - name: Build Android APK
         run: |
           . .venv/bin/activate

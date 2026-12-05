@@ -38,6 +38,21 @@ class GhostHandSessionLogicTests(unittest.TestCase):
         self.assertIsNone(err)
         self.assertNotIn("session_id", payload)
 
+    def test_feature_request_attaches_ghost_session_token(self):
+        settings = {}
+        with patch("nexus_ui.ghost_session.requests.post") as mock_post:
+            response = MagicMock(status_code=200)
+            response.json.return_value = {"session_token": "f" * 40}
+            mock_post.return_value = response
+            payload, err = prepare_chat_payload(
+                "http://ex.com",
+                "NEXUS, dodaj funkcję eksportu rozmów",
+                settings,
+                lambda s: None,
+            )
+        self.assertIsNone(err)
+        self.assertEqual(payload["session_id"], "f" * 40)
+
     def test_invalid_session_successful_retry(self):
         settings = {"ghost_session_token": "old" * 10}
         bad = MagicMock(status_code=200)

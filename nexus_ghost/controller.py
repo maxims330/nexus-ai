@@ -6,6 +6,7 @@ and survives process restarts. Confirmation is bound to session_id + plan_id.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import re
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from nexus_ghost.store import GhostHandStore
+from nexus_ui.ghost_intents import is_feature_request as _is_feature_request, is_repair_request as _is_repair_request
 
 
 class GhostHandError(RuntimeError):
@@ -68,31 +70,24 @@ class GhostHandController:
         )
 
     def is_repair_request(self, message: str) -> bool:
-        text = (message or "").lower()
-        repair_command = re.search(
-            r"(?:^|[.!?]\s*)(?:(?:proszę|prosze)\s+)?napraw(?:ić|ic)?\b"
-            r"|(?:chcę żebyś|chce zebys)\s+napraw(?:ił|ila|ić|ic)\b",
-            text,
-        )
-        triggers = (
-            "napraw błąd",
-            "ghost hand",
-            "fix the error",
-            "fix bug",
-            "napraw to",
-            "mam błąd",
-            "mam blad",
-            "nie działa",
-            "nie dziala",
-            "crash",
-            "wywala",
-            "bug",
-            "error",
-            "raport diagnostyczny",
-        )
-        return bool(repair_command) or any(t in text for t in triggers)
+        return _is_repair_request(message)
 
-    def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
+    def is_feature_request(self, message: str) -> bool:
+        return _is_feature_request(message)
+
+    def classify_request(self, message: str) -> Optional[str]:
+        """Classify explicit development requests without capturing ordinary chat."""
+        if self.is_feature_request(message):
+            return "feature"
+        if self.is_repair_request(message):
+            return "repair"
+        return None
+
+    def collect_diagnostics(
+        self,
+        logs: Optional[str] = None,
+        request_type: Optional[str] = None,
+    ) -> Dict[str, Any]:
         safe_logs = re.sub(
             r"(?i)(bearer\s+|api[_-]?key\s*[:=]\s*|token\s*[:=]\s*)([^\s,;]+)",
             r"\1[REDACTED]",
@@ -113,24 +108,41 @@ class GhostHandController:
             "head": self._run_git(["rev-parse", "HEAD"]),
             "recent_commits": self._run_git(["log", "--oneline", "-5"]),
         }
-        # Give the repair model real, bounded source context instead of asking it to
-        # invent a patch from an error message alone.
+        # Include bounded context from both the mobile app and backend. Keep each
+        # file small enough that the model sees several relevant modules, not only
+        # the first three files in the list.
         source_context = {}
         total_chars = 0
-        for relative in (
-            "nexus_ui/app.py",
-            "nexus_ui/app_base.py",
-            "nexus_ui/storage.py",
-            "nexus_ghost/chat_integration.py",
-            "nexus_ghost/controller.py",
-            "backend/app.py",
-        ):
+        if request_type == "feature":
+            source_files = (
+                ("nexus_ui/app.py", 2400),
+                ("nexus_ui/app_base.py", 1800),
+                ("nexus_ui/storage.py", 1600),
+                ("backend/app.py", 2000),
+                ("nexus_core/engine.py", 1800),
+                ("nexus_core/smart_router.py", 1400),
+                ("nexus_ghost/chat_integration.py", 1800),
+                ("nexus_ghost/controller.py", 1800),
+                ("nexus_ghost/patch_generator.py", 1200),
+            )
+        else:
+            source_files = (
+                ("backend/app.py", 2400),
+                ("nexus_ghost/chat_integration.py", 2000),
+                ("nexus_ghost/controller.py", 2400),
+                ("nexus_ghost/patch_generator.py", 1600),
+                ("nexus_ui/app.py", 1800),
+                ("nexus_ui/app_base.py", 1400),
+                ("nexus_ui/storage.py", 1200),
+                ("nexus_core/engine.py", 1400),
+            )
+        for relative, char_limit in source_files:
             candidate = self.workspace / relative
             try:
                 if candidate.is_file():
                     source = candidate.read_text(encoding="utf-8", errors="replace")
-                    source = source[:5000]
-                    if total_chars + len(source) > 18000:
+                    source = source[:char_limit]
+                    if total_chars + len(source) > 16500:
                         break
                     source_context[relative] = source
                     total_chars += len(source)
@@ -143,16 +155,34 @@ class GhostHandController:
         self._save_state()
         return diag
 
-    def analyze_and_plan(self, message: str, diagnostics: Dict[str, Any]) -> Dict[str, Any]:
+    def analyze_and_plan(
+        self,
+        message: str,
+        diagnostics: Dict[str, Any],
+        request_type: str = "repair",
+    ) -> Dict[str, Any]:
+        if request_type not in {"repair", "feature"}:
+            raise ValueError("Unsupported Ghost Hand request type")
         plan_id = uuid.uuid4().hex[:12]
+        if request_type == "feature":
+            proposed_changes = [
+                "Review the existing project architecture",
+                "Implement the requested feature in the correct modules",
+                "Add or update regression tests",
+            ]
+            likely_area = "nexus_ui or backend based on the feature request"
+        else:
+            proposed_changes = ["Review diagnostics", "Prepare minimal repair patch in worktree"]
+            likely_area = "nexus_ui or backend based on logs" if diagnostics.get("logs_provided") else "unknown"
         plan = {
             "plan_id": plan_id,
             "session_id": self.session_id,
             "detected": True,
             "status": "awaiting_confirmation",
             "message_excerpt": message[:300],
-            "likely_area": "nexus_ui or backend based on logs" if diagnostics.get("logs_provided") else "unknown",
-            "proposed_changes": ["Review diagnostics", "Prepare minimal patch in worktree"],
+            "request_type": request_type,
+            "likely_area": likely_area,
+            "proposed_changes": proposed_changes,
             "requires_confirmation": True,
             "confirmed": False,
             "max_attempts": self.MAX_ATTEMPTS,
@@ -365,74 +395,72 @@ class GhostHandController:
             return False
 
     def run_tests_in_worktree(self) -> Dict[str, Any]:
+        """Compile the isolated worktree without executing model-generated code.
+
+        Full unit tests run in GitHub Actions, where the runner has no production
+        provider/GitHub credentials and the build job is read-only.
+        """
         if not self.worktree_path or not self.worktree_path.exists():
             return {"passed": False, "error": "worktree missing or removed", "status": "failed"}
         try:
-            # Render installs backend runtime dependencies, not the Android/Kivy
-            # build toolchain. Run the server-side Ghost Hand regression suite here;
-            # the full mobile + backend suite is run by GitHub Actions before APK build.
             test_files = list((self.worktree_path / "tests").glob("test_ghost_hand*.py"))
             if not test_files:
                 raise GhostHandError("Nie znaleziono testów regresyjnych Ghost Hand.")
-            compile_result = subprocess.run(
-                [
-                    "python3", "-m", "compileall", "-q",
-                    "nexus_ghost", "backend", "nexus_core",
-                ],
+            source_dirs = [
+                name for name in ("nexus_ui", "nexus_core", "backend", "nexus_ghost", "tests")
+                if (self.worktree_path / name).is_dir()
+            ]
+            if not source_dirs:
+                raise GhostHandError("Nie znaleziono katalogów źródłowych do kontroli składni.")
+            compile_env = os.environ.copy()
+            for key in list(compile_env):
+                upper = key.upper()
+                if any(marker in upper for marker in (
+                    "API_KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH",
+                    "DATABASE_URL", "REDIS_URL", "POSTGRES_URL", "CONNECTION_STRING", "DSN",
+                    "NEXUS_GHOST_DB_PATH", "NEXUS_DIAGNOSTICS_LOG", "NEXUS_MODELS",
+                    "NEXUS_FREE_MODELS", "NEXUS_JUDGE_PROVIDER", "NEXUS_GITHUB_REPOSITORY",
+                    "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONINSPECT",
+                    "LD_PRELOAD", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                )):
+                    compile_env.pop(key, None)
+            result = subprocess.run(
+                ["python3", "-m", "compileall", "-q"] + source_dirs,
                 cwd=self.worktree_path,
                 capture_output=True,
                 text=True,
                 timeout=60,
+                env=compile_env,
             )
-            if compile_result.returncode != 0:
+            if result.returncode != 0:
                 raise GhostHandError(
                     "Kontrola składni nie przeszła: "
-                    + (compile_result.stderr or compile_result.stdout)[-1200:]
+                    + (result.stderr or result.stdout)[-1200:]
                 )
-            result = subprocess.run(
-                [
-                    "python3", "-m", "unittest", "discover",
-                    "-s", "tests", "-p", "test_ghost_hand*.py", "-v",
-                ],
-                cwd=self.worktree_path,
-                capture_output=True,
-                text=True,
-                timeout=180,
-            )
-            test_output = (result.stdout or "") + "\n" + (result.stderr or "")
-            ran_match = re.search(r"Ran\s+(\d+)\s+tests?", test_output)
-            tests_run = int(ran_match.group(1)) if ran_match else 0
-            # A zero-test discovery run is not a successful verification.
-            tests_passed = result.returncode == 0 and tests_run > 0
-            patch_this = getattr(self, "patch_applied_this_operation", False)
-            if tests_passed and patch_this:
-                status = "fixed"
-            elif tests_passed:
-                status = "passed"
-            else:
-                status = "failed"
-            self.operation_status = status
+            # This is only a syntax preflight. The isolated GitHub workflow is
+            # the authoritative test/build gate before any APK Release is created.
+            self.operation_status = "preflight_passed"
             summary = {
                 "returncode": result.returncode,
-                "tests_run": tests_run,
-                "compile_passed": compile_result.returncode == 0,
-                "passed": tests_passed,
-                "status": status,
-                "patch_applied_this_operation": patch_this,
+                "tests_run": 0,
+                "compile_passed": True,
+                "passed": True,
+                "status": "preflight_passed",
+                "full_ci_required": True,
+                "patch_applied_this_operation": getattr(self, "patch_applied_this_operation", False),
                 "operation_id": getattr(self, "current_operation_id", None),
                 "stdout_tail": result.stdout[-1200:],
                 "stderr_tail": result.stderr[-1200:],
                 "attempt": self.attempts,
             }
-            self.history.append({"action": "tests", "result": summary})
+            self.history.append({"action": "syntax_preflight", "result": summary})
             self._save_state()
             return summary
         except Exception as exc:
             summary = {"passed": False, "error": str(exc), "status": "failed", "attempt": self.attempts}
-            self.history.append({"action": "tests", "result": summary})
+            self.history.append({"action": "syntax_preflight", "result": summary})
             self._save_state()
             return summary
-
     def publish_worktree(self) -> Dict[str, Any]:
         """Commit and push a tested repair branch; never push to the base branch."""
         import base64
@@ -440,8 +468,10 @@ class GhostHandController:
 
         if not self.worktree_path or not self.worktree_path.exists() or not self.worktree_branch:
             return {"published": False, "error": "Brak aktywnego worktree."}
-        if self.operation_status != "fixed" or not self.patch_applied_this_operation:
-            return {"published": False, "error": "Publikacja wymaga poprawki i zaliczonych testów."}
+        if not re.fullmatch(r"ghost-hand-[a-f0-9]{8}", self.worktree_branch):
+            return {"published": False, "error": "Niedozwolona gałąź publikacji."}
+        if self.operation_status != "preflight_passed" or not self.patch_applied_this_operation:
+            return {"published": False, "error": "Publikacja wymaga poprawki i zaliczonej kontroli składni."}
         token = os.environ.get("NEXUS_GITHUB_TOKEN", "").strip()
         repository = os.environ.get("NEXUS_GITHUB_REPOSITORY", "maxims330/nexus-ai").strip()
         if not token:
@@ -454,12 +484,30 @@ class GhostHandController:
                 cwd=self.worktree_path, check=True, capture_output=True, text=True,
             ).stdout.splitlines()
             changed = []
+            worktree_root = self.worktree_path.resolve()
             for line in status:
                 path = line[3:].strip()
-                if not path or not any(path.startswith(prefix) for prefix in (
-                    "nexus_ui/", "nexus_core/", "backend/", "nexus_ghost/", "tests/"
-                )):
+                relative = Path(path)
+                if (
+                    not path
+                    or relative.is_absolute()
+                    or ".." in relative.parts
+                    or not any(path.startswith(prefix) for prefix in (
+                        "nexus_ui/", "nexus_core/", "backend/", "nexus_ghost/", "tests/"
+                    ))
+                ):
                     return {"published": False, "error": "Wykryto zmianę poza dozwolonymi katalogami."}
+                candidate = worktree_root / relative
+                scan_paths = [candidate]
+                if candidate.is_dir() and not candidate.is_symlink():
+                    scan_paths.extend(candidate.rglob("*"))
+                for scan_path in scan_paths:
+                    try:
+                        resolved = scan_path.resolve(strict=False)
+                    except OSError:
+                        return {"published": False, "error": "Nie można bezpiecznie rozwiązać ścieżki zmienionego pliku."}
+                    if scan_path.is_symlink() or not resolved.is_relative_to(worktree_root):
+                        return {"published": False, "error": "Wykryto dowiązanie symboliczne poza izolowanym worktree."}
                 changed.append(path)
             if not changed:
                 return {"published": False, "error": "Brak zmian do opublikowania."}
@@ -473,7 +521,7 @@ class GhostHandController:
                 cwd=self.worktree_path, check=True, capture_output=True,
             )
             subprocess.run(
-                ["git", "commit", "-m", "NEXUS AutoRepair: verified fix"],
+                ["git", "-c", "core.hooksPath=/dev/null", "commit", "-m", "NEXUS AutoRepair: verified fix"],
                 cwd=self.worktree_path, check=True, capture_output=True, text=True,
             )
             commit_sha = subprocess.run(
@@ -483,11 +531,16 @@ class GhostHandController:
             auth = base64.b64encode(("x-access-token:" + token).encode()).decode()
             remote = f"https://github.com/{repository}.git"
             push_env = os.environ.copy()
-            push_env["GIT_CONFIG_COUNT"] = "1"
+            push_env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+            push_env["GIT_CONFIG_SYSTEM"] = "/dev/null"
+            push_env["GIT_CONFIG_NOSYSTEM"] = "1"
+            push_env["GIT_CONFIG_COUNT"] = "2"
             push_env["GIT_CONFIG_KEY_0"] = "http.extraheader"
             push_env["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + auth
+            push_env["GIT_CONFIG_KEY_1"] = "core.hooksPath"
+            push_env["GIT_CONFIG_VALUE_1"] = "/dev/null"
             subprocess.run(
-                ["git", "push", remote, f"HEAD:refs/heads/{self.worktree_branch}"],
+                ["git", "-c", "core.hooksPath=/dev/null", "push", remote, f"HEAD:refs/heads/{self.worktree_branch}"],
                 cwd=self.worktree_path, env=push_env, check=True,
                 capture_output=True, text=True, timeout=90,
             )

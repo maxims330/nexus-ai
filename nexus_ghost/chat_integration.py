@@ -61,18 +61,18 @@ async def handle_ghost_hand_message(
                     if applied:
                         test_result = controller.run_tests_in_worktree()
                         status = test_result.get("status", "failed")
-                        msg = f"Plan {plan_id}. Patch zastosowany. Status testów: {status}."
-                        if status == "fixed":
+                        msg = f"Plan {plan_id}. Patch zastosowany. Wstępna kontrola składni: {status}. Pełne testy wykona GitHub Actions przed publikacją APK."
+                        if status == "preflight_passed":
                             publication = controller.publish_worktree()
                             if publication.get("published"):
                                 status = "build_queued"
                                 msg += (
-                                    "\nPoprawka została wypchnięta na osobną gałąź "
+                                    "\nWstępna kontrola składni przeszła, a poprawka została wypchnięta na osobną gałąź "
                                     + publication["branch"]
-                                    + ". GitHub Actions automatycznie buduje APK. "
-                                    + "Link do pobrania w Chrome będzie aktywny dopiero po publikacji Release: "
+                                    + ". Pełne testy i budowanie APK wykonuje teraz odizolowany GitHub Actions. Release pojawi się wyłącznie po zaliczeniu całego CI. "
+                                    + "Link do pobrania w Chrome będzie aktywny po publikacji Release: "
                                     + publication["release_url"]
-                                    + "\nStatus kompilacji: "
+                                    + "\nStatus CI: "
                                     + publication["actions_url"]
                                 )
                             else:
@@ -127,24 +127,39 @@ async def handle_ghost_hand_message(
                 "plan_id": plan_id,
             }
 
-    # New repair request
-    if controller.is_repair_request(text):
-        diag = controller.collect_diagnostics(logs=logs)
-        plan = controller.analyze_and_plan(text, diag)
-        diagnostic_report = await diagnose_plan(plan, diag, core=core)
-        # Creating a plan is not consent to execute it. Keep it pending until
-        # the user explicitly sends its plan_id back for confirmation.
+    # New repair or feature request
+    request_type = controller.classify_request(text)
+    if request_type:
+        diag = controller.collect_diagnostics(logs=logs, request_type=request_type)
+        plan = controller.analyze_and_plan(text, diag, request_type=request_type)
+        analysis_report = await diagnose_plan(plan, diag, core=core)
+
+        if request_type == "feature":
+            heading = "PLAN IMPLEMENTACJI FUNKCJI"
+            plan_label = "implementacji"
+            context_line = "Zakres: analiza istniejącej architektury, implementacja funkcji i testy regresyjne."
+        else:
+            heading = "RAPORT DIAGNOSTYCZNY"
+            plan_label = "naprawy"
+            context_line = (
+                "Logi aplikacji: "
+                + ("zebrane" if diag.get("logs_provided") else "brak lokalnych logów")
+            )
+
         return {
             "ghost_hand": True,
             "status": "awaiting_confirmation",
+            "request_type": request_type,
             "message": (
-                "RAPORT DIAGNOSTYCZNY\n"
-                + diagnostic_report + "\n\n"
+                heading + "\n"
+                + analysis_report + "\n\n"
                 + "Gałąź bazowa: " + str(diag.get("current_branch") or "nieznana") + "\n"
-                + "Logi aplikacji: " + ("zebrane" if diag.get("logs_provided") else "brak lokalnych logów") + "\n"
-                + "Pliki źródłowe do analizy: " + str(len(diag.get("source_context") or {})) + "\n\n"
-                + "Plan naprawy " + str(plan["plan_id"]) + " został przygotowany. "
-                + "Nie wprowadzono żadnych zmian. Aby rozpocząć, wyślij: potwierdź plan_id: "
+                + context_line + "\n"
+                + "Pliki źródłowe do analizy: "
+                + str(len(diag.get("source_context") or {})) + "\n\n"
+                + "Plan " + plan_label + " " + str(plan["plan_id"])
+                + " został przygotowany. Nie wprowadzono żadnych zmian. "
+                + "Aby rozpocząć, wyślij: potwierdź plan_id: "
                 + str(plan["plan_id"])
             ),
             "plan_id": plan["plan_id"],

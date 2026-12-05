@@ -64,8 +64,9 @@ class Audit52Tests(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertIn("missing", result.get("error", ""))
 
-    def test_passed_vs_fixed_real_method(self):
-        # Create a minimal worktree-like dir with a dummy tests that pass
+    def test_syntax_preflight_requires_full_ci_and_never_claims_tests(self):
+        # The production backend only compiles generated source. It must not
+        # execute model-generated code or claim that unit tests have passed.
         store = GhostHandStore(self.db)
         token_hash = "c" * 64
         ctrl = GhostHandController(self.tmp, token_hash, store)
@@ -73,16 +74,24 @@ class Audit52Tests(unittest.TestCase):
         wt.mkdir()
         (wt / "tests").mkdir()
         (wt / "tests" / "__init__.py").write_text("")
-        (wt / "tests" / "test_ghost_hand_ok.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n")
+        (wt / "tests" / "test_ghost_hand_ok.py").write_text(
+            "import unittest" + chr(10)
+            + "class T(unittest.TestCase):" + chr(10)
+            + "    def test_ok(self): self.assertTrue(True)" + chr(10)
+        )
         ctrl.worktree_path = wt
-        ctrl.current_operation_id = "op-pass"
+        ctrl.current_operation_id = "op-preflight"
         ctrl.patch_applied_this_operation = False
         result = ctrl.run_tests_in_worktree()
         self.assertTrue(result["passed"])
-        self.assertEqual(result["status"], "passed")  # not fixed
+        self.assertEqual(result["status"], "preflight_passed")
+        self.assertEqual(result["tests_run"], 0)
+        self.assertTrue(result["full_ci_required"])
 
-        # Now mark patch applied
+        # A patch does not change the meaning of this syntax-only check.
         ctrl.patch_applied_this_operation = True
         result2 = ctrl.run_tests_in_worktree()
         self.assertTrue(result2["passed"])
-        self.assertEqual(result2["status"], "fixed")
+        self.assertEqual(result2["status"], "preflight_passed")
+        self.assertEqual(result2["tests_run"], 0)
+        self.assertTrue(result2["full_ci_required"])
