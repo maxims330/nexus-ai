@@ -26,6 +26,43 @@ class NexusFromEnvTests(unittest.TestCase):
             core = NexusCore.from_env()
         self.assertEqual(core.providers[0].api_key, "test-key")
         self.assertEqual(core.judge_provider, "groq-oss-20b")
+        self.assertEqual(core.soft_deadline_seconds, 12)
+        self.assertEqual(core.min_answers_before_synthesis, 1)
+        self.assertEqual(core.race_size, 2)
+        self.assertEqual(core.extra_answer_wait_seconds, 0)
+        self.assertEqual(core.hedge_delay_seconds, 1.2)
+        self.assertEqual(core.cache_ttl_seconds, 90)
+
+    def test_from_env_reads_soft_deadline_knobs(self):
+        models = [
+            {
+                "name": "groq-oss-20b",
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key_env": "GROQ_API_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+            }
+        ]
+        env = {
+            "NEXUS_FREE_MODELS": json.dumps(models),
+            "GROQ_API_KEY": "test-key",
+            "NEXUS_SOFT_DEADLINE_SECONDS": "9",
+            "NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS": "3",
+            "NEXUS_RACE_SIZE": "3",
+            "NEXUS_EXTRA_ANSWER_WAIT_SECONDS": "1",
+            "NEXUS_PROVIDER_COOLDOWN_SECONDS": "90",
+            "NEXUS_HEDGE_DELAY_SECONDS": "0.8",
+            "NEXUS_ANSWER_CACHE_TTL_SECONDS": "30",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            core = NexusCore.from_env()
+        self.assertEqual(core.soft_deadline_seconds, 9)
+        self.assertEqual(core.min_answers_before_synthesis, 3)
+        self.assertEqual(core.race_size, 3)
+        self.assertEqual(core.extra_answer_wait_seconds, 1)
+        self.assertEqual(core.cooldown_seconds, 90)
+        self.assertEqual(core.hedge_delay_seconds, 0.8)
+        self.assertEqual(core.cache_ttl_seconds, 30)
 
     def test_from_env_rejects_invalid_json(self):
         with patch.dict(os.environ, {"NEXUS_FREE_MODELS": "{bad"}, clear=False):

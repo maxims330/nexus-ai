@@ -1,6 +1,6 @@
 # NEXUS CORE: darmowy silnik wielomodelowy online
 
-NEXUS CORE działa po stronie backendu, nie w APK. Każde pytanie wysyła równolegle do skonfigurowanych modeli, zbiera odpowiedzi i tworzy jedną końcową odpowiedź. Przekazuje też historię rozmowy oraz osobowość asystenta.
+NEXUS CORE działa po stronie backendu, nie w APK. Trzyma pulę darmowych modeli, ale domyślnie używa **hedged free path**: jeden szybki model, backup tylko gdy trzeba. Przekazuje historię rozmowy oraz osobowość asystenta.
 
 ## Dostawcy i zabezpieczenia kosztów
 
@@ -18,7 +18,7 @@ SambaNova zostało usunięte z listy produkcyjnej, ponieważ ich dokumentacja ok
 
 ## Konfiguracja backendu
 
-Przykładowa konfiguracja trzech modeli. Identyfikatory są ograniczone walidacją kodu do sprawdzonych darmowych modeli.
+Domyślna konfiguracja obejmuje **6** zweryfikowanych darmowych modeli (3 Groq + 3 Cloudflare). Identyfikatory są ograniczone walidacją kodu.
 
 ```bash
 NEXUS_FREE_MODELS='[
@@ -27,24 +27,58 @@ NEXUS_FREE_MODELS='[
     "base_url": "https://api.groq.com/openai/v1",
     "api_key_env": "GROQ_API_KEY",
     "model": "openai/gpt-oss-120b",
-    "free_tier_only": true
+    "free_tier_only": true,
+    "timeout_seconds": 25
+  },
+  {
+    "name": "groq-oss-20b",
+    "base_url": "https://api.groq.com/openai/v1",
+    "api_key_env": "GROQ_API_KEY",
+    "model": "openai/gpt-oss-20b",
+    "free_tier_only": true,
+    "timeout_seconds": 20
   },
   {
     "name": "groq-qwen",
     "base_url": "https://api.groq.com/openai/v1",
     "api_key_env": "GROQ_API_KEY",
     "model": "qwen/qwen3.8-27b",
-    "free_tier_only": true
+    "free_tier_only": true,
+    "timeout_seconds": 25
   },
   {
     "name": "cloudflare-glm",
     "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
     "api_key_env": "CLOUDFLARE_API_TOKEN",
     "model": "@cf/zai-org/glm-4.7-flash",
-    "free_tier_only": true
+    "free_tier_only": true,
+    "timeout_seconds": 30
+  },
+  {
+    "name": "cloudflare-gemma",
+    "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+    "api_key_env": "CLOUDFLARE_API_TOKEN",
+    "model": "@cf/google/gemma-4-26b-a4b-it",
+    "free_tier_only": true,
+    "timeout_seconds": 30
+  },
+  {
+    "name": "cloudflare-nemotron",
+    "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+    "api_key_env": "CLOUDFLARE_API_TOKEN",
+    "model": "@cf/nvidia/nemotron-3-120b-a12b",
+    "free_tier_only": true,
+    "timeout_seconds": 35
   }
 ]'
 NEXUS_JUDGE_PROVIDER=groq-oss-120b
+NEXUS_RACE_SIZE=2
+NEXUS_HEDGE_DELAY_SECONDS=1.2
+NEXUS_SOFT_DEADLINE_SECONDS=12
+NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS=1
+NEXUS_EXTRA_ANSWER_WAIT_SECONDS=0
+NEXUS_PROVIDER_COOLDOWN_SECONDS=60
+NEXUS_ANSWER_CACHE_TTL_SECONDS=90
 GROQ_API_KEY=...
 CLOUDFLARE_API_TOKEN=...
 ```
@@ -53,9 +87,13 @@ Nie wklejaj kluczy do kodu, commitów ani APK. Wstawia się je później jako se
 
 ## Jak działa pojedyncza odpowiedź
 
-Przy trzech modelach NEXUS wykonuje trzy zapytania równoległe, a następnie czwarte do modelu-sędziego. To zużywa limity darmowych usług. Nie ma płatnego fallbacku. Gdy wszystkie modele zawiodą, backend zwraca błąd zamiast po cichu uruchamiać płatny model.
+**Hedged free path:** startuje najszybszy zdrowy model. Backup startuje dopiero po `NEXUS_HEDGE_DELAY_SECONDS`, i tylko gdy primary jeszcze nie odpowiedział. Pierwsza odpowiedź wygrywa (bez sędziego) → zwykle **1** darmowe API call. Nie ma płatnego fallbacku.
 
-Chwilowe błędy HTTP (408, 429, 500, 502, 503, 504) i błędy sieci są ponawiane raz. Przekierowania są odrzucane, żeby klucz API nie poszedł na inny adres. Treść odpowiedzi błędu dostawcy nie wraca do aplikacji — klient dostaje krótki status. Gdy synteza się nie uda, zostaje bezpośrednia odpowiedź modelu-sędziego, a nie najdłuższy tekst.
+**Limity (429):** model dostaje cooldown; kolejne pytanie bierze innych z puli; jest fala zapasowa. Krótki cache chroni przed podwójnym kliknięciem tego samego pytania.
+
+**Render Free:** po bezczynności usługa usypia się — pierwsze pytanie może czekać ~1 min (cold start). Ping `/health` (cron) trzyma ją ciepłą w ramach darmowych godzin.
+
+Chwilowe błędy HTTP (408, 500, 502, 503, 504) i błędy sieci są ponawiane raz; 429 nie jest ponawiane (od razu cooldown). Przekierowania są odrzucane. Treść błędu dostawcy nie wraca do aplikacji.
 
 ## Integracja
 
@@ -67,4 +105,3 @@ Endpoint FastAPI `/chat` korzysta z `NexusCore.from_env()`. Zachowuje poprzednie
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
 ```
-

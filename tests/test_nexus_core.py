@@ -7,10 +7,21 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from nexus_core.engine import NexusCore, NexusCoreError, ProviderConfig, _open
+from nexus_core.engine import (
+    NexusCore,
+    NexusCoreError,
+    ProviderConfig,
+    _clear_health_for_tests,
+    _is_available,
+    _mark_rate_limited,
+    _open,
+)
 
 
 class NexusCoreTests(unittest.TestCase):
+    def setUp(self):
+        _clear_health_for_tests()
+
     def provider(self, name="test"):
         return ProviderConfig(
             name=name,
@@ -92,7 +103,14 @@ class NexusCoreTests(unittest.TestCase):
             NexusCore([bad])
 
     def test_parallel_answers_and_synthesis_preserve_context(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
+        # hedge_delay=0 starts backups immediately so both models race.
+        core = NexusCore(
+            [self.provider("one"), self.provider("two")],
+            hedge_delay_seconds=0,
+            extra_answer_wait_seconds=0,
+            min_answers_before_synthesis=2,
+            cache_ttl_seconds=0,
+        )
         calls = []
 
         def fake_chat(provider, messages, max_tokens):
@@ -116,7 +134,12 @@ class NexusCoreTests(unittest.TestCase):
         self.assertIn("poprzednia wiadomość", calls[-1][1][1]["content"])
 
     def test_keeps_first_model_answer_when_synthesis_fails(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
+        core = NexusCore(
+            [self.provider("one"), self.provider("two")],
+            hedge_delay_seconds=0,
+            min_answers_before_synthesis=2,
+            cache_ttl_seconds=0,
+        )
 
         def fake_chat(provider, messages, max_tokens):
             if "modułem syntezy" in messages[0]["content"].lower():
@@ -130,10 +153,191 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(result["errors"][-1]["model"], "nexus-synthesis")
         self.assertEqual(result["errors"][-1]["fallback_model"], "one")
 
+    def test_hedge_skips_backup_when_primary_is_fast(self):
+        import time as time_mod
+
+        core = NexusCore(
+            [self.provider("fast"), self.provider("slow")],
+            hedge_delay_seconds=1.5,
+            soft_deadline_seconds=5,
+            extra_answer_wait_seconds=0,
+            race_size=2,
+            cache_ttl_seconds=0,
+        )
+        called = []
+
+        def fake_chat(provider, messages, max_tokens):
+            called.append(provider.name)
+            if provider.name == "slow":
+                time_mod.sleep(3)
+                return "Za późno"
+            return "Szybka odpowiedź"
+
+        core._chat_completion = fake_chat
+        started = time_mod.monotonic()
+        result = asyncio.run(core.answer("Pytanie testowe"))
+        elapsed = time_mod.monotonic() - started
+        self.assertEqual(result["answer"], "Szybka odpowiedź")
+        self.assertEqual(result["models_used"], ["fast"])
+        self.assertEqual(result["mode"], "hedged_fast")
+        self.assertEqual(called, ["fast"])
+        self.assertGreaterEqual(result["hedge_not_needed"], 1)
+        self.assertLess(elapsed, 1.2)
+
+    def test_single_answer_skips_judge_for_speed(self):
+        core = NexusCore(
+            [self.provider("only")],
+            race_size=1,
+            extra_answer_wait_seconds=0,
+            cache_ttl_seconds=0,
+        )
+        calls = {"n": 0}
+
+        def fake_chat(provider, messages, max_tokens):
+            calls["n"] += 1
+            if "modułem syntezy" in messages[0]["content"].lower():
+                raise AssertionError("judge should be skipped")
+            return "Jedyna odpowiedź"
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Pytanie"))
+        self.assertEqual(result["answer"], "Jedyna odpowiedź")
+        self.assertIsNone(result["synthesis_model"])
+        self.assertEqual(result["mode"], "hedged_fast")
+        self.assertEqual(calls["n"], 1)
+
+    def test_answer_cache_avoids_second_provider_call(self):
+        core = NexusCore(
+            [self.provider("only")],
+            race_size=1,
+            cache_ttl_seconds=60,
+        )
+        calls = {"n": 0}
+
+        def fake_chat(provider, messages, max_tokens):
+            calls["n"] += 1
+            return "Cacheable"
+
+        core._chat_completion = fake_chat
+        first = asyncio.run(core.answer("To samo"))
+        second = asyncio.run(core.answer("To samo"))
+        self.assertEqual(first["answer"], "Cacheable")
+        self.assertEqual(second["mode"], "cache_hit")
+        self.assertEqual(calls["n"], 1)
+
+    def test_race_size_limits_how_many_models_are_called(self):
+        providers = [self.provider("a"), self.provider("b"), self.provider("c")]
+        core = NexusCore(
+            providers,
+            race_size=2,
+            hedge_delay_seconds=0,
+            extra_answer_wait_seconds=0,
+            min_answers_before_synthesis=2,
+            cache_ttl_seconds=0,
+        )
+
+        def fake_chat(provider, messages, max_tokens):
+            if "modułem syntezy" in messages[0]["content"].lower():
+                return "Synteza"
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Pytanie"))
+        self.assertLessEqual(len(set(result["raced_models"])), 2)
+        self.assertEqual(len(set(result["raced_models"])), 2)
+        self.assertTrue(set(result["models_used"]).issubset(set(result["raced_models"])))
+
+    def test_rate_limit_cools_provider_and_backup_wave_runs(self):
+        core = NexusCore(
+            [self.provider("hot"), self.provider("backup")],
+            race_size=1,
+            extra_answer_wait_seconds=0,
+            cooldown_seconds=30,
+            cache_ttl_seconds=0,
+        )
+        _mark_rate_limited("hot", 30)
+        self.assertFalse(_is_available("hot"))
+
+        def fake_chat(provider, messages, max_tokens):
+            if provider.name == "hot":
+                raise NexusCoreError("hot returned HTTP 429")
+            if "modułem syntezy" in messages[0]["content"].lower():
+                raise AssertionError("single backup answer should skip judge")
+            return "Z backupu"
+
+        core._chat_completion = fake_chat
+        # Force selection to try hot first via cooldown — available pool is backup only.
+        result = asyncio.run(core.answer("Pytanie"))
+        self.assertEqual(result["answer"], "Z backupu")
+        self.assertEqual(result["models_used"], ["backup"])
+
+    def test_http_429_marks_cooldown_without_retry(self):
+        core = NexusCore([self.provider("groq")], cooldown_seconds=45)
+        attempts = {"count": 0}
+
+        def fake_open(request, timeout):
+            attempts["count"] += 1
+            raise urllib.error.HTTPError(
+                url="https://api.groq.com/openai/v1/chat/completions",
+                code=429,
+                msg="Too Many Requests",
+                hdrs=None,
+                fp=io.BytesIO(b"rate limited"),
+            )
+
+        with patch("nexus_core.engine._open", side_effect=fake_open), \
+                patch("nexus_core.engine.time.sleep") as sleep:
+            with self.assertRaises(NexusCoreError) as error:
+                core._chat_completion(
+                    core.providers[0],
+                    [{"role": "user", "content": "ping"}],
+                    64,
+                )
+        self.assertIn("429", str(error.exception))
+        self.assertEqual(attempts["count"], 1)
+        sleep.assert_not_called()
+        self.assertFalse(_is_available("groq"))
+
+    def test_accepts_all_six_verified_free_model_ids(self):
+        providers = [
+            ProviderConfig(
+                "groq-oss-120b", "https://api.groq.com/openai/v1", "k",
+                "openai/gpt-oss-120b",
+            ),
+            ProviderConfig(
+                "groq-oss-20b", "https://api.groq.com/openai/v1", "k",
+                "openai/gpt-oss-20b",
+            ),
+            ProviderConfig(
+                "groq-qwen", "https://api.groq.com/openai/v1", "k",
+                "qwen/qwen3.8-27b",
+            ),
+            ProviderConfig(
+                "cloudflare-glm",
+                "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1",
+                "k", "@cf/zai-org/glm-4.7-flash",
+            ),
+            ProviderConfig(
+                "cloudflare-gemma",
+                "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1",
+                "k", "@cf/google/gemma-4-26b-a4b-it",
+            ),
+            ProviderConfig(
+                "cloudflare-nemotron",
+                "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1",
+                "k", "@cf/nvidia/nemotron-3-120b-a12b",
+            ),
+        ]
+        core = NexusCore(providers, judge_provider="groq-oss-120b")
+        self.assertEqual(len(core.providers), 6)
+
     def test_synthesis_fallback_uses_judge_not_the_longest_answer(self):
         core = NexusCore(
             [self.provider("one"), self.provider("two")],
             judge_provider="two",
+            hedge_delay_seconds=0,
+            min_answers_before_synthesis=2,
+            cache_ttl_seconds=0,
         )
 
         def fake_chat(provider, messages, max_tokens):
@@ -184,10 +388,10 @@ class NexusCoreTests(unittest.TestCase):
             if attempts["count"] == 1:
                 raise urllib.error.HTTPError(
                     url="https://api.groq.com/openai/v1/chat/completions",
-                    code=429,
-                    msg="Too Many Requests",
+                    code=503,
+                    msg="Service Unavailable",
                     hdrs=None,
-                    fp=io.BytesIO(b"rate limited gsk_secret_should_not_leak"),
+                    fp=io.BytesIO(b"upstream busy gsk_secret_should_not_leak"),
                 )
             return FakeResponse()
 
