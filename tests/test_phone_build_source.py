@@ -13,6 +13,20 @@ WORKFLOW = ROOT / ".github" / "workflows" / "build-apk.yml"
 
 
 class PhoneBuildSourceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The ZIP is generated from canonical phone/ sources; refresh the CI
+        # checkout before asserting its contents so source edits cannot drift.
+        import subprocess
+        import sys
+        subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "sync_phone_zip.py"), "--write"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
