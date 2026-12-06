@@ -8,6 +8,12 @@
 - The API can return the final answer plus model-by-model results and synthesis metadata.
 - Provider validation restricts requests to HTTPS and approved free model IDs.
 - Provider keys are read from backend environment variables only.
+- Provider calls retry once on transient HTTP or network failures and do not follow redirects.
+- Provider response bodies are not returned to clients. Error text is redacted again at the API.
+- Optional `/chat` access key via `NEXUS_API_KEY` (header `X-Nexus-Api-Key`). Empty means open access.
+- Per-IP `/chat` rate limit via `NEXUS_RATE_LIMIT_PER_MINUTE` (default 30). Behind Render, `NEXUS_TRUST_PROXY=true` uses the last `X-Forwarded-For` hop.
+- `/health` reports readiness without secrets. `/capabilities` reports Ghost Hand as unavailable.
+- Android client lives in `nexus_ai_phone_build.zip` (version 0.2.1, package `app.nexusai.nexusai`).
 
 ## Current free provider configuration
 
@@ -17,9 +23,14 @@
 
 No paid fallback is implemented. Free quotas and provider model availability can change.
 
+## Not on main
+
+- Ghost Hand and the alternate phone UIs live on other branches. They are separate integrations.
+- `render.yaml` only describes a free Render service. It does not deploy anything by itself.
+- CI checks the APK package structure. It does not boot an emulator.
+
 ## Next steps
 
-1. Verify the Android app starts in an emulator and on the target phone. APK builds are serialized so only the newest build remains active.
-2. Deploy the FastAPI backend using `render.yaml` or another free host.
-3. Add Groq and Cloudflare credentials as backend environment variables, never in the APK or repository.
-4. Set the deployed HTTPS backend URL in the Android app settings.
+1. Confirm the APK workflow produces `bin/*.apk` with build-tools 35.0.0 pinned.
+2. Create the Render Blueprint from `render.yaml`, set the secrets, and check HTTPS `/health`.
+3. Put that HTTPS URL in the Android app settings. Add the optional access key only if `NEXUS_API_KEY` is set.

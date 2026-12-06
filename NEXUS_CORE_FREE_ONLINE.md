@@ -55,6 +55,8 @@ Nie wklejaj kluczy do kodu, commitów ani APK. Wstawia się je później jako se
 
 Przy trzech modelach NEXUS wykonuje trzy zapytania równoległe, a następnie czwarte do modelu-sędziego. To zużywa limity darmowych usług. Nie ma płatnego fallbacku. Gdy wszystkie modele zawiodą, backend zwraca błąd zamiast po cichu uruchamiać płatny model.
 
+Chwilowe błędy HTTP (408, 429, 500, 502, 503, 504) i błędy sieci są ponawiane raz. Przekierowania są odrzucane, żeby klucz API nie poszedł na inny adres. Treść odpowiedzi błędu dostawcy nie wraca do aplikacji — klient dostaje krótki status. Gdy synteza się nie uda, zostaje bezpośrednia odpowiedź modelu-sędziego, a nie najdłuższy tekst.
+
 ## Integracja
 
 Endpoint FastAPI `/chat` korzysta z `NexusCore.from_env()`. Zachowuje poprzednie wiadomości i osobowość asystenta, a końcową odpowiedź zwraca w dotychczasowym polu `reply`, którego oczekuje aplikacja Android.
@@ -62,6 +64,7 @@ Endpoint FastAPI `/chat` korzysta z `NexusCore.from_env()`. Zachowuje poprzednie
 ## Testy
 
 ```bash
+python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
 ```
 

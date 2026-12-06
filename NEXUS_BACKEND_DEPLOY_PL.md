@@ -31,7 +31,8 @@ Te kroki wykonuje właściciel repozytorium w panelu Render. Sam commit `render.
 2. Przy pierwszym tworzeniu uzupełnij w Dashboard wartości `sync: false`:
    - `NEXUS_FREE_MODELS` (JSON jak poniżej; zamień `YOUR_ACCOUNT_ID`),
    - `GROQ_API_KEY`,
-   - `CLOUDFLARE_API_TOKEN`.
+   - `CLOUDFLARE_API_TOKEN`,
+   - `NEXUS_API_KEY` tylko wtedy, gdy `/chat` ma wymagać klucza; puste zostawia dostęp otwarty.
 3. Potwierdź, że `NEXUS_JUDGE_PROVIDER` wskazuje istniejące `name` z listy modeli (domyślnie `groq-oss-120b`).
 4. Po udanym deployu sprawdź `GET https://<host>/health`.
 5. Dopiero po zielonym HTTPS wpisz adres usługi w Ustawieniach APK jako adres API.
@@ -73,6 +74,9 @@ Dodatkowo:
 - `GROQ_API_KEY`: klucz z konta Groq pozostającego na Free Tier, bez metody płatności.
 - `CLOUDFLARE_API_TOKEN`: token Cloudflare z uprawnieniem Workers AI. Konto ma pozostać na Workers Free.
 - `NEXUS_JUDGE_PROVIDER`: `groq-oss-120b`.
+- `NEXUS_API_KEY` (opcjonalnie): gdy ustawiony, `/chat` wymaga nagłówka `X-Nexus-Api-Key` albo `Authorization: Bearer`. Puste = dostęp bez klucza, zgodny ze starszymi APK.
+- `NEXUS_RATE_LIMIT_PER_MINUTE`: limit żądań `/chat` na adres IP (domyślnie `30`).
+- `NEXUS_TRUST_PROXY`: w Blueprint ustawione na `true`, bo Render dopisuje adres klienta na końcu `X-Forwarded-For`. Lokalnie zostaw puste.
 
 Wartości `YOUR_ACCOUNT_ID` nie wolno zostawić bez zastąpienia prawdziwym identyfikatorem konta Cloudflare. Kluczy API nie wysyła się w rozmowie ani nie zapisuje w plikach repozytorium.
 

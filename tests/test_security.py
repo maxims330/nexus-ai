@@ -1,0 +1,150 @@
+import os
+import unittest
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from backend.app import app, get_nexus_core
+from backend.security import _RATE_EVENTS, _client_key, enforce_rate_limit
+
+
+class FakeNexusCore:
+    async def answer(self, question, *, context="", instructions=""):
+        return {
+            "answer": "ok",
+            "models_used": ["groq"],
+            "model_answers": [{"model": "groq", "answer": "ok"}],
+            "synthesis_model": "groq",
+            "errors": [],
+        }
+
+
+class _Request:
+    def __init__(self, headers, host):
+        self.headers = headers
+        self.client = type("Client", (), {"host": host})()
+
+
+class SecurityTests(unittest.TestCase):
+    def setUp(self):
+        get_nexus_core.cache_clear()
+        _RATE_EVENTS.clear()
+        self._env = patch.dict(
+            os.environ,
+            {
+                "NEXUS_API_KEY": "",
+                "NEXUS_RATE_LIMIT_PER_MINUTE": "30",
+                "NEXUS_TRUST_PROXY": "",
+            },
+            clear=False,
+        )
+        self._env.start()
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        self._env.stop()
+        get_nexus_core.cache_clear()
+        _RATE_EVENTS.clear()
+
+    def test_health_reports_auth_and_ghost_hand_honesty(self):
+        response = self.client.get("/health")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn(payload["status"], ("ok", "degraded"))
+        self.assertIn("models_configured", payload)
+        self.assertFalse(payload["ghost_hand"])
+        self.assertIn("auth_required", payload)
+        self.assertNotIn("GROQ_API_KEY", response.text)
+
+    def test_capabilities_marks_ghost_hand_unavailable(self):
+        response = self.client.get("/capabilities")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["chat"])
+        self.assertFalse(payload["ghost_hand"])
+
+    def test_optional_api_key_rejects_wrong_key_and_accepts_bearer(self):
+        with patch.dict(os.environ, {"NEXUS_API_KEY": "secret-key"}, clear=False):
+            rejected = self.client.post(
+                "/chat",
+                json={"message": "ping"},
+                headers={"X-Nexus-Api-Key": "wrong"},
+            )
+            with patch("backend.app.get_nexus_core", return_value=FakeNexusCore()):
+                accepted = self.client.post(
+                    "/chat",
+                    json={"message": "ping"},
+                    headers={"Authorization": "Bearer secret-key"},
+                )
+        self.assertEqual(rejected.status_code, 401)
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(accepted.json()["reply"], "ok")
+
+    def test_rate_limit_counts_failed_auth_and_returns_429(self):
+        with patch.dict(os.environ, {
+            "NEXUS_API_KEY": "secret-key",
+            "NEXUS_RATE_LIMIT_PER_MINUTE": "2",
+        }, clear=False):
+            first = self.client.post(
+                "/chat", json={"message": "one"}, headers={"X-Nexus-Api-Key": "nope"}
+            )
+            second = self.client.post(
+                "/chat", json={"message": "two"}, headers={"X-Nexus-Api-Key": "nope"}
+            )
+            third = self.client.post(
+                "/chat", json={"message": "three"}, headers={"X-Nexus-Api-Key": "secret-key"}
+            )
+        self.assertEqual(first.status_code, 401)
+        self.assertEqual(second.status_code, 401)
+        self.assertEqual(third.status_code, 429)
+
+    def test_forwarded_for_uses_last_hop_only_when_proxy_is_trusted(self):
+        forwarded = {"x-forwarded-for": "1.2.3.4, 8.8.8.8"}
+        with patch.dict(os.environ, {"NEXUS_TRUST_PROXY": "true"}, clear=False):
+            trusted = _client_key(_Request(forwarded, "10.0.0.8"))
+        with patch.dict(os.environ, {"NEXUS_TRUST_PROXY": ""}, clear=False):
+            direct = _client_key(_Request(forwarded, "10.0.0.8"))
+        self.assertEqual(trusted, "8.8.8.8")
+        self.assertEqual(direct, "10.0.0.8")
+
+    def test_trusted_proxy_buckets_by_last_forwarded_address(self):
+        with patch.dict(os.environ, {
+            "NEXUS_TRUST_PROXY": "true",
+            "NEXUS_RATE_LIMIT_PER_MINUTE": "1",
+            "NEXUS_API_KEY": "",
+        }, clear=False):
+            with patch("backend.app.get_nexus_core", return_value=FakeNexusCore()):
+                first = self.client.post(
+                    "/chat",
+                    json={"message": "one"},
+                    headers={"X-Forwarded-For": "1.1.1.1, 9.9.9.9"},
+                )
+                second = self.client.post(
+                    "/chat",
+                    json={"message": "two"},
+                    headers={"X-Forwarded-For": "2.2.2.2, 9.9.9.9"},
+                )
+                third = self.client.post(
+                    "/chat",
+                    json={"message": "three"},
+                    headers={"X-Forwarded-For": "2.2.2.2, 4.4.4.4"},
+                )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 429)
+        self.assertEqual(third.status_code, 200)
+
+    def test_rate_limit_window_expires(self):
+        request = _Request({}, "203.0.113.9")
+        with patch.dict(os.environ, {"NEXUS_RATE_LIMIT_PER_MINUTE": "1", "NEXUS_TRUST_PROXY": ""}, clear=False):
+            with patch("backend.security.time.monotonic", return_value=1000.0):
+                enforce_rate_limit(request)
+            with patch("backend.security.time.monotonic", return_value=1010.0):
+                with self.assertRaises(HTTPException):
+                    enforce_rate_limit(request)
+            with patch("backend.security.time.monotonic", return_value=1062.0):
+                enforce_rate_limit(request)
+
+
+if __name__ == "__main__":
+    unittest.main()

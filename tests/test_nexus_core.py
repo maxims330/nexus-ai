@@ -1,7 +1,13 @@
 import asyncio
+import io
+import threading
 import unittest
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 
-from nexus_core.engine import NexusCore, NexusCoreError, ProviderConfig
+from nexus_core.engine import NexusCore, NexusCoreError, ProviderConfig, _open
 
 
 class NexusCoreTests(unittest.TestCase):
@@ -122,11 +128,173 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(result["answer"], "Odpowiedź one")
         self.assertIsNone(result["synthesis_model"])
         self.assertEqual(result["errors"][-1]["model"], "nexus-synthesis")
+        self.assertEqual(result["errors"][-1]["fallback_model"], "one")
+
+    def test_synthesis_fallback_uses_judge_not_the_longest_answer(self):
+        core = NexusCore(
+            [self.provider("one"), self.provider("two")],
+            judge_provider="two",
+        )
+
+        def fake_chat(provider, messages, max_tokens):
+            if "modułem syntezy" in messages[0]["content"].lower():
+                raise NexusCoreError("judge rate limited")
+            if provider.name == "one":
+                return "To jest wyraźnie dłuższa odpowiedź, która nie powinna wygrać samą długością"
+            return "krótka odpowiedź sędziego"
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Pytanie testowe"))
+        self.assertEqual(result["answer"], "krótka odpowiedź sędziego")
+        self.assertEqual(result["errors"][-1]["fallback_model"], "two")
+
+    def test_rejects_query_string_and_excessive_timeout(self):
+        with self.assertRaises(ValueError):
+            NexusCore([ProviderConfig(
+                "groq", "https://api.groq.com/openai/v1?trace=1", "key",
+                "openai/gpt-oss-20b",
+            )])
+        with self.assertRaises(ValueError):
+            NexusCore([ProviderConfig(
+                "groq", "https://api.groq.com/openai/v1", "key",
+                "openai/gpt-oss-20b", timeout_seconds=121,
+            )])
 
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])
         with self.assertRaises(ValueError):
             asyncio.run(core.answer("  "))
+
+    def test_chat_completion_retries_transient_http_without_leaking_body(self):
+        core = NexusCore([self.provider("groq")])
+        attempts = {"count": 0}
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self, limit=-1):
+                return b'{"choices":[{"message":{"content":"Po ponowieniu"}}]}'
+
+        def fake_open(request, timeout):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise urllib.error.HTTPError(
+                    url="https://api.groq.com/openai/v1/chat/completions",
+                    code=429,
+                    msg="Too Many Requests",
+                    hdrs=None,
+                    fp=io.BytesIO(b"rate limited gsk_secret_should_not_leak"),
+                )
+            return FakeResponse()
+
+        with patch("nexus_core.engine._open", side_effect=fake_open), \
+                patch("nexus_core.engine.time.sleep") as sleep:
+            answer = core._chat_completion(
+                core.providers[0],
+                [{"role": "user", "content": "ping"}],
+                64,
+            )
+        self.assertEqual(answer, "Po ponowieniu")
+        self.assertEqual(attempts["count"], 2)
+        sleep.assert_called_once()
+
+    def test_http_error_text_omits_provider_body(self):
+        core = NexusCore([self.provider("groq")])
+
+        def fake_open(request, timeout):
+            raise urllib.error.HTTPError(
+                url="https://api.groq.com/openai/v1/chat/completions",
+                code=400,
+                msg="Bad Request",
+                hdrs=None,
+                fp=io.BytesIO(b"account gsk_secret_should_not_leak"),
+            )
+
+        with patch("nexus_core.engine._open", side_effect=fake_open):
+            with self.assertRaises(NexusCoreError) as error:
+                core._chat_completion(
+                    core.providers[0],
+                    [{"role": "user", "content": "ping"}],
+                    64,
+                )
+        message = str(error.exception)
+        self.assertIn("HTTP 400", message)
+        self.assertNotIn("gsk_secret_should_not_leak", message)
+
+    def test_connection_error_text_omits_exception_detail(self):
+        core = NexusCore([self.provider("groq")])
+
+        def fake_open(request, timeout):
+            raise urllib.error.URLError("timed out at gsk_secret_should_not_leak")
+
+        with patch("nexus_core.engine._open", side_effect=fake_open), \
+                patch("nexus_core.engine.time.sleep"):
+            with self.assertRaises(NexusCoreError) as error:
+                core._chat_completion(
+                    core.providers[0],
+                    [{"role": "user", "content": "ping"}],
+                    64,
+                )
+        self.assertEqual(str(error.exception), "groq connection failed")
+        self.assertNotIn("gsk_secret", str(error.exception))
+
+    def test_oversized_response_is_rejected(self):
+        core = NexusCore([self.provider("groq")])
+
+        class Huge:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self, limit=-1):
+                return b"x" * (limit if limit and limit > 0 else 20)
+
+        with patch("nexus_core.engine._open", return_value=Huge()):
+            with self.assertRaises(NexusCoreError) as error:
+                core._chat_completion(
+                    core.providers[0],
+                    [{"role": "user", "content": "ping"}],
+                    64,
+                )
+        self.assertIn("oversized", str(error.exception))
+
+    def test_redirects_are_not_followed(self):
+        hits = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                hits.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/stolen")
+                self.end_headers()
+
+            def log_message(self, fmt, *args):
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            host, port = server.server_address
+            request = urllib.request.Request(
+                "http://{}:{}/chat".format(host, port),
+                data=b"{}",
+                headers={"Authorization": "Bearer secret-key"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                _open(request, 5)
+            self.assertEqual(error.exception.code, 302)
+            self.assertEqual(hits, ["/chat"])
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

@@ -23,3 +23,9 @@ services:
         sync: false
       - key: NEXUS_JUDGE_PROVIDER
         value: groq-oss-120b
+      - key: NEXUS_API_KEY
+        sync: false
+      - key: NEXUS_RATE_LIMIT_PER_MINUTE
+        value: "30"
+      - key: NEXUS_TRUST_PROXY
+        value: "true"

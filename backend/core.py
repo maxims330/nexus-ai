@@ -1,8 +1,14 @@
+def _single_line(value: str) -> str:
+    return " ".join(str(value).replace("\r", " ").replace("\n", " ").split())
+
+
 def build_instructions(name: str, personality: str, custom: str) -> str:
+    safe_name = _single_line(name) or "NEXUS"
+    safe_personality = _single_line(personality)
     base = (
-        f"Jesteś asystentem telefonu o imieniu {name}. "
+        f"Jesteś asystentem telefonu o imieniu {safe_name}. "
         "Odpowiadaj po polsku, chyba że użytkownik poprosi inaczej. "
-        f"Twój styl: {personality}. Bądź pomocny, konkretny i uczciwy. "
+        f"Twój styl: {safe_personality}. Bądź pomocny, konkretny i uczciwy. "
         "Nie twierdź, że wykonałeś czynności w telefonie, jeśli nie masz do nich narzędzi."
     )
     if custom.strip():
