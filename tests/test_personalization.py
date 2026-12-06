@@ -1,0 +1,90 @@
+"""Phone personalization: themes, speech knobs, settings merge."""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class PersonalizationUnitTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Import phone.main without launching Kivy App UI.
+        import os
+        import sys
+
+        phone_dir = str(ROOT / "phone")
+        if phone_dir not in sys.path:
+            sys.path.insert(0, phone_dir)
+        # Avoid opening a window if Kivy tries.
+        os.environ.setdefault("KIVY_NO_ARGS", "1")
+        os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")
+        try:
+            import main as phone_main  # noqa: WPS433
+        except Exception as exc:  # pragma: no cover - environment without kivy
+            raise unittest.SkipTest("kivy/phone.main unavailable: {}".format(exc)) from exc
+        cls.phone = phone_main
+
+    def test_theme_presets_cover_five_named_looks(self):
+        names = self.phone.THEME_NAMES
+        self.assertEqual(len(names), 5)
+        for name in ("Crimson Night", "Ember", "Graphite", "Forest", "Ocean"):
+            self.assertIn(name, self.phone.THEME_PRESETS)
+            colors = self.phone.THEME_PRESETS[name]
+            for key in (
+                "c_bg",
+                "c_accent",
+                "c_text",
+                "c_muted",
+                "mark",
+                "mark_core",
+            ):
+                self.assertIn(key, colors)
+                self.assertEqual(len(colors[key]), 4)
+
+    def test_sync_module_colors_switches_accent(self):
+        crimson = self.phone.THEME_PRESETS["Crimson Night"]["c_accent"]
+        ember = self.phone.THEME_PRESETS["Ember"]["c_accent"]
+        self.phone.sync_module_colors("Crimson Night")
+        self.assertEqual(self.phone.C_ACCENT, crimson)
+        self.phone.sync_module_colors("Ember")
+        self.assertEqual(self.phone.C_ACCENT, ember)
+        self.phone.sync_module_colors("Crimson Night")
+
+    def test_default_settings_include_personalization_keys(self):
+        for key in ("theme", "font_size", "speech_form", "speech_pace", "emoji_style"):
+            self.assertIn(key, self.phone.DEFAULT_SETTINGS)
+
+    def test_compose_instructions_includes_speech_personalization(self):
+        app = self.phone.NexusApp.__new__(self.phone.NexusApp)
+        app.settings = dict(self.phone.DEFAULT_SETTINGS)
+        app.settings.update(
+            {
+                "custom_instructions": "Bądź konkretny.",
+                "speech_form": "Pan/Pani",
+                "speech_pace": "Dynamiczna",
+                "emoji_style": "Bez emoji",
+                "language": "Polski",
+                "response_length": "Krótka",
+                "creativity": "Precyzyjna",
+                "memory_note": "",
+                "pinned_facts": "",
+            }
+        )
+        composed = self.phone.NexusApp._compose_instructions(app)
+        self.assertIn("Bądź konkretny.", composed)
+        self.assertIn("Pan/Pani", composed)
+        self.assertIn("energiczny", composed.lower())
+        self.assertIn("Nie używaj emoji", composed)
+
+    def test_settings_kv_has_personalization_section(self):
+        text = (ROOT / "phone" / "main.py").read_text(encoding="utf-8")
+        self.assertIn('text: "PERSONALIZACJA"', text)
+        self.assertIn("id: theme", text)
+        self.assertIn("id: speech_form", text)
+        self.assertIn("id: models_status", text)
+        self.assertIn("app.c_accent", text)
+        self.assertIn("app.bubble_font", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

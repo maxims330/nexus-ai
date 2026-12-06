@@ -1,4 +1,4 @@
-__version__ = "0.2.9"
+__version__ = "0.3.0"
 
 import json
 import os
@@ -14,7 +14,7 @@ from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
 from kivy.graphics import Color, Ellipse, RoundedRectangle
 from kivy.lang import Builder
-from kivy.properties import NumericProperty, StringProperty
+from kivy.properties import ListProperty, NumericProperty, StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
@@ -59,6 +59,12 @@ DEFAULT_SETTINGS = {
     "memory_note": "Pamiętaj kontekst tej rozmowy; nie wymyślaj faktów spoza historii.",
     "quota_guard": True,
     "pinned_facts": "",
+    # Personalizacja wyglądu i mowy (tylko lokalnie na telefonie).
+    "theme": "Crimson Night",
+    "font_size": "Normalny",
+    "speech_form": "Na Ty",
+    "speech_pace": "Naturalna",
+    "emoji_style": "Oszczędnie",
 }
 
 _ON = "Włączone"
@@ -80,6 +86,105 @@ _LANGUAGE_HINTS = {
     "English": "Always reply in English.",
     "Auto": "Odpowiadaj w języku ostatniej wiadomości użytkownika.",
 }
+_SPEECH_FORM_HINTS = {
+    "Na Ty": "Zwracaj się do użytkownika na Ty, bezpośrednio i ciepło.",
+    "Pan/Pani": "Zwracaj się grzecznościowo (Pan/Pani); unikaj nadmiernej poufałości.",
+    "Luźna": "Mów luźno i naturalnie, jak do znajomego — bez sztywnej etykiety.",
+}
+_SPEECH_PACE_HINTS = {
+    "Spokojna": "Pisz spokojnym rytmem: krótkie akapity, bez pośpiechu.",
+    "Naturalna": "Używaj naturalnego tempa rozmowy.",
+    "Dynamiczna": "Bądź energiczny i konkretny; zaczynaj od sedna.",
+}
+_EMOJI_HINTS = {
+    "Bez emoji": "Nie używaj emoji.",
+    "Oszczędnie": "Emoji tylko gdy naprawdę pomaga (max 1–2).",
+    "Swobodnie": "Możesz używać emoji swobodnie, gdy pasują do tonu.",
+}
+_FONT_SIZES = {
+    "Normalny": "15sp",
+    "Duży": "18sp",
+}
+
+# Named color themes — applied live via App ListProperty bindings in KV.
+THEME_PRESETS = {
+    "Crimson Night": {
+        "c_bg": (0.015, 0.015, 0.02, 1),
+        "c_bg_top": (0.04, 0.02, 0.03, 1),
+        "c_panel": (0.09, 0.06, 0.07, 1),
+        "c_panel_hi": (0.12, 0.08, 0.09, 1),
+        "c_assist": (0.16, 0.05, 0.07, 1),
+        "c_user": (0.11, 0.11, 0.13, 1),
+        "c_accent": (0.78, 0.1, 0.16, 1),
+        "c_accent_dim": (0.45, 0.08, 0.12, 1),
+        "c_text": (0.96, 0.94, 0.94, 1),
+        "c_muted": (0.58, 0.5, 0.52, 1),
+        "c_line": (0.2, 0.12, 0.14, 1),
+        "mark": (0.72, 0.08, 0.14, 1),
+        "mark_core": (0.85, 0.12, 0.18, 1),
+    },
+    "Ember": {
+        "c_bg": (0.04, 0.02, 0.01, 1),
+        "c_bg_top": (0.08, 0.04, 0.02, 1),
+        "c_panel": (0.12, 0.07, 0.04, 1),
+        "c_panel_hi": (0.16, 0.09, 0.05, 1),
+        "c_assist": (0.18, 0.08, 0.04, 1),
+        "c_user": (0.12, 0.1, 0.08, 1),
+        "c_accent": (0.92, 0.42, 0.12, 1),
+        "c_accent_dim": (0.55, 0.25, 0.08, 1),
+        "c_text": (0.98, 0.95, 0.9, 1),
+        "c_muted": (0.62, 0.52, 0.42, 1),
+        "c_line": (0.28, 0.16, 0.08, 1),
+        "mark": (0.85, 0.35, 0.1, 1),
+        "mark_core": (0.95, 0.5, 0.15, 1),
+    },
+    "Graphite": {
+        "c_bg": (0.05, 0.05, 0.055, 1),
+        "c_bg_top": (0.08, 0.08, 0.09, 1),
+        "c_panel": (0.12, 0.12, 0.13, 1),
+        "c_panel_hi": (0.16, 0.16, 0.17, 1),
+        "c_assist": (0.14, 0.14, 0.16, 1),
+        "c_user": (0.1, 0.1, 0.11, 1),
+        "c_accent": (0.55, 0.72, 0.78, 1),
+        "c_accent_dim": (0.28, 0.38, 0.42, 1),
+        "c_text": (0.94, 0.94, 0.95, 1),
+        "c_muted": (0.55, 0.55, 0.58, 1),
+        "c_line": (0.22, 0.22, 0.24, 1),
+        "mark": (0.45, 0.62, 0.68, 1),
+        "mark_core": (0.65, 0.82, 0.88, 1),
+    },
+    "Forest": {
+        "c_bg": (0.02, 0.04, 0.03, 1),
+        "c_bg_top": (0.04, 0.07, 0.05, 1),
+        "c_panel": (0.07, 0.11, 0.08, 1),
+        "c_panel_hi": (0.1, 0.15, 0.11, 1),
+        "c_assist": (0.08, 0.14, 0.1, 1),
+        "c_user": (0.09, 0.1, 0.09, 1),
+        "c_accent": (0.35, 0.72, 0.48, 1),
+        "c_accent_dim": (0.18, 0.4, 0.26, 1),
+        "c_text": (0.93, 0.96, 0.93, 1),
+        "c_muted": (0.5, 0.58, 0.52, 1),
+        "c_line": (0.14, 0.24, 0.17, 1),
+        "mark": (0.28, 0.6, 0.4, 1),
+        "mark_core": (0.45, 0.82, 0.55, 1),
+    },
+    "Ocean": {
+        "c_bg": (0.02, 0.04, 0.06, 1),
+        "c_bg_top": (0.03, 0.07, 0.1, 1),
+        "c_panel": (0.06, 0.1, 0.14, 1),
+        "c_panel_hi": (0.08, 0.14, 0.18, 1),
+        "c_assist": (0.06, 0.12, 0.18, 1),
+        "c_user": (0.09, 0.1, 0.12, 1),
+        "c_accent": (0.2, 0.62, 0.78, 1),
+        "c_accent_dim": (0.1, 0.35, 0.45, 1),
+        "c_text": (0.93, 0.96, 0.98, 1),
+        "c_muted": (0.48, 0.56, 0.62, 1),
+        "c_line": (0.12, 0.22, 0.28, 1),
+        "mark": (0.15, 0.5, 0.65, 1),
+        "mark_core": (0.3, 0.75, 0.9, 1),
+    },
+}
+THEME_NAMES = tuple(THEME_PRESETS.keys())
 
 SUGGESTION_PROMPTS = (
     "Kim jesteś?",
@@ -88,38 +193,48 @@ SUGGESTION_PROMPTS = (
     "Paszport",
 )
 
-# Deep black + dark crimson (not Netflix-red, not purple AI defaults).
-C_BG = (0.015, 0.015, 0.02, 1)
-C_BG_TOP = (0.04, 0.02, 0.03, 1)
-C_PANEL = (0.09, 0.06, 0.07, 1)
-C_PANEL_HI = (0.12, 0.08, 0.09, 1)
-C_ASSIST = (0.16, 0.05, 0.07, 1)
-C_USER = (0.11, 0.11, 0.13, 1)
-C_ACCENT = (0.78, 0.1, 0.16, 1)
-C_ACCENT_DIM = (0.45, 0.08, 0.12, 1)
-C_TEXT = (0.96, 0.94, 0.94, 1)
-C_MUTED = (0.58, 0.5, 0.52, 1)
-C_LINE = (0.2, 0.12, 0.14, 1)
+# Module-level colors stay in sync with the active theme for Python-side widgets.
+_DEFAULT_THEME = THEME_PRESETS["Crimson Night"]
+C_BG = _DEFAULT_THEME["c_bg"]
+C_BG_TOP = _DEFAULT_THEME["c_bg_top"]
+C_PANEL = _DEFAULT_THEME["c_panel"]
+C_PANEL_HI = _DEFAULT_THEME["c_panel_hi"]
+C_ASSIST = _DEFAULT_THEME["c_assist"]
+C_USER = _DEFAULT_THEME["c_user"]
+C_ACCENT = _DEFAULT_THEME["c_accent"]
+C_ACCENT_DIM = _DEFAULT_THEME["c_accent_dim"]
+C_TEXT = _DEFAULT_THEME["c_text"]
+C_MUTED = _DEFAULT_THEME["c_muted"]
+C_LINE = _DEFAULT_THEME["c_line"]
+
+
+def sync_module_colors(theme_name):
+    """Keep C_* globals aligned with THEME_PRESETS for non-KV Python UI."""
+    global C_BG, C_BG_TOP, C_PANEL, C_PANEL_HI, C_ASSIST, C_USER
+    global C_ACCENT, C_ACCENT_DIM, C_TEXT, C_MUTED, C_LINE
+    colors = THEME_PRESETS.get(theme_name) or THEME_PRESETS["Crimson Night"]
+    C_BG = colors["c_bg"]
+    C_BG_TOP = colors["c_bg_top"]
+    C_PANEL = colors["c_panel"]
+    C_PANEL_HI = colors["c_panel_hi"]
+    C_ASSIST = colors["c_assist"]
+    C_USER = colors["c_user"]
+    C_ACCENT = colors["c_accent"]
+    C_ACCENT_DIM = colors["c_accent_dim"]
+    C_TEXT = colors["c_text"]
+    C_MUTED = colors["c_muted"]
+    C_LINE = colors["c_line"]
+    return colors
+
 
 KV = r"""
 #:import dp kivy.metrics.dp
-#:import C_BG __main__.C_BG
-#:import C_BG_TOP __main__.C_BG_TOP
-#:import C_PANEL __main__.C_PANEL
-#:import C_PANEL_HI __main__.C_PANEL_HI
-#:import C_ASSIST __main__.C_ASSIST
-#:import C_USER __main__.C_USER
-#:import C_ACCENT __main__.C_ACCENT
-#:import C_ACCENT_DIM __main__.C_ACCENT_DIM
-#:import C_TEXT __main__.C_TEXT
-#:import C_MUTED __main__.C_MUTED
-#:import C_LINE __main__.C_LINE
 
 <GhostButton@Button>:
     background_normal: ""
     background_down: ""
-    background_color: C_PANEL
-    color: C_TEXT
+    background_color: app.c_panel
+    color: app.c_text
     font_size: "13sp"
     size_hint_y: None
     height: dp(40)
@@ -127,8 +242,8 @@ KV = r"""
 <AccentButton@Button>:
     background_normal: ""
     background_down: ""
-    background_color: C_ACCENT
-    color: C_TEXT
+    background_color: app.c_accent
+    color: app.c_text
     bold: True
     font_size: "14sp"
     size_hint_y: None
@@ -138,7 +253,7 @@ KV = r"""
     size_hint_y: None
     height: dp(28)
     bold: True
-    color: C_ACCENT
+    color: app.c_accent
     font_size: "11sp"
     halign: "left"
     valign: "bottom"
@@ -147,7 +262,7 @@ KV = r"""
 <FieldLabel@Label>:
     size_hint_y: None
     height: dp(18)
-    color: C_MUTED
+    color: app.c_muted
     font_size: "12sp"
     halign: "left"
     text_size: self.size
@@ -160,12 +275,12 @@ KV = r"""
     padding: dp(14), dp(12)
     halign: "left"
     valign: "middle"
-    color: C_TEXT
-    font_size: "15sp"
+    color: app.c_text
+    font_size: app.bubble_font
     pos_hint: {"right": 1} if self.role == "user" else {"x": 0}
     canvas.before:
         Color:
-            rgba: C_ASSIST if self.role == "assistant" else C_USER
+            rgba: app.c_assist if self.role == "assistant" else app.c_user
         RoundedRectangle:
             pos: self.pos
             size: self.size
@@ -175,17 +290,17 @@ KV = r"""
     name: "splash"
     canvas.before:
         Color:
-            rgba: C_BG
+            rgba: app.c_bg
         Rectangle:
             pos: self.pos
             size: self.size
         Color:
-            rgba: C_BG_TOP
+            rgba: app.c_bg_top
         Rectangle:
             pos: self.x, self.center_y
             size: self.width, self.height * 0.5
         Color:
-            rgba: C_ACCENT_DIM
+            rgba: app.c_accent_dim
         Rectangle:
             pos: self.x, self.top - dp(3)
             size: self.width, dp(3)
@@ -205,14 +320,14 @@ KV = r"""
             text: "NEXUS"
             font_size: "46sp"
             bold: True
-            color: C_TEXT
+            color: app.c_text
             size_hint_y: None
             height: dp(56)
             opacity: 0
         Label:
             id: tagline
             text: "Darmowy asystent multi-model"
-            color: C_MUTED
+            color: app.c_muted
             font_size: "15sp"
             size_hint_y: None
             height: dp(28)
@@ -220,7 +335,7 @@ KV = r"""
         Label:
             id: version_label
             text: ""
-            color: C_MUTED
+            color: app.c_muted
             font_size: "12sp"
             size_hint_y: None
             height: dp(22)
@@ -233,7 +348,7 @@ KV = r"""
     link_text: "Połączenie: sprawdzanie…"
     canvas.before:
         Color:
-            rgba: C_BG
+            rgba: app.c_bg
         Rectangle:
             pos: self.pos
             size: self.size
@@ -252,14 +367,14 @@ KV = r"""
                     id: header_title
                     text: "NEXUS"
                     bold: True
-                    color: C_TEXT
+                    color: app.c_text
                     halign: "left"
                     text_size: self.size
                     valign: "bottom"
                     font_size: "22sp"
                 Label:
                     text: root.link_text
-                    color: C_MUTED
+                    color: app.c_muted
                     halign: "left"
                     text_size: self.size
                     valign: "top"
@@ -284,7 +399,7 @@ KV = r"""
             height: dp(1)
             canvas.before:
                 Color:
-                    rgba: C_LINE
+                    rgba: app.c_line
                 Rectangle:
                     pos: self.pos
                     size: self.size
@@ -292,7 +407,7 @@ KV = r"""
             text: root.status_text
             size_hint_y: None
             height: dp(18)
-            color: C_MUTED
+            color: app.c_muted
             font_size: "12sp"
             halign: "left"
             text_size: self.size
@@ -300,7 +415,7 @@ KV = r"""
             id: scroll
             do_scroll_x: False
             bar_width: dp(2)
-            bar_color: C_ACCENT_DIM
+            bar_color: app.c_accent_dim
             BoxLayout:
                 id: messages
                 orientation: "vertical"
@@ -340,9 +455,9 @@ KV = r"""
                 id: message_input
                 hint_text: "Napisz do NEXUS…"
                 multiline: False
-                foreground_color: C_TEXT
-                cursor_color: C_ACCENT
-                background_color: C_PANEL_HI
+                foreground_color: app.c_text
+                cursor_color: app.c_accent
+                background_color: app.c_panel_hi
                 padding: dp(14), dp(14)
                 font_size: "15sp"
                 on_text_validate: app.send_message()
@@ -352,7 +467,7 @@ KV = r"""
                 size_hint_x: None
                 width: dp(68)
                 height: dp(54)
-                color: C_MUTED
+                color: app.c_muted
                 disabled: True
                 opacity: 0.45
                 on_release: app.cancel_generation()
@@ -367,7 +482,7 @@ KV = r"""
     name: "history"
     canvas.before:
         Color:
-            rgba: C_BG
+            rgba: app.c_bg
         Rectangle:
             pos: self.pos
             size: self.size
@@ -381,7 +496,7 @@ KV = r"""
             Label:
                 text: "Rozmowy"
                 bold: True
-                color: C_TEXT
+                color: app.c_text
                 font_size: "22sp"
                 halign: "left"
                 text_size: self.size
@@ -396,13 +511,13 @@ KV = r"""
             height: dp(1)
             canvas.before:
                 Color:
-                    rgba: C_LINE
+                    rgba: app.c_line
                 Rectangle:
                     pos: self.pos
                     size: self.size
         ScrollView:
             bar_width: dp(2)
-            bar_color: C_ACCENT_DIM
+            bar_color: app.c_accent_dim
             BoxLayout:
                 id: conversation_list
                 orientation: "vertical"
@@ -416,7 +531,7 @@ KV = r"""
     connection_status: "Status połączenia: nie sprawdzono"
     canvas.before:
         Color:
-            rgba: C_BG
+            rgba: app.c_bg
         Rectangle:
             pos: self.pos
             size: self.size
@@ -430,7 +545,7 @@ KV = r"""
             Label:
                 text: "Ustawienia"
                 bold: True
-                color: C_TEXT
+                color: app.c_text
                 font_size: "22sp"
                 text_size: self.size
                 halign: "left"
@@ -445,14 +560,14 @@ KV = r"""
             height: dp(1)
             canvas.before:
                 Color:
-                    rgba: C_LINE
+                    rgba: app.c_line
                 Rectangle:
                     pos: self.pos
                     size: self.size
         ScrollView:
             do_scroll_x: False
             bar_width: dp(2)
-            bar_color: C_ACCENT_DIM
+            bar_color: app.c_accent_dim
             BoxLayout:
                 orientation: "vertical"
                 size_hint_y: None
@@ -468,8 +583,8 @@ KV = r"""
                     multiline: False
                     size_hint_y: None
                     height: dp(44)
-                    foreground_color: C_TEXT
-                    background_color: C_PANEL_HI
+                    foreground_color: app.c_text
+                    background_color: app.c_panel_hi
                     padding: dp(12), dp(12)
                     font_size: "14sp"
                     hint_text: "https://twoj-serwis.onrender.com"
@@ -483,8 +598,8 @@ KV = r"""
                         id: api_key
                         multiline: False
                         password: True
-                        foreground_color: C_TEXT
-                        background_color: C_PANEL_HI
+                        foreground_color: app.c_text
+                        background_color: app.c_panel_hi
                         padding: dp(12), dp(12)
                         font_size: "14sp"
                         hint_text: "Pozostaw puste, jeśli serwer jest otwarty"
@@ -500,11 +615,21 @@ KV = r"""
                     text: root.connection_status
                     size_hint_y: None
                     height: dp(40)
-                    color: C_MUTED
+                    color: app.c_muted
                     font_size: "12sp"
                     halign: "left"
                     text_size: self.size
                     valign: "middle"
+                Label:
+                    id: models_status
+                    text: "Modele AI: nie sprawdzono (Testuj połączenie)"
+                    size_hint_y: None
+                    height: dp(48)
+                    color: app.c_muted
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                    valign: "top"
                 BoxLayout:
                     size_hint_y: None
                     height: dp(44)
@@ -520,7 +645,7 @@ KV = r"""
                     text: "Klucze Groq / Cloudflare zostają wyłącznie na serwerze — nigdy w APK."
                     size_hint_y: None
                     height: dp(36)
-                    color: C_MUTED
+                    color: app.c_muted
                     font_size: "11sp"
                     halign: "left"
                     text_size: self.size
@@ -533,8 +658,8 @@ KV = r"""
                     multiline: False
                     size_hint_y: None
                     height: dp(42)
-                    foreground_color: C_TEXT
-                    background_color: C_PANEL_HI
+                    foreground_color: app.c_text
+                    background_color: app.c_panel_hi
                 FieldLabel:
                     text: "Styl odpowiedzi"
                 Spinner:
@@ -544,17 +669,82 @@ KV = r"""
                     size_hint_y: None
                     height: dp(42)
                     background_normal: ""
-                    background_color: C_PANEL_HI
-                    color: C_TEXT
+                    background_color: app.c_panel_hi
+                    color: app.c_text
                 FieldLabel:
                     text: "Własne instrukcje (system)"
                 TextInput:
                     id: custom_instructions
                     size_hint_y: None
                     height: dp(110)
-                    foreground_color: C_TEXT
-                    background_color: C_PANEL_HI
+                    foreground_color: app.c_text
+                    background_color: app.c_panel_hi
                     hint_text: "Np. unikaj lania wody, używaj list…"
+                SectionLabel:
+                    text: "PERSONALIZACJA"
+                FieldLabel:
+                    text: "Motyw kolorów"
+                Spinner:
+                    id: theme
+                    text: "Crimson Night"
+                    values: ("Crimson Night", "Ember", "Graphite", "Forest", "Ocean")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                FieldLabel:
+                    text: "Rozmiar tekstu czatu"
+                Spinner:
+                    id: font_size
+                    text: "Normalny"
+                    values: ("Normalny", "Duży")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                FieldLabel:
+                    text: "Forma zwracania"
+                Spinner:
+                    id: speech_form
+                    text: "Na Ty"
+                    values: ("Na Ty", "Pan/Pani", "Luźna")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                FieldLabel:
+                    text: "Tempo / rytm mowy"
+                Spinner:
+                    id: speech_pace
+                    text: "Naturalna"
+                    values: ("Spokojna", "Naturalna", "Dynamiczna")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                FieldLabel:
+                    text: "Emoji w odpowiedziach"
+                Spinner:
+                    id: emoji_style
+                    text: "Oszczędnie"
+                    values: ("Bez emoji", "Oszczędnie", "Swobodnie")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                Label:
+                    text: "Kolory zmieniają się od razu. Styl mowy dokleja się do instrukcji AI."
+                    size_hint_y: None
+                    height: dp(36)
+                    color: app.c_muted
+                    font_size: "11sp"
+                    halign: "left"
+                    text_size: self.size
                 SectionLabel:
                     text: "ODPOWIEDZI AI"
                 FieldLabel:
@@ -566,8 +756,8 @@ KV = r"""
                     size_hint_y: None
                     height: dp(42)
                     background_normal: ""
-                    background_color: C_PANEL_HI
-                    color: C_TEXT
+                    background_color: app.c_panel_hi
+                    color: app.c_text
                 FieldLabel:
                     text: "Długość odpowiedzi"
                 Spinner:
@@ -577,8 +767,8 @@ KV = r"""
                     size_hint_y: None
                     height: dp(42)
                     background_normal: ""
-                    background_color: C_PANEL_HI
-                    color: C_TEXT
+                    background_color: app.c_panel_hi
+                    color: app.c_text
                 FieldLabel:
                     text: "Kreatywność"
                 Spinner:
@@ -588,8 +778,8 @@ KV = r"""
                     size_hint_y: None
                     height: dp(42)
                     background_normal: ""
-                    background_color: C_PANEL_HI
-                    color: C_TEXT
+                    background_color: app.c_panel_hi
+                    color: app.c_text
                 FieldLabel:
                     text: "Kontekst historii (ile wiadomości wysłać)"
                 Spinner:
@@ -599,8 +789,8 @@ KV = r"""
                     size_hint_y: None
                     height: dp(42)
                     background_normal: ""
-                    background_color: C_PANEL_HI
-                    color: C_TEXT
+                    background_color: app.c_panel_hi
+                    color: app.c_text
                 FieldLabel:
                     text: "Streaming na żywo"
                 Spinner:
@@ -610,8 +800,8 @@ KV = r"""
                     size_hint_y: None
                     height: dp(42)
                     background_normal: ""
-                    background_color: C_PANEL_HI
-                    color: C_TEXT
+                    background_color: app.c_panel_hi
+                    color: app.c_text
                 FieldLabel:
                     text: "Pokazuj źródło odpowiedzi (via model / local)"
                 Spinner:
@@ -621,8 +811,8 @@ KV = r"""
                     size_hint_y: None
                     height: dp(42)
                     background_normal: ""
-                    background_color: C_PANEL_HI
-                    color: C_TEXT
+                    background_color: app.c_panel_hi
+                    color: app.c_text
                 FieldLabel:
                     text: "Podpowiedzi na starcie czatu"
                 Spinner:
@@ -632,16 +822,16 @@ KV = r"""
                     size_hint_y: None
                     height: dp(42)
                     background_normal: ""
-                    background_color: C_PANEL_HI
-                    color: C_TEXT
+                    background_color: app.c_panel_hi
+                    color: app.c_text
                 FieldLabel:
                     text: "Pamięć rozmowy (doklejana do instrukcji)"
                 TextInput:
                     id: memory_note
                     size_hint_y: None
                     height: dp(72)
-                    foreground_color: C_TEXT
-                    background_color: C_PANEL_HI
+                    foreground_color: app.c_text
+                    background_color: app.c_panel_hi
                     hint_text: "Jak traktować kontekst historii…"
                 FieldLabel:
                     text: "Pinezki faktów (tylko na telefonie → doklejane do promptu)"
@@ -649,8 +839,8 @@ KV = r"""
                     id: pinned_facts
                     size_hint_y: None
                     height: dp(90)
-                    foreground_color: C_TEXT
-                    background_color: C_PANEL_HI
+                    foreground_color: app.c_text
+                    background_color: app.c_panel_hi
                     hint_text: "Np. Nazywam się …; uczę się …; preferuję …"
                 FieldLabel:
                     text: "Strażnik quoty (ostrzeż gdy modele są na cooldown)"
@@ -661,14 +851,14 @@ KV = r"""
                     size_hint_y: None
                     height: dp(42)
                     background_normal: ""
-                    background_color: C_PANEL_HI
-                    color: C_TEXT
+                    background_color: app.c_panel_hi
+                    color: app.c_text
                 Button:
                     text: "Przywróć domyślne ustawienia AI"
                     size_hint_y: None
                     height: dp(44)
                     background_normal: ""
-                    background_color: C_PANEL_HI
+                    background_color: app.c_panel_hi
                     on_release: app.reset_ai_defaults()
                 SectionLabel:
                     text: "ROZMOWY"
@@ -693,7 +883,7 @@ KV = r"""
                     text: ""
                     size_hint_y: None
                     height: dp(72)
-                    color: C_MUTED
+                    color: app.c_muted
                     font_size: "12sp"
                     halign: "left"
                     text_size: self.size
@@ -721,14 +911,19 @@ class NexusMark(Widget):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        theme = THEME_PRESETS["Crimson Night"]
         with self.canvas:
-            self._color = Color(0.72, 0.08, 0.14, 1)
+            self._color = Color(*theme["mark"])
             self._outer = Ellipse(pos=self.pos, size=self.size)
             Color(0.02, 0.02, 0.03, 1)
             self._inner = Ellipse(pos=self.pos, size=self.size)
-            self._core = Color(0.85, 0.12, 0.18, 1)
+            self._core = Color(*theme["mark_core"])
             self._dot = Ellipse(pos=self.pos, size=self.size)
         self.bind(pos=self._sync, size=self._sync, pulse=self._sync)
+
+    def apply_theme_colors(self, mark, mark_core):
+        self._color.rgba = mark
+        self._core.rgba = mark_core
 
     def _sync(self, *_args):
         w, h = self.size
@@ -780,9 +975,25 @@ def load_json(path, default):
 
 class NexusApp(App):
     title = "NEXUS AI"
+    c_bg = ListProperty(list(_DEFAULT_THEME["c_bg"]))
+    c_bg_top = ListProperty(list(_DEFAULT_THEME["c_bg_top"]))
+    c_panel = ListProperty(list(_DEFAULT_THEME["c_panel"]))
+    c_panel_hi = ListProperty(list(_DEFAULT_THEME["c_panel_hi"]))
+    c_assist = ListProperty(list(_DEFAULT_THEME["c_assist"]))
+    c_user = ListProperty(list(_DEFAULT_THEME["c_user"]))
+    c_accent = ListProperty(list(_DEFAULT_THEME["c_accent"]))
+    c_accent_dim = ListProperty(list(_DEFAULT_THEME["c_accent_dim"]))
+    c_text = ListProperty(list(_DEFAULT_THEME["c_text"]))
+    c_muted = ListProperty(list(_DEFAULT_THEME["c_muted"]))
+    c_line = ListProperty(list(_DEFAULT_THEME["c_line"]))
+    bubble_font = StringProperty("15sp")
 
     def build(self):
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
+        self.apply_theme(self.settings.get("theme", "Crimson Night"), persist=False)
+        self.bubble_font = _FONT_SIZES.get(
+            self.settings.get("font_size", "Normalny"), "15sp"
+        )
         self.conversations = load_json(CONVERSATIONS_FILE, [])
         if not isinstance(self.conversations, list):
             self.conversations = []
@@ -809,9 +1020,8 @@ class NexusApp(App):
             except (OSError, ValueError):
                 pass
         self._ensure_active_conversation()
-        # KV theme imports use __main__ for the APK entrypoint; rewrite when
-        # this file is imported as a module (desktop/tests) so colors resolve.
-        Builder.load_string(KV.replace("__main__", __name__))
+        # KV binds colors via app.* ListProperties (live theme switching).
+        Builder.load_string(KV)
         self.sm = ScreenManager(transition=FadeTransition(duration=0.25))
         self.splash = SplashScreen()
         self.chat_screen = ChatScreen()
@@ -819,6 +1029,8 @@ class NexusApp(App):
         self.settings_screen = SettingsScreen()
         for screen in (self.splash, self.chat_screen, self.history_screen, self.settings_screen):
             self.sm.add_widget(screen)
+        # Splash mark exists now — sync its canvas to the saved theme.
+        self.apply_theme(self.settings.get("theme", "Crimson Night"), persist=False)
         Clock.schedule_once(self._run_splash, 0.15)
         Clock.schedule_once(self._restore_draft, 0.4)
         # Wake Render Free in the background while the user reads the splash.
@@ -839,20 +1051,39 @@ class NexusApp(App):
             if response.status_code < 500:
                 self._backend_awake = True
                 cooling = None
+                models = []
+                models_ready = False
                 try:
-                    cooling = response.json().get("providers_cooling")
+                    payload = response.json()
+                    cooling = payload.get("providers_cooling")
+                    models = payload.get("models") or []
+                    models_ready = bool(
+                        payload.get("models_ready", payload.get("models_configured"))
+                    )
                 except Exception:
-                    cooling = None
+                    payload = {}
                 if isinstance(cooling, int) and cooling > 0:
                     self._last_cooling = cooling
                     msg = "Online · {} model(e) na cooldown".format(cooling)
                     link = "Połączenie: online (cooldown {})".format(cooling)
                 else:
                     self._last_cooling = 0
-                    msg = "Online · serwer gotowy"
+                    if isinstance(models, list) and models:
+                        msg = "Online · {} modeli{}".format(
+                            len(models),
+                            " gotowych" if models_ready else " (czekają na klucze)",
+                        )
+                    else:
+                        msg = "Online · serwer gotowy"
                     link = "Połączenie: online"
+                models_line = None
+                if isinstance(models, list) and models:
+                    models_line = "Modele AI: {}{}".format(
+                        ", ".join(str(m) for m in models[:8]),
+                        " · gotowe" if models_ready else " · ustaw klucze w Render",
+                    )
                 Clock.schedule_once(
-                    lambda _dt, s=msg, l=link: self._set_connection_ui(s, l),
+                    lambda _dt, s=msg, l=link, m=models_line: self._set_connection_ui(s, l, m),
                     0,
                 )
         except requests.RequestException:
@@ -864,13 +1095,18 @@ class NexusApp(App):
                 0,
             )
 
-    def _set_connection_ui(self, status, link):
+    def _set_connection_ui(self, status, link, models_line=None):
         self.chat_screen.status_text = status
         self.chat_screen.link_text = link
         if hasattr(self, "settings_screen"):
             self.settings_screen.connection_status = "Status połączenia: {}".format(
                 link.replace("Połączenie: ", "")
             )
+            if models_line and hasattr(self.settings_screen, "ids"):
+                try:
+                    self.settings_screen.ids.models_status.text = models_line
+                except Exception:
+                    pass
 
     def _ensure_active_conversation(self):
         active = self.settings.get("active_conversation_id") or ""
@@ -1212,6 +1448,23 @@ class NexusApp(App):
     def _bool_spinner(flag):
         return _ON if flag else _OFF
 
+    def apply_theme(self, theme_name, persist=True):
+        """Apply a named color theme live (KV binds to App ListProperties)."""
+        if theme_name not in THEME_PRESETS:
+            theme_name = "Crimson Night"
+        colors = sync_module_colors(theme_name)
+        for key, value in colors.items():
+            if key.startswith("c_") and hasattr(self, key):
+                setattr(self, key, list(value))
+        # Update splash mark if already built.
+        try:
+            mark = self.splash.ids.mark
+            mark.apply_theme_colors(colors["mark"], colors["mark_core"])
+        except Exception:
+            pass
+        if persist:
+            self.settings["theme"] = theme_name
+
     def open_settings(self):
         ids = self.settings_screen.ids
         ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
@@ -1221,6 +1474,19 @@ class NexusApp(App):
         ids.api_key.text = self.settings.get("api_key", "")
         ids.api_key.password = True
         ids.toggle_key_btn.text = "Pokaż"
+        ids.theme.text = self.settings.get("theme", DEFAULT_SETTINGS["theme"])
+        if ids.theme.text not in THEME_NAMES:
+            ids.theme.text = "Crimson Night"
+        ids.font_size.text = self.settings.get("font_size", DEFAULT_SETTINGS["font_size"])
+        ids.speech_form.text = self.settings.get(
+            "speech_form", DEFAULT_SETTINGS["speech_form"]
+        )
+        ids.speech_pace.text = self.settings.get(
+            "speech_pace", DEFAULT_SETTINGS["speech_pace"]
+        )
+        ids.emoji_style.text = self.settings.get(
+            "emoji_style", DEFAULT_SETTINGS["emoji_style"]
+        )
         ids.language.text = self.settings.get("language", DEFAULT_SETTINGS["language"])
         ids.response_length.text = self.settings.get(
             "response_length", DEFAULT_SETTINGS["response_length"]
@@ -1245,7 +1511,7 @@ class NexusApp(App):
         ids.quota_guard.text = self._bool_spinner(self.settings.get("quota_guard", True))
         ids.build_info.text = (
             "NEXUS AI v{} · pakiet app.nexusai\n"
-            "Local Instant Brain · pinezki · paszport odpowiedzi · strażnik quoty\n"
+            "Local Instant Brain · pinezki · paszport · personalizacja motywów/mowy\n"
             "Preferencje AI zapisują się lokalnie (nie zmieniają sekretów serwera)."
         ).format(__version__)
         self.sm.current = "settings"
@@ -1273,8 +1539,15 @@ class NexusApp(App):
             "memory_note",
             "quota_guard",
             "pinned_facts",
+            "theme",
+            "font_size",
+            "speech_form",
+            "speech_pace",
+            "emoji_style",
         ):
             self.settings[key] = DEFAULT_SETTINGS[key]
+        self.apply_theme(self.settings["theme"], persist=False)
+        self.bubble_font = _FONT_SIZES.get(self.settings["font_size"], "15sp")
         self.persist()
         self.open_settings()
         self.settings_screen.connection_status = "Przywrócono domyślne preferencje AI."
@@ -1296,6 +1569,17 @@ class NexusApp(App):
         context = ids.context_messages.text.strip()
         if context not in ("8", "12", "16", "20"):
             context = "16"
+        theme = ids.theme.text if ids.theme.text in THEME_PRESETS else "Crimson Night"
+        font_size = ids.font_size.text if ids.font_size.text in _FONT_SIZES else "Normalny"
+        speech_form = (
+            ids.speech_form.text if ids.speech_form.text in _SPEECH_FORM_HINTS else "Na Ty"
+        )
+        speech_pace = (
+            ids.speech_pace.text if ids.speech_pace.text in _SPEECH_PACE_HINTS else "Naturalna"
+        )
+        emoji_style = (
+            ids.emoji_style.text if ids.emoji_style.text in _EMOJI_HINTS else "Oszczędnie"
+        )
         self.settings.update({
             "assistant_name": name,
             "personality": ids.personality.text,
@@ -1319,7 +1603,14 @@ class NexusApp(App):
             or DEFAULT_SETTINGS["memory_note"],
             "pinned_facts": ids.pinned_facts.text.strip()[:2000],
             "quota_guard": self._spinner_bool(ids.quota_guard.text, True),
+            "theme": theme,
+            "font_size": font_size,
+            "speech_form": speech_form,
+            "speech_pace": speech_pace,
+            "emoji_style": emoji_style,
         })
+        self.apply_theme(theme, persist=False)
+        self.bubble_font = _FONT_SIZES[font_size]
         self.persist()
         try:
             PINNED_FACTS_FILE.write_text(
@@ -1358,9 +1649,11 @@ class NexusApp(App):
                     timeout=HEALTH_WAKE_TIMEOUT_SECONDS,
                     allow_redirects=False,
                 )
+                models_line = "Modele AI: nie sprawdzono"
                 if response.status_code >= 400:
                     text = "Status: HTTP {} — sprawdź URL / klucz".format(response.status_code)
                     link = "Połączenie: błąd {}".format(response.status_code)
+                    models_line = "Modele AI: błąd HTTP {}".format(response.status_code)
                 else:
                     payload = {}
                     try:
@@ -1371,29 +1664,54 @@ class NexusApp(App):
                     if isinstance(cooling, int):
                         self._last_cooling = cooling
                     local = payload.get("local_instant_brain")
+                    models = payload.get("models") or []
+                    models_count = payload.get("models_count", len(models) if isinstance(models, list) else 0)
+                    models_ready = payload.get("models_ready", payload.get("models_configured"))
+                    missing = payload.get("missing_key_envs") or []
                     text = (
-                        "Status: OK · engine={} · local_brain={} · cooling={}"
+                        "Status: OK · engine={} · local_brain={} · cooling={} · modele={}/{}"
                     ).format(
                         payload.get("engine", "?"),
                         "tak" if local else "nie",
                         cooling,
+                        models_count if models_ready else 0,
+                        models_count,
                     )
+                    if isinstance(models, list) and models:
+                        models_line = "Modele AI: {}{}".format(
+                            ", ".join(str(m) for m in models[:8]),
+                            " · gotowe" if models_ready else " · brak kluczy (Render secrets)",
+                        )
+                    elif payload.get("config_error"):
+                        models_line = "Modele AI: błąd konfiguracji ({})".format(
+                            payload.get("config_error")
+                        )
+                    else:
+                        models_line = "Modele AI: brak NEXUS_FREE_MODELS na serwerze"
+                    if missing and not models_ready:
+                        models_line += " · brakuje: {}".format(", ".join(missing[:4]))
                     link = "Połączenie: online"
                     self._backend_awake = True
             except requests.RequestException as exc:
                 text = "Status: brak odpowiedzi ({})".format(type(exc).__name__)
                 link = "Połączenie: offline"
+                models_line = "Modele AI: serwer nieosiągalny"
             Clock.schedule_once(
-                lambda _dt, t=text, l=link: self._apply_test_connection(t, l),
+                lambda _dt, t=text, l=link, m=models_line: self._apply_test_connection(t, l, m),
                 0,
             )
 
         threading.Thread(target=_run, daemon=True).start()
 
-    def _apply_test_connection(self, status_text, link):
+    def _apply_test_connection(self, status_text, link, models_line=None):
         self.settings_screen.connection_status = status_text
         self.chat_screen.link_text = link
         self.chat_screen.status_text = status_text
+        if models_line is not None and hasattr(self.settings_screen, "ids"):
+            try:
+                self.settings_screen.ids.models_status.text = models_line
+            except Exception:
+                pass
 
     def regenerate_last(self):
         """Classic regenerate: drop last assistant turn and resend last user message."""
@@ -1653,6 +1971,12 @@ class NexusApp(App):
         parts.append(_LENGTH_HINTS.get(length, _LENGTH_HINTS["Normalna"]))
         creativity = self.settings.get("creativity", "Zbalansowana")
         parts.append(_CREATIVITY_HINTS.get(creativity, _CREATIVITY_HINTS["Zbalansowana"]))
+        speech_form = self.settings.get("speech_form", "Na Ty")
+        parts.append(_SPEECH_FORM_HINTS.get(speech_form, _SPEECH_FORM_HINTS["Na Ty"]))
+        speech_pace = self.settings.get("speech_pace", "Naturalna")
+        parts.append(_SPEECH_PACE_HINTS.get(speech_pace, _SPEECH_PACE_HINTS["Naturalna"]))
+        emoji_style = self.settings.get("emoji_style", "Oszczędnie")
+        parts.append(_EMOJI_HINTS.get(emoji_style, _EMOJI_HINTS["Oszczędnie"]))
         memory = (self.settings.get("memory_note") or "").strip()
         if memory:
             parts.append(memory)

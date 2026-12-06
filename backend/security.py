@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import hmac
+import json
 import os
 import time
 from collections import defaultdict, deque
 from threading import Lock
-from typing import Deque, Dict, Optional
+from typing import Any, Deque, Dict, List, Optional
 
 from fastapi import Header, HTTPException, Request
 
@@ -116,7 +117,7 @@ def enforce_api_key(
 
 
 def models_configured() -> bool:
-    """True when NEXUS_FREE_MODELS parses and loads at least one provider."""
+    """True when NEXUS_FREE_MODELS parses and loads at least one valid provider."""
     try:
         from nexus_core.engine import NexusCore
 
@@ -124,3 +125,57 @@ def models_configured() -> bool:
         return bool(core.providers)
     except (ValueError, TypeError, OSError):
         return False
+
+
+def model_pool_status() -> Dict[str, Any]:
+    """Secret-free inventory of NEXUS_FREE_MODELS for /health diagnostics.
+
+    Lists provider names and whether their api_key_env vars are present.
+    Never returns key values — only env *names* that are missing.
+    """
+    raw = os.environ.get("NEXUS_FREE_MODELS", "[]")
+    listed: List[str] = []
+    with_keys = 0
+    missing_key_envs: List[str] = []
+    try:
+        entries = json.loads(raw)
+    except json.JSONDecodeError:
+        return {
+            "models": [],
+            "models_count": 0,
+            "models_with_keys": 0,
+            "models_ready": False,
+            "missing_key_envs": [],
+            "config_error": "invalid_json",
+        }
+    if not isinstance(entries, list):
+        return {
+            "models": [],
+            "models_count": 0,
+            "models_with_keys": 0,
+            "models_ready": False,
+            "missing_key_envs": [],
+            "config_error": "not_a_list",
+        }
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            name = str(item.get("model") or "").strip()
+        if not name:
+            continue
+        listed.append(name)
+        key_env = str(item.get("api_key_env") or "").strip()
+        if key_env and (os.environ.get(key_env) or "").strip():
+            with_keys += 1
+        elif key_env and key_env not in missing_key_envs:
+            missing_key_envs.append(key_env)
+    return {
+        "models": listed,
+        "models_count": len(listed),
+        "models_with_keys": with_keys,
+        "models_ready": models_configured(),
+        "missing_key_envs": missing_key_envs,
+        "config_error": "",
+    }

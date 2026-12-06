@@ -15,13 +15,14 @@ from backend.security import (
     configured_api_key,
     enforce_api_key,
     enforce_rate_limit,
+    model_pool_status,
     models_configured,
     rate_limit_per_minute,
 )
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
 from nexus_core.local_brain import try_local_answer
 
-APP_VERSION = "0.2.9"
+APP_VERSION = "0.3.0"
 
 app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
 
@@ -108,12 +109,19 @@ def get_nexus_core() -> NexusCore:
 def health():
     configured = models_configured()
     cool = cooldown_snapshot()
+    pool = model_pool_status()
     return {
         "status": "ok" if configured else "degraded",
         "service": "nexus-ai",
         "engine": "NEXUS CORE",
         "version": APP_VERSION,
         "models_configured": configured,
+        "models": pool["models"],
+        "models_count": pool["models_count"],
+        "models_with_keys": pool["models_with_keys"],
+        "models_ready": pool["models_ready"],
+        "missing_key_envs": pool["missing_key_envs"],
+        "config_error": pool["config_error"],
         "auth_required": bool(configured_api_key()),
         "rate_limit_per_minute": rate_limit_per_minute(),
         "ghost_hand": False,
@@ -126,10 +134,15 @@ def health():
 @app.get("/capabilities")
 def capabilities():
     """Feature inventory for this mainline build."""
+    pool = model_pool_status()
     return {
         "chat": True,
         "nexus_core": True,
         "multi_model_synthesis": True,
+        "free_model_pool": True,
+        "free_models": pool["models"],
+        "free_models_count": pool["models_count"],
+        "free_models_ready": pool["models_ready"],
         "local_instant_brain": True,
         "local_instant_note": (
             "Czas, data, bezpieczna matematyka, limity i diag odpowiadają lokalnie "
@@ -145,6 +158,7 @@ def capabilities():
         "auth_optional_env": "NEXUS_API_KEY",
         "rate_limit_env": "NEXUS_RATE_LIMIT_PER_MINUTE",
         "provenance": True,
+        "personalization": True,
     }
 
 
