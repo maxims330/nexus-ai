@@ -49,6 +49,9 @@ _MAX_RESPONSE_BYTES = 1_000_000
 _RETRYABLE_HTTP = {408, 500, 502, 503, 504}
 _RETRY_BACKOFF_SECONDS = 0.4
 _DEFAULT_COOLDOWN_SECONDS = 60
+# Cloudflare in front of Groq returns HTTP 403 "error code: 1010" for the
+# default Python-urllib User-Agent. A stable product UA reaches the API.
+_USER_AGENT = "nexus-ai-backend/1.0"
 
 
 class _RejectRedirects(urllib.request.HTTPRedirectHandler):
@@ -539,6 +542,7 @@ class NexusCore:
                 headers={
                     "Authorization": "Bearer " + provider.api_key,
                     "Content-Type": "application/json",
+                    "User-Agent": _USER_AGENT,
                 },
                 method="POST",
             )
