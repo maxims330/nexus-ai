@@ -1,4 +1,4 @@
-__version__ = "0.2.2"
+__version__ = "0.2.3"
 
 import json
 import os
@@ -193,6 +193,17 @@ KV = r"""
                 cursor_color: C_ACCENT
                 background_color: C_PANEL
                 on_text_validate: app.send_message()
+            Button:
+                id: cancel_btn
+                text: "Stop"
+                size_hint_x: None
+                width: dp(72)
+                background_normal: ""
+                background_color: C_PANEL
+                color: C_MUTED
+                disabled: True
+                opacity: 0.45
+                on_release: app.cancel_generation()
             Button:
                 text: "Wyślij"
                 size_hint_x: None
@@ -421,6 +432,10 @@ class NexusApp(App):
         if not isinstance(self.conversations, list):
             self.conversations = []
         self.request_in_progress = False
+        self._cancel_event = threading.Event()
+        self._stream_response = None
+        self._stream_bubble = None
+        self._stream_text = ""
         self._ensure_active_conversation()
         # KV theme imports use __main__ for the APK entrypoint; rewrite when
         # this file is imported as a module (desktop/tests) so colors resolve.
@@ -560,6 +575,59 @@ class NexusApp(App):
     def add_bubble(self, text, role):
         bubble = ChatBubble(text=text, role=role, size_hint_x=0.94)
         self.chat_screen.ids.messages.add_widget(bubble)
+        return bubble
+
+    def _set_cancel_enabled(self, enabled):
+        btn = self.chat_screen.ids.cancel_btn
+        btn.disabled = not enabled
+        btn.opacity = 1.0 if enabled else 0.45
+
+    def cancel_generation(self):
+        if not self.request_in_progress:
+            return
+        self._cancel_event.set()
+        response = self._stream_response
+        if response is not None:
+            try:
+                response.close()
+            except Exception:
+                pass
+        partial = (self._stream_text or "").strip()
+        if partial and self._stream_bubble is not None:
+            # Keep whatever streamed so far — do not pretend the call succeeded fully.
+            self.active.setdefault("messages", []).append(
+                {"role": "assistant", "content": partial}
+            )
+            self.active["updated_at"] = int(time.time())
+            self.persist()
+        self.request_in_progress = False
+        self._set_cancel_enabled(False)
+        self._stream_bubble = None
+        self._stream_text = ""
+        self.chat_screen.status_text = "Anulowano"
+
+    def _begin_stream_bubble(self):
+        self._stream_text = ""
+        self._stream_bubble = self.add_bubble("…", "assistant")
+        self.chat_screen.ids.scroll.scroll_y = 0
+
+    def _append_stream_delta(self, chunk):
+        if not chunk:
+            return
+        self._stream_text += chunk
+        bubble = self._stream_bubble
+        if bubble is None:
+            return
+        bubble.text = self._stream_text
+        self.chat_screen.ids.scroll.scroll_y = 0
+
+    def _replace_stream_bubble(self, text):
+        self._stream_text = text
+        bubble = self._stream_bubble
+        if bubble is None:
+            self._stream_bubble = self.add_bubble(text, "assistant")
+        else:
+            bubble.text = text
 
     def open_settings(self):
         ids = self.settings_screen.ids
@@ -615,6 +683,11 @@ class NexusApp(App):
         self.add_bubble(message, "user")
         self.persist()
         self.request_in_progress = True
+        self._cancel_event.clear()
+        self._stream_response = None
+        self._stream_bubble = None
+        self._stream_text = ""
+        self._set_cancel_enabled(True)
         self.chat_screen.status_text = "NEXUS myśli..."
         threading.Thread(target=self._request_reply, args=(message,), daemon=True).start()
 
@@ -641,12 +714,25 @@ class NexusApp(App):
             error = "Brak adresu backendu. Ustaw HTTPS w Ustawieniach."
             Clock.schedule_once(lambda _dt: self._show_error(error), 0)
             return
+        if self._cancel_event.is_set():
+            return
         payload = self._chat_payload(message)
         headers = self._auth_headers()
         try:
             answer = self._request_stream(base, payload, headers)
+            if self._cancel_event.is_set():
+                return
             if not answer:
+                # Classic /chat fallback when stream endpoint is missing.
+                Clock.schedule_once(
+                    lambda _dt: setattr(
+                        self.chat_screen, "status_text", "Odpowiedź (bez streamu)..."
+                    ),
+                    0,
+                )
                 answer = self._request_blocking(base, payload, headers)
+            if self._cancel_event.is_set():
+                return
             if not answer:
                 raise ValueError("Serwer zwrócił pustą odpowiedź.")
             Clock.schedule_once(lambda _dt: self._show_reply(answer), 0)
@@ -673,10 +759,14 @@ class NexusApp(App):
             error = "Serwer nie odpowiedział na czas. Spróbuj ponownie."
             Clock.schedule_once(lambda _dt: self._show_error(error), 0)
         except (requests.RequestException, ValueError) as exc:
+            if self._cancel_event.is_set():
+                return
             error = "Nie udało się uzyskać odpowiedzi: {}".format(exc)
             Clock.schedule_once(lambda _dt: self._show_error(error), 0)
 
     def _request_blocking(self, base, payload, headers):
+        if self._cancel_event.is_set():
+            return None
         plain_headers = dict(headers)
         plain_headers.pop("Accept", None)
         response = requests.post(
@@ -685,6 +775,8 @@ class NexusApp(App):
             headers=plain_headers,
             timeout=CHAT_TIMEOUT_SECONDS,
         )
+        if self._cancel_event.is_set():
+            return None
         response.raise_for_status()
         return response.json().get("reply", "").strip()
 
@@ -704,6 +796,9 @@ class NexusApp(App):
             return None
         if response.status_code >= 400:
             response.raise_for_status()
+
+        self._stream_response = response
+        Clock.schedule_once(lambda _dt: self._begin_stream_bubble(), 0)
 
         event_name = "message"
         data_lines = []
@@ -731,41 +826,74 @@ class NexusApp(App):
                 chunk = payload_obj.get("text") or ""
                 if chunk:
                     assembled.append(chunk)
+                    Clock.schedule_once(
+                        lambda _dt, c=chunk: self._append_stream_delta(c),
+                        0,
+                    )
             elif name == "final":
                 final_reply = (payload_obj.get("reply") or "").strip()
+                if final_reply:
+                    Clock.schedule_once(
+                        lambda _dt, t=final_reply: self._replace_stream_bubble(t),
+                        0,
+                    )
             elif name == "error":
                 detail = payload_obj.get("detail") or "Błąd streamingu"
                 raise ValueError(detail)
 
-        for raw_line in response.iter_lines(decode_unicode=True):
-            if raw_line is None:
-                continue
-            line = raw_line.strip("\r")
-            if line == "":
+        try:
+            for raw_line in response.iter_lines(decode_unicode=True):
+                if self._cancel_event.is_set():
+                    return None
+                if raw_line is None:
+                    continue
+                line = raw_line.strip("\r")
+                if line == "":
+                    handle_event(event_name, "\n".join(data_lines))
+                    event_name = "message"
+                    data_lines = []
+                    continue
+                if line.startswith("event:"):
+                    event_name = line[6:].strip() or "message"
+                elif line.startswith("data:"):
+                    data_lines.append(line[5:].lstrip())
+            if data_lines:
                 handle_event(event_name, "\n".join(data_lines))
-                event_name = "message"
-                data_lines = []
-                continue
-            if line.startswith("event:"):
-                event_name = line[6:].strip() or "message"
-            elif line.startswith("data:"):
-                data_lines.append(line[5:].lstrip())
-        if data_lines:
-            handle_event(event_name, "\n".join(data_lines))
+        finally:
+            self._stream_response = None
+            try:
+                response.close()
+            except Exception:
+                pass
 
         return final_reply or "".join(assembled).strip() or None
 
     def _show_reply(self, answer):
         self.request_in_progress = False
+        self._set_cancel_enabled(False)
+        # If we already streamed into a bubble, don't duplicate it.
+        if self._stream_bubble is not None:
+            self._replace_stream_bubble(answer)
+        else:
+            self.add_bubble(answer, "assistant")
         self.active.setdefault("messages", []).append({"role": "assistant", "content": answer})
         self.active["updated_at"] = int(time.time())
         self.persist()
-        self.add_bubble(answer, "assistant")
+        self._stream_bubble = None
+        self._stream_text = ""
         self.chat_screen.status_text = "Gotowy"
         self.chat_screen.ids.scroll.scroll_y = 0
 
     def _show_error(self, message):
         self.request_in_progress = False
+        self._set_cancel_enabled(False)
+        if self._stream_bubble is not None and not (self._stream_text or "").strip():
+            try:
+                self.chat_screen.ids.messages.remove_widget(self._stream_bubble)
+            except Exception:
+                pass
+        self._stream_bubble = None
+        self._stream_text = ""
         self.chat_screen.status_text = message
 
     def confirm_clear_history(self):

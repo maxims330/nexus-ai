@@ -62,6 +62,8 @@ class AndroidClientContractTests(unittest.TestCase):
         self.assertIn("/chat/stream", source)
         self.assertIn("_request_stream", source)
         self.assertIn("_request_blocking", source)
+        self.assertIn("cancel_generation", source)
+        self.assertIn("_append_stream_delta", source)
 
     def test_zip_does_not_embed_openai_backend(self):
         openai_files = [
