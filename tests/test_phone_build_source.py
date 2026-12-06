@@ -84,6 +84,17 @@ class PhoneBuildSourceTests(unittest.TestCase):
             self.assertTrue(any(n.endswith("assets/nexus_icon.png") for n in archive.namelist()))
         self.assertEqual(phone_hash, zip_hash)
 
+    def test_zip_buildozer_identity_matches_root_spec(self):
+        import configparser
+        root_spec = configparser.ConfigParser(interpolation=None)
+        root_spec.read(SPEC, encoding="utf-8")
+        with zipfile.ZipFile(ZIP_PATH) as archive:
+            zip_spec = configparser.ConfigParser(interpolation=None)
+            zip_spec.read_string(archive.read("nexus_ai/buildozer.spec").decode("utf-8"))
+        for key in ("package.name", "package.domain", "version", "android.archs"):
+            with self.subTest(key=key):
+                self.assertEqual(root_spec["app"].get(key), zip_spec["app"].get(key))
+
     def test_root_buildozer_keeps_app_nexusai_and_branding(self):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = app.nexusai", text)
