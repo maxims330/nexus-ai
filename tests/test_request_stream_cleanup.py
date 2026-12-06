@@ -1,5 +1,6 @@
-"""SSE response cleanup on fallback and HTTP errors."""
+"""SSE response cleanup and complete-response validation."""
 import ast
+import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,12 +21,16 @@ class FakeHTTPError(Exception):
 
 
 class FakeResponse:
-    def __init__(self, status):
+    def __init__(self, status, lines=()):
         self.status_code = status
+        self.lines = list(lines)
         self.closed = False
 
     def close(self):
         self.closed = True
+
+    def iter_lines(self, **_kwargs):
+        return iter(self.lines)
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -49,16 +54,25 @@ class FakeClock:
 
 
 class StreamResponseCleanupTests(unittest.TestCase):
-    def _invoke(self, status):
-        response = FakeResponse(status)
+    def _invoke(self, status, lines=()):
+        response = FakeResponse(status, lines)
         namespace = {
             "requests": FakeRequests(response),
             "Clock": FakeClock,
-            "json": __import__("json"),
+            "json": json,
             "CHAT_TIMEOUT_SECONDS": 180,
         }
         exec(compile(ast.Module(body=[METHOD], type_ignores=[]), "phone/main.py", "exec"), namespace)
-        harness = SimpleNamespace(_stream_response=None)
+        harness = SimpleNamespace(
+            _stream_response=None,
+            _cancel_event=SimpleNamespace(is_set=lambda: False),
+            chat_screen=SimpleNamespace(status_text=""),
+            settings={"show_provenance": False},
+            _last_provenance="",
+            _begin_stream_bubble=lambda: None,
+            _append_stream_delta=lambda _chunk: None,
+            _replace_stream_bubble=lambda _text: None,
+        )
         return response, namespace["_request_stream"], harness
 
     def test_404_and_405_fallback_close_response(self):
@@ -73,6 +87,48 @@ class StreamResponseCleanupTests(unittest.TestCase):
             with self.assertRaises(FakeHTTPError):
                 method(harness, "https://example.test", {}, {})
             self.assertTrue(response.closed, "HTTP {} response was not closed".format(status))
+
+    def test_complete_final_event_returns_authoritative_reply(self):
+        lines = [
+            "event: status",
+            'data: {"phase":"started","message":"start"}',
+            "",
+            "event: delta",
+            'data: {"text":"Partial preview"}',
+            "",
+            "event: final",
+            'data: {"reply":"Complete authoritative answer","models_used":[]}',
+            "",
+        ]
+        response, method, harness = self._invoke(200, lines)
+        answer = method(harness, "https://example.test", {}, {})
+        self.assertEqual(answer, "Complete authoritative answer")
+        self.assertTrue(response.closed)
+
+    def test_eof_after_delta_without_final_is_rejected(self):
+        lines = [
+            "event: status",
+            'data: {"phase":"started","message":"start"}',
+            "",
+            "event: delta",
+            'data: {"text":"This is only a partial answer"}',
+            "",
+        ]
+        response, method, harness = self._invoke(200, lines)
+        with self.assertRaisesRegex(ValueError, "Odpowiedź mogła być niekompletna"):
+            method(harness, "https://example.test", {}, {})
+        self.assertTrue(response.closed)
+
+    def test_empty_final_event_is_rejected(self):
+        lines = [
+            "event: final",
+            'data: {"reply":"   "}',
+            "",
+        ]
+        response, method, harness = self._invoke(200, lines)
+        with self.assertRaisesRegex(ValueError, "bez treści odpowiedzi"):
+            method(harness, "https://example.test", {}, {})
+        self.assertTrue(response.closed)
 
 
 if __name__ == "__main__":
