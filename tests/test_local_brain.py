@@ -52,9 +52,9 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(quota)
         self.assertIn("429", quota["answer"])
 
-        diag = try_local_answer("nexus diag", app_version="0.3.2")
+        diag = try_local_answer("nexus diag", app_version="0.3.3")
         self.assertIsNotNone(diag)
-        self.assertIn("0.3.2", diag["answer"])
+        self.assertIn("0.3.3", diag["answer"])
 
         unique = try_local_answer("co jest unikalne")
         self.assertIsNotNone(unique)
@@ -63,6 +63,28 @@ class LocalBrainUnitTests(unittest.TestCase):
         cost = try_local_answer("czy to zużywa quota")
         self.assertIsNotNone(cost)
         self.assertIn("0 quota", cost["answer"])
+
+    def test_polish_day_phrases_and_names(self):
+        for phrase in ("jaki dziś dzień", "jaki mamy dzień", "jaka data", "data"):
+            hit = try_local_answer(phrase)
+            self.assertIsNotNone(hit, phrase)
+            self.assertEqual(hit["local_kind"], "date", phrase)
+            self.assertNotRegex(hit["answer"], r"Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday")
+            self.assertRegex(
+                hit["answer"],
+                r"poniedziałek|wtorek|środa|czwartek|piątek|sobota|niedziela",
+            )
+            self.assertRegex(
+                hit["answer"],
+                r"stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia",
+            )
+
+    def test_now_pl_falls_back_without_zoneinfo(self):
+        from nexus_core import local_brain as lb
+
+        with patch.object(lb, "ZoneInfo", side_effect=Exception("no tzdata")):
+            now = lb._now_pl()
+        self.assertIsNotNone(now.tzinfo)
 
     def test_unsafe_math_falls_through(self):
         self.assertIsNone(try_local_answer("oblicz __import__('os').system('x')"))

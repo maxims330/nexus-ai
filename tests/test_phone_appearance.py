@@ -69,15 +69,16 @@ class MigrationTests(unittest.TestCase):
         self.phone.NexusApp._migrate_appearance(app)
         self.assertEqual(app.settings["theme"], "Nexus Noir")
         self.assertEqual(app.settings["assistant_name"], "X")
-        self.assertEqual(app.settings["ui_rev"], 2)
+        self.assertEqual(app.settings["ui_rev"], 3)
         # user later picks Crimson explicitly: migration must not undo it
         app.settings["theme"] = "Crimson Night"
         self.phone.NexusApp._migrate_appearance(app)
         self.assertEqual(app.settings["theme"], "Crimson Night")
 
     def test_invalid_values_fall_back(self):
-        app = self._app({"theme": "nope", "accent": "nope", "ui_rev": 1})
+        app = self._app({"theme": "nope", "accent": "nope", "ui_rev": 3})
         self.phone.NexusApp._migrate_appearance(app)  # already migrated: untouched
+        self.assertEqual(app.settings["theme"], "nope")
         app = self._app({"theme": "nope", "accent": "nope"})
         self.phone.NexusApp._migrate_appearance(app)
         self.assertEqual(app.settings["theme"], "Nexus Noir")
