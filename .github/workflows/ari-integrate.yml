@@ -1,0 +1,22 @@
+name: ari-integrate (temporary)
+
+on:
+  push:
+    branches:
+      - ari/integrate
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run phase script
+        run: |
+          git config user.name "Ari (Grok Bot)"
+          git config user.email "ari-bot@users.noreply.github.com"
+          bash ari/run.sh
