@@ -1,9 +1,12 @@
-__version__ = "0.3.3"
+__version__ = "0.3.4"
 
 import json
 import os
+import sys
+import tempfile
 import threading
 import time
+import traceback
 import uuid
 from pathlib import Path
 
@@ -13,7 +16,8 @@ from kivy.animation import Animation
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
 from kivy.core.text import LabelBase
-from kivy.core.window import Window
+# Do NOT import kivy.core.window at module level — on Android/SDL2 that can
+# crash the bootstrap before the activity Window exists (0.3.3 launch crash).
 from kivy.graphics import Color, Ellipse, Line, RoundedRectangle
 from kivy.metrics import dp, sp
 from kivy.lang import Builder
@@ -53,16 +57,48 @@ except ImportError:  # pragma: no cover - repo layout vs APK flat layout
 
 try:
     from text_format import format_chat_text
-except ImportError:  # pragma: no cover
-    from phone.text_format import format_chat_text
+except Exception:  # pragma: no cover - regex/import failure must not brick APK
+    def format_chat_text(text):
+        return text or ""
 
-APP_DIR = Path(os.environ.get("NEXUS_DATA_DIR", str(Path.home() / ".nexus_ai")))
-APP_DIR.mkdir(parents=True, exist_ok=True)
+
+def _resolve_app_dir():
+    """Writable data dir; never raise during import (Android storage quirks)."""
+    candidates = []
+    env = (os.environ.get("NEXUS_DATA_DIR") or "").strip()
+    if env:
+        candidates.append(Path(env))
+    try:
+        from android.storage import app_storage_path  # type: ignore
+
+        candidates.append(Path(app_storage_path()))
+    except Exception:
+        pass
+    try:
+        candidates.append(Path.home() / ".nexus_ai")
+    except Exception:
+        pass
+    candidates.append(Path(tempfile.gettempdir()) / "nexus_ai")
+    candidates.append(Path("."))
+    for path in candidates:
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            probe = path / ".nexus_write_probe"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            return path
+        except Exception:
+            continue
+    return Path(".")
+
+
+APP_DIR = _resolve_app_dir()
 SETTINGS_FILE = APP_DIR / "settings.json"
 CONVERSATIONS_FILE = APP_DIR / "conversations.json"
 PINNED_FACTS_FILE = APP_DIR / "pinned_facts.json"
 DRAFT_FILE = APP_DIR / "draft.txt"
 PASSPORTS_FILE = APP_DIR / "reply_passports.json"
+CRASH_LOG_FILE = APP_DIR / "last_crash.txt"
 
 # Render Free cold start (~60s) + hedged free models + one soft retry budget.
 CHAT_TIMEOUT_SECONDS = 210
@@ -1371,11 +1407,64 @@ class NexusApp(App):
     mono_font = StringProperty("Roboto")
 
     def build(self):
-        # Keep composer above the soft keyboard on Android.
         try:
+            return self._build_ui()
+        except Exception:
+            return self._build_crash_screen(traceback.format_exc())
+
+    def on_start(self):
+        # Soft keyboard: only after the Android Window exists (never at import).
+        try:
+            from kivy.core.window import Window
+
             Window.softinput_mode = "below_target"
         except Exception:
-            pass
+            try:
+                from kivy.core.window import Window
+
+                Window.softinput_mode = "pan"
+            except Exception:
+                pass
+
+    def _build_crash_screen(self, detail):
+        _write_crash_log(detail)
+        root = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+        root.add_widget(
+            Label(
+                text="NEXUS nie mógł się uruchomić",
+                bold=True,
+                color=(0.98, 0.96, 0.96, 1),
+                size_hint_y=None,
+                height=dp(36),
+            )
+        )
+        root.add_widget(
+            Label(
+                text=(
+                    "Zapisano raport w:\n{}\n\n"
+                    "Wróć do poprzedniego APK albo wyślij ten plik do wsparcia."
+                ).format(CRASH_LOG_FILE),
+                color=(0.85, 0.8, 0.85, 1),
+                halign="left",
+                valign="top",
+            )
+        )
+        # Keep last lines of traceback visible for field debugging.
+        tail = "\n".join((detail or "").strip().splitlines()[-12:])
+        crash_label = Label(
+            text=tail or "(brak traceback)",
+            color=(0.75, 0.55, 0.55, 1),
+            font_size="11sp",
+            halign="left",
+            valign="top",
+        )
+        crash_label.bind(
+            size=lambda widget, _sz: setattr(widget, "text_size", (widget.width, None))
+        )
+        root.add_widget(crash_label)
+        return root
+
+    def _build_ui(self):
         if _register_fonts():
             self.mono_font = "Mono"
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
@@ -2981,5 +3070,22 @@ class NexusApp(App):
         return popup
 
 
+def _write_crash_log(detail):
+    try:
+        CRASH_LOG_FILE.write_text(detail or "", encoding="utf-8")
+    except Exception:
+        pass
+
+
+def main():
+    try:
+        NexusApp().run()
+    except Exception:
+        detail = traceback.format_exc()
+        _write_crash_log(detail)
+        sys.stderr.write(detail)
+        raise
+
+
 if __name__ == "__main__":
-    NexusApp().run()
+    main()

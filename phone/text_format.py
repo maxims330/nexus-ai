@@ -2,38 +2,45 @@
 
 Strip emoji/keycaps that Inter cannot draw, and convert light Markdown to
 Kivy markup (``[b]`` / ``[i]`` / newlines).
+
+Regex compilation is defensive: some Android/Python builds reject wide Unicode
+ranges in character classes at import time — never brick the APK for that.
 """
 from __future__ import annotations
 
 import re
 
-# Broad emoji / symbol ranges + keycap sequences (digit/hash/star + FE0F + 20E3).
-_EMOJI_RE = re.compile(
-    "["
-    "\U0001F1E0-\U0001F1FF"  # flags
-    "\U0001F300-\U0001FAFF"  # misc pictographs / supplemental
-    "\U00002700-\U000027BF"  # dingbats
-    "\U00002600-\U000026FF"  # misc symbols
-    "\U00002300-\U000023FF"  # technical
-    "\U00002B00-\U00002BFF"
-    "\U0000FE0F"  # variation selector
-    "\U0000200D"  # ZWJ
-    "\U000020E3"  # combining enclosing keycap
-    "]+",
-    flags=re.UNICODE,
-)
 _KEYCAP_RE = re.compile(r"[0-9#*]\uFE0F?\u20E3")
 _BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 _ITALIC_RE = re.compile(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)")
 _BULLET_RE = re.compile(r"(?m)^\s*[-*]\s+")
+
+try:
+    _EMOJI_RE = re.compile(
+        "["
+        "\U0001F1E0-\U0001F1FF"  # flags
+        "\U0001F300-\U0001F9FF"  # misc pictographs (kept under U+1FA00 for safety)
+        "\U00002700-\U000027BF"  # dingbats
+        "\U00002600-\U000026FF"  # misc symbols
+        "\U0000FE0F"  # variation selector
+        "\U0000200D"  # ZWJ
+        "\U000020E3"  # combining enclosing keycap
+        "]+",
+        flags=re.UNICODE,
+    )
+except re.error:  # pragma: no cover - exotic Python unicode builds
+    _EMOJI_RE = None
 
 
 def strip_emoji(text: str) -> str:
     if not text:
         return ""
     out = _KEYCAP_RE.sub("", text)
-    out = _EMOJI_RE.sub("", out)
-    # Collapse leftover double spaces from removals, keep newlines.
+    if _EMOJI_RE is not None:
+        out = _EMOJI_RE.sub("", out)
+    else:
+        # Fallback: drop non-BMP characters that usually render as boxes.
+        out = "".join(ch for ch in out if ord(ch) < 0x10000 or ch.isspace())
     out = re.sub(r"[^\S\n]{2,}", " ", out)
     return out.strip() if out.strip() else text.strip()
 
@@ -51,7 +58,6 @@ def markdown_to_markup(text: str) -> str:
     if not text:
         return ""
     cleaned = strip_emoji(text)
-    # Escape first, then re-insert tags from protected markers.
     placeholders = []
 
     def _hold(markup_chunk: str) -> str:
