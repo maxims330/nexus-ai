@@ -33,7 +33,7 @@ class GhostIntentEndpointTests(unittest.TestCase):
             json={"message": "NEXUS napraw błąd w czacie"},
         )
         self.assertEqual(response.status_code, 503)
-        self.assertFalse(response.json().get("execution_enabled", True))
+        self.assertIn("zablokowane", response.json()["detail"])
 
     def test_endpoint_rejects_missing_or_wrong_key(self):
         with patch.dict(os.environ, {"NEXUS_API_KEY": "server-secret-value"}):
@@ -69,7 +69,7 @@ class GhostIntentEndpointTests(unittest.TestCase):
             response = self.client.post(
                 "/ghost/intent",
                 headers={"X-Nexus-Api-Key": "server-secret-value"},
-                json={"message": "Czy Ghost Hand w NEXUS potrafi sam naprawiać błędy?"},
+                json={"message": "Czy masz wbudowaną funkcję auto-naprawy w NEXUS?"},
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["intent"], "capability")
