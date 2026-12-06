@@ -117,9 +117,25 @@ def main() -> None:
             main_names = [n for n in names if n.endswith("main.py")]
             if not main_names:
                 raise SystemExit("ZIP missing main.py")
-            zip_main = archive.read(main_names[0])
+            expected_names = [f"nexus_ai/{rel}" for rel in INCLUDE]
+            for name in expected_names:
+                count = names.count(name)
+                if count != 1:
+                    raise SystemExit(f"ZIP must contain exactly one {name}; found {count}")
+            if len(names) != len(set(names)):
+                raise SystemExit("ZIP contains duplicate paths")
+            for rel in INCLUDE:
+                archive_name = f"nexus_ai/{rel}"
+                if archive.read(archive_name) != (PHONE / rel).read_bytes():
+                    raise SystemExit(
+                        f"ZIP file {archive_name} differs from phone/{rel} — "
+                        "run: python3 scripts/sync_phone_zip.py --write"
+                    )
+            zip_main = archive.read("nexus_ai/main.py")
             if "nexus_ai/buildozer.spec" not in names:
                 raise SystemExit("ZIP missing nexus_ai/buildozer.spec")
+            if names.count("nexus_ai/buildozer.spec") != 1:
+                raise SystemExit("ZIP must contain exactly one nexus_ai/buildozer.spec")
             zip_spec = archive.read("nexus_ai/buildozer.spec")
         with zipfile.ZipFile(io.BytesIO(expected)) as expected_archive:
             expected_spec = expected_archive.read("nexus_ai/buildozer.spec")
