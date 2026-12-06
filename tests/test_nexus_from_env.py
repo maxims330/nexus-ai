@@ -29,7 +29,9 @@ class NexusFromEnvTests(unittest.TestCase):
         self.assertEqual(core.soft_deadline_seconds, 12)
         self.assertEqual(core.min_answers_before_synthesis, 1)
         self.assertEqual(core.race_size, 2)
-        self.assertEqual(core.extra_answer_wait_seconds, 2)
+        self.assertEqual(core.extra_answer_wait_seconds, 0)
+        self.assertEqual(core.hedge_delay_seconds, 1.2)
+        self.assertEqual(core.cache_ttl_seconds, 90)
 
     def test_from_env_reads_soft_deadline_knobs(self):
         models = [
@@ -49,6 +51,8 @@ class NexusFromEnvTests(unittest.TestCase):
             "NEXUS_RACE_SIZE": "3",
             "NEXUS_EXTRA_ANSWER_WAIT_SECONDS": "1",
             "NEXUS_PROVIDER_COOLDOWN_SECONDS": "90",
+            "NEXUS_HEDGE_DELAY_SECONDS": "0.8",
+            "NEXUS_ANSWER_CACHE_TTL_SECONDS": "30",
         }
         with patch.dict(os.environ, env, clear=False):
             core = NexusCore.from_env()
@@ -57,6 +61,8 @@ class NexusFromEnvTests(unittest.TestCase):
         self.assertEqual(core.race_size, 3)
         self.assertEqual(core.extra_answer_wait_seconds, 1)
         self.assertEqual(core.cooldown_seconds, 90)
+        self.assertEqual(core.hedge_delay_seconds, 0.8)
+        self.assertEqual(core.cache_ttl_seconds, 30)
 
     def test_from_env_rejects_invalid_json(self):
         with patch.dict(os.environ, {"NEXUS_FREE_MODELS": "{bad"}, clear=False):

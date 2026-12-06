@@ -1,6 +1,6 @@
 # NEXUS CORE: darmowy silnik wielomodelowy online
 
-NEXUS CORE działa po stronie backendu, nie w APK. Każde pytanie wysyła równolegle do skonfigurowanych modeli, zbiera odpowiedzi i tworzy jedną końcową odpowiedź. Przekazuje też historię rozmowy oraz osobowość asystenta.
+NEXUS CORE działa po stronie backendu, nie w APK. Trzyma pulę darmowych modeli, ale domyślnie używa **hedged free path**: jeden szybki model, backup tylko gdy trzeba. Przekazuje historię rozmowy oraz osobowość asystenta.
 
 ## Dostawcy i zabezpieczenia kosztów
 
@@ -73,10 +73,12 @@ NEXUS_FREE_MODELS='[
 ]'
 NEXUS_JUDGE_PROVIDER=groq-oss-120b
 NEXUS_RACE_SIZE=2
+NEXUS_HEDGE_DELAY_SECONDS=1.2
 NEXUS_SOFT_DEADLINE_SECONDS=12
 NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS=1
-NEXUS_EXTRA_ANSWER_WAIT_SECONDS=2
+NEXUS_EXTRA_ANSWER_WAIT_SECONDS=0
 NEXUS_PROVIDER_COOLDOWN_SECONDS=60
+NEXUS_ANSWER_CACHE_TTL_SECONDS=90
 GROQ_API_KEY=...
 CLOUDFLARE_API_TOKEN=...
 ```
@@ -85,13 +87,13 @@ Nie wklejaj kluczy do kodu, commitów ani APK. Wstawia się je później jako se
 
 ## Jak działa pojedyncza odpowiedź
 
-Pula może mieć 6 darmowych modeli, ale każde pytanie odpala tylko `NEXUS_RACE_SIZE` zdrowych (domyślnie 2). Dzięki temu czat jest szybszy i limity mniej bolą. Gdy odpowie tylko jeden model, synteza jest pomijana. Przy dwóch lub więcej odpowiedziach jeden model-sędzia łączy wynik. Nie ma płatnego fallbacku.
+**Hedged free path:** startuje najszybszy zdrowy model. Backup startuje dopiero po `NEXUS_HEDGE_DELAY_SECONDS`, i tylko gdy primary jeszcze nie odpowiedział. Pierwsza odpowiedź wygrywa (bez sędziego) → zwykle **1** darmowe API call. Nie ma płatnego fallbacku.
 
-**Soft deadline + grace:** po pierwszej odpowiedzi NEXUS czeka jeszcze krótko (`NEXUS_EXTRA_ANSWER_WAIT_SECONDS`) na drugą, ale nie dłużej niż `NEXUS_SOFT_DEADLINE_SECONDS`. Wolniejsze modele dostają `soft-deadline skip`.
+**Limity (429):** model dostaje cooldown; kolejne pytanie bierze innych z puli; jest fala zapasowa. Krótki cache chroni przed podwójnym kliknięciem tego samego pytania.
 
-**Cooldownity (429):** model dostaje cooldown (`NEXUS_PROVIDER_COOLDOWN_SECONDS`). Kolejne pytanie bierze innych z puli; jeśli pierwsza fala padnie, jest fala zapasowa. Limity darmowe nadal istnieją — NEXUS tylko stara się, żeby jeden 429 nie blokował całej aplikacji.
+**Render Free:** po bezczynności usługa usypia się — pierwsze pytanie może czekać ~1 min (cold start). Ping `/health` (cron) trzyma ją ciepłą w ramach darmowych godzin.
 
-Chwilowe błędy HTTP (408, 429, 500, 502, 503, 504) i błędy sieci są ponawiane raz. Przekierowania są odrzucane, żeby klucz API nie poszedł na inny adres. Treść odpowiedzi błędu dostawcy nie wraca do aplikacji — klient dostaje krótki status. Gdy synteza się nie uda, zostaje bezpośrednia odpowiedź modelu-sędziego, a nie najdłuższy tekst.
+Chwilowe błędy HTTP (408, 500, 502, 503, 504) i błędy sieci są ponawiane raz; 429 nie jest ponawiane (od razu cooldown). Przekierowania są odrzucane. Treść błędu dostawcy nie wraca do aplikacji.
 
 ## Integracja
 
@@ -103,4 +105,3 @@ Endpoint FastAPI `/chat` korzysta z `NexusCore.from_env()`. Zachowuje poprzednie
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
 ```
-

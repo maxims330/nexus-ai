@@ -25,14 +25,18 @@ services:
         value: groq-oss-120b
       - key: NEXUS_RACE_SIZE
         value: "2"
+      - key: NEXUS_HEDGE_DELAY_SECONDS
+        value: "1.2"
       - key: NEXUS_SOFT_DEADLINE_SECONDS
         value: "12"
       - key: NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS
         value: "1"
       - key: NEXUS_EXTRA_ANSWER_WAIT_SECONDS
-        value: "2"
+        value: "0"
       - key: NEXUS_PROVIDER_COOLDOWN_SECONDS
         value: "60"
+      - key: NEXUS_ANSWER_CACHE_TTL_SECONDS
+        value: "90"
       - key: NEXUS_API_KEY
         sync: false
       - key: NEXUS_RATE_LIMIT_PER_MINUTE

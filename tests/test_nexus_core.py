@@ -103,7 +103,14 @@ class NexusCoreTests(unittest.TestCase):
             NexusCore([bad])
 
     def test_parallel_answers_and_synthesis_preserve_context(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
+        # hedge_delay=0 starts backups immediately so both models race.
+        core = NexusCore(
+            [self.provider("one"), self.provider("two")],
+            hedge_delay_seconds=0,
+            extra_answer_wait_seconds=0,
+            min_answers_before_synthesis=2,
+            cache_ttl_seconds=0,
+        )
         calls = []
 
         def fake_chat(provider, messages, max_tokens):
@@ -127,7 +134,12 @@ class NexusCoreTests(unittest.TestCase):
         self.assertIn("poprzednia wiadomość", calls[-1][1][1]["content"])
 
     def test_keeps_first_model_answer_when_synthesis_fails(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
+        core = NexusCore(
+            [self.provider("one"), self.provider("two")],
+            hedge_delay_seconds=0,
+            min_answers_before_synthesis=2,
+            cache_ttl_seconds=0,
+        )
 
         def fake_chat(provider, messages, max_tokens):
             if "modułem syntezy" in messages[0]["content"].lower():
@@ -141,20 +153,21 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(result["errors"][-1]["model"], "nexus-synthesis")
         self.assertEqual(result["errors"][-1]["fallback_model"], "one")
 
-    def test_soft_deadline_skips_slow_models_and_still_synthesizes(self):
+    def test_hedge_skips_backup_when_primary_is_fast(self):
         import time as time_mod
 
         core = NexusCore(
             [self.provider("fast"), self.provider("slow")],
-            soft_deadline_seconds=1,
-            min_answers_before_synthesis=1,
+            hedge_delay_seconds=1.5,
+            soft_deadline_seconds=5,
             extra_answer_wait_seconds=0,
             race_size=2,
+            cache_ttl_seconds=0,
         )
+        called = []
 
         def fake_chat(provider, messages, max_tokens):
-            if "modułem syntezy" in messages[0]["content"].lower():
-                return "Synteza z szybkich"
+            called.append(provider.name)
             if provider.name == "slow":
                 time_mod.sleep(3)
                 return "Za późno"
@@ -164,21 +177,19 @@ class NexusCoreTests(unittest.TestCase):
         started = time_mod.monotonic()
         result = asyncio.run(core.answer("Pytanie testowe"))
         elapsed = time_mod.monotonic() - started
-        # One answer → fast_single path (no judge) after soft deadline / zero grace.
         self.assertEqual(result["answer"], "Szybka odpowiedź")
         self.assertEqual(result["models_used"], ["fast"])
-        self.assertEqual(result["mode"], "fast_single")
-        self.assertGreaterEqual(result["soft_deadline_skipped"], 1)
-        self.assertTrue(
-            any("soft-deadline skip" in item["error"] for item in result["errors"])
-        )
-        self.assertLess(elapsed, 2.5)
+        self.assertEqual(result["mode"], "hedged_fast")
+        self.assertEqual(called, ["fast"])
+        self.assertGreaterEqual(result["hedge_not_needed"], 1)
+        self.assertLess(elapsed, 1.2)
 
     def test_single_answer_skips_judge_for_speed(self):
         core = NexusCore(
             [self.provider("only")],
             race_size=1,
             extra_answer_wait_seconds=0,
+            cache_ttl_seconds=0,
         )
         calls = {"n": 0}
 
@@ -192,7 +203,26 @@ class NexusCoreTests(unittest.TestCase):
         result = asyncio.run(core.answer("Pytanie"))
         self.assertEqual(result["answer"], "Jedyna odpowiedź")
         self.assertIsNone(result["synthesis_model"])
-        self.assertEqual(result["mode"], "fast_single")
+        self.assertEqual(result["mode"], "hedged_fast")
+        self.assertEqual(calls["n"], 1)
+
+    def test_answer_cache_avoids_second_provider_call(self):
+        core = NexusCore(
+            [self.provider("only")],
+            race_size=1,
+            cache_ttl_seconds=60,
+        )
+        calls = {"n": 0}
+
+        def fake_chat(provider, messages, max_tokens):
+            calls["n"] += 1
+            return "Cacheable"
+
+        core._chat_completion = fake_chat
+        first = asyncio.run(core.answer("To samo"))
+        second = asyncio.run(core.answer("To samo"))
+        self.assertEqual(first["answer"], "Cacheable")
+        self.assertEqual(second["mode"], "cache_hit")
         self.assertEqual(calls["n"], 1)
 
     def test_race_size_limits_how_many_models_are_called(self):
@@ -200,21 +230,19 @@ class NexusCoreTests(unittest.TestCase):
         core = NexusCore(
             providers,
             race_size=2,
+            hedge_delay_seconds=0,
             extra_answer_wait_seconds=0,
             min_answers_before_synthesis=2,
+            cache_ttl_seconds=0,
         )
-        called = []
 
         def fake_chat(provider, messages, max_tokens):
-            called.append(provider.name)
             if "modułem syntezy" in messages[0]["content"].lower():
                 return "Synteza"
             return "Odpowiedź " + provider.name
 
         core._chat_completion = fake_chat
         result = asyncio.run(core.answer("Pytanie"))
-        raced = [name for name in called if name != result.get("synthesis_model")]
-        # At most race_size direct model calls before optional judge.
         self.assertLessEqual(len(set(result["raced_models"])), 2)
         self.assertEqual(len(set(result["raced_models"])), 2)
         self.assertTrue(set(result["models_used"]).issubset(set(result["raced_models"])))
@@ -225,6 +253,7 @@ class NexusCoreTests(unittest.TestCase):
             race_size=1,
             extra_answer_wait_seconds=0,
             cooldown_seconds=30,
+            cache_ttl_seconds=0,
         )
         _mark_rate_limited("hot", 30)
         self.assertFalse(_is_available("hot"))
@@ -306,6 +335,9 @@ class NexusCoreTests(unittest.TestCase):
         core = NexusCore(
             [self.provider("one"), self.provider("two")],
             judge_provider="two",
+            hedge_delay_seconds=0,
+            min_answers_before_synthesis=2,
+            cache_ttl_seconds=0,
         )
 
         def fake_chat(provider, messages, max_tokens):

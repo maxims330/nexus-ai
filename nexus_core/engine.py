@@ -12,6 +12,7 @@ Speed + quota goals (free tier):
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import threading
@@ -68,6 +69,10 @@ _HEALTH_LOCK = threading.Lock()
 _COOLDOWN_UNTIL: Dict[str, float] = {}
 # Round-robin offset so cooled-down / failed models do not starve forever.
 _RACE_ROTATION = 0
+_CACHE_LOCK = threading.Lock()
+# Identical short retries (double-taps) should not burn free quota again.
+_ANSWER_CACHE: Dict[str, tuple[float, Dict[str, Any]]] = {}
+_ANSWER_CACHE_MAX = 64
 
 
 def _open(request: urllib.request.Request, timeout: int):
@@ -96,11 +101,53 @@ def _is_available(name: str) -> bool:
 
 
 def _clear_health_for_tests() -> None:
-    """Reset cooldown state between unit tests."""
+    """Reset cooldown / cache / rotation state between unit tests."""
     global _RACE_ROTATION
     with _HEALTH_LOCK:
         _COOLDOWN_UNTIL.clear()
+    with _CACHE_LOCK:
+        _ANSWER_CACHE.clear()
     _RACE_ROTATION = 0
+
+
+def _env_float(name: str, default: float, *, minimum: float, maximum: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or str(raw).strip() == "":
+        return default
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError("{} must be a number".format(name)) from exc
+    if value < minimum or value > maximum:
+        raise ValueError(
+            "{} must be between {} and {}".format(name, minimum, maximum)
+        )
+    return value
+
+
+def _cache_get(key: str) -> Optional[Dict[str, Any]]:
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        item = _ANSWER_CACHE.get(key)
+        if item is None:
+            return None
+        expires, payload = item
+        if expires <= now:
+            _ANSWER_CACHE.pop(key, None)
+            return None
+        return dict(payload)
+
+
+def _cache_put(key: str, payload: Dict[str, Any], ttl_seconds: int) -> None:
+    if ttl_seconds <= 0:
+        return
+    expires = time.monotonic() + ttl_seconds
+    with _CACHE_LOCK:
+        if len(_ANSWER_CACHE) >= _ANSWER_CACHE_MAX:
+            # Drop the soonest-expiring entry.
+            oldest = min(_ANSWER_CACHE.items(), key=lambda kv: kv[1][0])[0]
+            _ANSWER_CACHE.pop(oldest, None)
+        _ANSWER_CACHE[key] = (expires, dict(payload))
 
 
 @dataclass(frozen=True)
@@ -184,12 +231,14 @@ class NexusCore:
         self,
         providers: Iterable[ProviderConfig],
         judge_provider: Optional[str] = None,
-        max_tokens: int = 900,
+        max_tokens: int = 700,
         soft_deadline_seconds: int = 12,
         min_answers_before_synthesis: int = 1,
         race_size: int = 2,
-        extra_answer_wait_seconds: int = 2,
+        extra_answer_wait_seconds: int = 0,
         cooldown_seconds: int = _DEFAULT_COOLDOWN_SECONDS,
+        hedge_delay_seconds: float = 1.2,
+        cache_ttl_seconds: int = 90,
     ) -> None:
         self.providers = list(providers)
         self.judge_provider = judge_provider
@@ -208,11 +257,17 @@ class NexusCore:
             raise ValueError("extra_answer_wait_seconds is out of range")
         if cooldown_seconds < 1 or cooldown_seconds > 3600:
             raise ValueError("cooldown_seconds must be between 1 and 3600")
+        if hedge_delay_seconds < 0 or hedge_delay_seconds > _MAX_TIMEOUT_SECONDS:
+            raise ValueError("hedge_delay_seconds is out of range")
+        if cache_ttl_seconds < 0 or cache_ttl_seconds > 3600:
+            raise ValueError("cache_ttl_seconds is out of range")
         self.soft_deadline_seconds = soft_deadline_seconds
         self.min_answers_before_synthesis = min_answers_before_synthesis
         self.race_size = race_size
         self.extra_answer_wait_seconds = extra_answer_wait_seconds
         self.cooldown_seconds = cooldown_seconds
+        self.hedge_delay_seconds = hedge_delay_seconds
+        self.cache_ttl_seconds = cache_ttl_seconds
         if not self.providers:
             raise ValueError("Configure at least one free model")
         if len({p.name for p in self.providers}) != len(self.providers):
@@ -265,13 +320,19 @@ class NexusCore:
             ),
             race_size=_env_int("NEXUS_RACE_SIZE", 2, minimum=1, maximum=32),
             extra_answer_wait_seconds=_env_int(
-                "NEXUS_EXTRA_ANSWER_WAIT_SECONDS", 2, minimum=0, maximum=_MAX_TIMEOUT_SECONDS
+                "NEXUS_EXTRA_ANSWER_WAIT_SECONDS", 0, minimum=0, maximum=_MAX_TIMEOUT_SECONDS
             ),
             cooldown_seconds=_env_int(
                 "NEXUS_PROVIDER_COOLDOWN_SECONDS",
                 _DEFAULT_COOLDOWN_SECONDS,
                 minimum=1,
                 maximum=3600,
+            ),
+            hedge_delay_seconds=_env_float(
+                "NEXUS_HEDGE_DELAY_SECONDS", 1.2, minimum=0.0, maximum=float(_MAX_TIMEOUT_SECONDS)
+            ),
+            cache_ttl_seconds=_env_int(
+                "NEXUS_ANSWER_CACHE_TTL_SECONDS", 90, minimum=0, maximum=3600
             ),
         )
 
@@ -281,64 +342,104 @@ class NexusCore:
         return (groq_rank, provider.timeout_seconds, provider.name)
 
     def _select_race_providers(self) -> List[ProviderConfig]:
-        """Pick a small healthy subset from the full free-model pool."""
+        """Primary = fastest healthy model; backups rotate among the rest."""
         global _RACE_ROTATION
         available = [p for p in self.providers if _is_available(p.name)]
         pool = available or list(self.providers)
         ordered = sorted(pool, key=self._provider_sort_key)
-        size = min(self.race_size, len(ordered))
-        if size <= 0:
+        if not ordered:
             return []
-        start = _RACE_ROTATION % len(ordered)
-        _RACE_ROTATION = (_RACE_ROTATION + size) % max(len(ordered), 1)
-        # Rotate through the ordered pool so one model is not always burned first.
-        rotated = ordered[start:] + ordered[:start]
-        selected = rotated[:size]
-        # Always try to include the configured judge when it is available and the
-        # race has room — synthesis is cheaper when the judge already answered.
-        if self.judge_provider and size >= 2:
-            judge = next((p for p in ordered if p.name == self.judge_provider), None)
-            if judge is not None and judge not in selected and _is_available(judge.name):
-                selected = selected[:-1] + [judge]
-        return selected
+        size = min(self.race_size, len(ordered))
+        primary = ordered[0]
+        if size == 1:
+            return [primary]
+        rest = ordered[1:]
+        if not rest:
+            return [primary]
+        start = _RACE_ROTATION % len(rest)
+        _RACE_ROTATION = (_RACE_ROTATION + 1) % len(rest)
+        rotated = rest[start:] + rest[:start]
+        return [primary] + rotated[: size - 1]
+
+    def _launch(self, provider: ProviderConfig, messages: List[Dict[str, str]]) -> Future:
+        return _PROVIDER_POOL.submit(
+            self._chat_completion, provider, messages, self.max_tokens
+        )
 
     def _collect_from_providers(
         self,
         providers: Sequence[ProviderConfig],
         messages: List[Dict[str, str]],
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]]]:
+        """Hedged collect: start primary first; only start backups if it is slow.
+
+        Typical free-tier path uses 1 API call (fast primary). A backup starts only
+        after hedge_delay_seconds with no answer yet — that protects latency without
+        burning two quotas on every message.
+        """
         answers: List[Dict[str, str]] = []
         errors: List[Dict[str, str]] = []
         if not providers:
             return answers, errors
 
-        future_map: Dict[Future, ProviderConfig] = {
-            _PROVIDER_POOL.submit(
-                self._chat_completion, provider, messages, self.max_tokens
-            ): provider
-            for provider in providers
-        }
-        pending = set(future_map)
+        providers = list(providers)
+        future_map: Dict[Future, ProviderConfig] = {}
+        pending: set = set()
+        not_started = list(providers[1:])
+        primary = providers[0]
+        primary_future = self._launch(primary, messages)
+        future_map[primary_future] = primary
+        pending.add(primary_future)
+
         deadline = time.monotonic() + self.soft_deadline_seconds
+        hedge_at = time.monotonic() + self.hedge_delay_seconds
         min_ready = min(self.min_answers_before_synthesis, len(providers))
         first_answer_at: Optional[float] = None
+        started_names = {primary.name}
 
-        while pending:
+        while pending or not_started:
             now = time.monotonic()
             remaining = deadline - now
-            if answers and remaining <= 0:
-                break
+
+            # First answer wins by default (extra_answer_wait=0).
             if (
                 first_answer_at is not None
                 and len(answers) >= min_ready
                 and (now - first_answer_at) >= self.extra_answer_wait_seconds
             ):
                 break
-            if len(answers) >= len(providers):
+            if answers and remaining <= 0:
+                break
+
+            # Hedge: primary is slow / failed path still pending → start backups.
+            if (
+                not_started
+                and not answers
+                and now >= hedge_at
+            ):
+                while not_started:
+                    backup = not_started.pop(0)
+                    fut = self._launch(backup, messages)
+                    future_map[fut] = backup
+                    pending.add(fut)
+                    started_names.add(backup.name)
+
+            if not pending:
+                if not_started and not answers:
+                    # Primary finished with error before hedge — start backups now.
+                    while not_started:
+                        backup = not_started.pop(0)
+                        fut = self._launch(backup, messages)
+                        future_map[fut] = backup
+                        pending.add(fut)
+                        started_names.add(backup.name)
+                    continue
                 break
 
             wait_timeout = remaining if remaining > 0 else 0.05
-            if first_answer_at is not None and self.extra_answer_wait_seconds >= 0:
+            if not answers and not_started and self.hedge_delay_seconds > 0:
+                wait_timeout = min(wait_timeout, max(hedge_at - now, 0.01))
+            if first_answer_at is not None:
                 grace_left = self.extra_answer_wait_seconds - (now - first_answer_at)
                 if grace_left >= 0:
                     wait_timeout = min(wait_timeout, max(grace_left, 0.01))
@@ -365,10 +466,14 @@ class NexusCore:
 
         for future in pending:
             provider = future_map[future]
-            # Do not cancel(): urllib calls are not interruptible. Stop waiting only.
             errors.append({
                 "model": provider.name,
                 "error": "{} soft-deadline skip".format(provider.name),
+            })
+        for provider in not_started:
+            errors.append({
+                "model": provider.name,
+                "error": "{} hedge-not-needed skip".format(provider.name),
             })
 
         return answers, errors
@@ -377,7 +482,7 @@ class NexusCore:
         self,
         messages: List[Dict[str, str]],
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]], List[str]]:
-        """Race a small healthy subset; if empty, try one backup wave."""
+        """Hedged race of a small healthy subset; if empty, try one backup wave."""
         return await asyncio.to_thread(self._collect_parallel_answers_sync, messages)
 
     def _collect_parallel_answers_sync(
@@ -491,6 +596,15 @@ class NexusCore:
             raise NexusCoreError("{} returned an empty answer".format(provider.name))
         return content.strip()
 
+    @staticmethod
+    def _cache_key(question: str, context: str, instructions: str) -> str:
+        blob = json.dumps(
+            {"q": question, "c": context, "i": instructions},
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
     async def answer(
         self,
         question: str,
@@ -501,6 +615,16 @@ class NexusCore:
         question = (question or "").strip()
         if not question:
             raise ValueError("Question cannot be empty")
+
+        cache_key = self._cache_key(question, context, instructions)
+        cached = _cache_get(cache_key)
+        if cached is not None:
+            cached = dict(cached)
+            cached["mode"] = "cache_hit"
+            cached["free_tier_notice"] = (
+                "Trafinie w krótki cache — bez nowego zużycia darmowego limitu."
+            )
+            return cached
 
         system_prompt = (
             "Jesteś niezależnym modelem analizującym pytanie użytkownika. "
@@ -527,7 +651,7 @@ class NexusCore:
         # Fast path: one answer → skip judge (saves latency + free quota).
         if len(answers) == 1:
             only = answers[0]
-            return {
+            result = {
                 "answer": only["answer"],
                 "models_used": [only["model"]],
                 "model_answers": answers,
@@ -538,12 +662,17 @@ class NexusCore:
                 "soft_deadline_skipped": sum(
                     1 for item in errors if "soft-deadline skip" in item.get("error", "")
                 ),
-                "mode": "fast_single",
+                "hedge_not_needed": sum(
+                    1 for item in errors if "hedge-not-needed" in item.get("error", "")
+                ),
+                "mode": "hedged_fast",
                 "free_tier_notice": (
-                    "Szybka ścieżka: jeden darmowy model odpowiedział, bez syntezy. "
-                    "Pula ma więcej modeli na wypadek limitów; po 429 model dostaje cooldown."
+                    "Hedged free path: zwykle 1 szybki model; backup tylko gdy pierwszy "
+                    "się wlecze. Po 429 cooldown; powtórka pytania może iść z cache."
                 ),
             }
+            _cache_put(cache_key, result, self.cache_ttl_seconds)
+            return result
 
         judge = next(
             (p for p in self.providers if p.name == self.judge_provider and
@@ -615,7 +744,7 @@ class NexusCore:
         skipped = sum(
             1 for item in errors if "soft-deadline skip" in item.get("error", "")
         )
-        return {
+        result = {
             "answer": final_answer,
             "models_used": [item["model"] for item in answers],
             "model_answers": answers,
@@ -624,13 +753,18 @@ class NexusCore:
             "raced_models": raced_names,
             "soft_deadline_seconds": self.soft_deadline_seconds,
             "soft_deadline_skipped": skipped,
-            "mode": "race_synthesize",
+            "hedge_not_needed": sum(
+                1 for item in errors if "hedge-not-needed" in item.get("error", "")
+            ),
+            "mode": "hedged_synthesize",
             "free_tier_notice": (
-                "Wyścig {} z puli darmowych modeli, soft deadline {}s. "
-                "Po HTTP 429 model ma cooldown {}s, żeby czat nie stał w miejscu."
+                "Hedged free path (delay {}s): backup tylko gdy primary jest wolny. "
+                "Soft deadline {}s, cooldown po 429: {}s."
             ).format(
-                self.race_size,
+                self.hedge_delay_seconds,
                 self.soft_deadline_seconds,
                 self.cooldown_seconds,
             ),
         }
+        _cache_put(cache_key, result, self.cache_ttl_seconds)
+        return result

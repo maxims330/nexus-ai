@@ -17,15 +17,15 @@
 
 ## Current free provider configuration
 
-Default deploy template keeps a **pool of six** free models, but races only **two** healthy ones per question:
+Default deploy template keeps a **pool of six** free models and uses a **hedged** path:
 
-- Groq Free: GPT-OSS 120B, GPT-OSS 20B, Qwen 3.8 27B.
-- Cloudflare Workers AI Free: GLM 4.7 Flash, Gemma 4 26B A4B IT, Nemotron 3 120B A12B.
-- Soft deadline (default 12s) + short grace after the first answer; single-answer path skips the judge.
-- HTTP 429 puts that provider on cooldown so the next chat turn uses someone else from the pool.
-- OpenRouter is optional and accepts only `:free` model IDs or `openrouter/free`.
+- Start the fastest healthy model first; start a backup only if it is still pending after ~1.2s.
+- First answer wins (no judge) → typically one free API call per question.
+- Short in-memory answer cache (~90s) for identical retries.
+- HTTP 429 → provider cooldown; next turn uses someone else from the pool.
+- Groq Free + Cloudflare Workers AI Free remain the verified pool; OpenRouter `:free` is optional.
 
-No paid fallback is implemented. Free quotas still exist — NEXUS only spreads load and fails soft when one provider is limited.
+No paid fallback. Free quotas still exist — hedging and cooldown only reduce how often they hurt.
 
 ## Not on main
 

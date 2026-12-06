@@ -103,11 +103,13 @@ Dodatkowo:
 - `GROQ_API_KEY`: klucz z konta Groq pozostającego na Free Tier, bez metody płatności.
 - `CLOUDFLARE_API_TOKEN`: token Cloudflare z uprawnieniem Workers AI. Konto ma pozostać na Workers Free.
 - `NEXUS_JUDGE_PROVIDER`: `groq-oss-120b`.
-- `NEXUS_RACE_SIZE`: ile modeli z puli odpala się na jedno pytanie (domyślnie `2`).
-- `NEXUS_SOFT_DEADLINE_SECONDS`: maksymalny czas czekania na wyścig (domyślnie `12`).
-- `NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS`: minimum odpowiedzi, by uznać wyścig za gotowy (domyślnie `1`).
-- `NEXUS_EXTRA_ANSWER_WAIT_SECONDS`: ile jeszcze czekać po pierwszej odpowiedzi na kolejne (domyślnie `2`).
+- `NEXUS_RACE_SIZE`: max modeli w hedged path (domyślnie `2` = primary + ewentualny backup).
+- `NEXUS_HEDGE_DELAY_SECONDS`: po tylu sekundach bez odpowiedzi startuje backup (domyślnie `1.2`).
+- `NEXUS_SOFT_DEADLINE_SECONDS`: maksymalny czas czekania (domyślnie `12`).
+- `NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS`: minimum odpowiedzi (domyślnie `1` = first wins).
+- `NEXUS_EXTRA_ANSWER_WAIT_SECONDS`: grace po pierwszej odpowiedzi (domyślnie `0`).
 - `NEXUS_PROVIDER_COOLDOWN_SECONDS`: cooldown po HTTP 429 (domyślnie `60`).
+- `NEXUS_ANSWER_CACHE_TTL_SECONDS`: cache identycznych pytań (domyślnie `90`).
 - `NEXUS_API_KEY` (opcjonalnie): gdy ustawiony, `/chat` wymaga nagłówka `X-Nexus-Api-Key` albo `Authorization: Bearer`. Puste = dostęp bez klucza, zgodny ze starszymi APK.
 - `NEXUS_RATE_LIMIT_PER_MINUTE`: limit żądań `/chat` na adres IP (domyślnie `30`).
 - `NEXUS_TRUST_PROXY`: w Blueprint ustawione na `true`, bo Render dopisuje adres klienta na końcu `X-Forwarded-For`. Lokalnie zostaw puste.
