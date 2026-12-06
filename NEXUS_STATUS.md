@@ -17,8 +17,15 @@
 - Emulator cleartext limited via `network_security_config` (not global HTTP)
 - Grok API explicitly not enabled (no free API tier)
 
+## Added after approval (streaming + diagnostics depth)
+
+- Backend `POST /chat/stream` SSE (`status` / `delta` / `final`) sharing pipeline with classic `/chat`
+- Android client prefers `/chat/stream`, falls back to `/chat` on 404/405/network
+- Ghost diagnostics lists provider inventory (names/models + key presence, no secret values)
+- Phone ZIP / Buildozer version `0.2.1`
+
 ## Not claimed without device proof
 
 - Emulator/device install + live chat against Render
 - Full Ghost Hand AutoRepair (feature branch only)
-- SSE streaming (deferred; latency reduced via score skip instead)
+- Progressive on-screen typing of delta chunks (status updates only for now)

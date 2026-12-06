@@ -64,6 +64,36 @@ def redact(text: str) -> str:
     return _SECRET_RE.sub("[REDACTED]", text or "")
 
 
+def _provider_inventory() -> List[str]:
+    """List configured provider names/models without exposing secrets."""
+    import json
+
+    raw = os.environ.get("NEXUS_FREE_MODELS", "[]")
+    try:
+        entries = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(entries, list):
+        return []
+    rows = []
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip() or "?"
+        model = str(item.get("model") or "").strip() or "?"
+        key_env = str(item.get("api_key_env") or "").strip()
+        key_present = bool(key_env and os.environ.get(key_env))
+        rows.append(
+            "{} → {} (sekret {}: {})".format(
+                name,
+                model,
+                key_env or "brak",
+                "obecny" if key_present else "BRAK",
+            )
+        )
+    return rows
+
+
 def run_diagnostics(client_notes: str = "") -> DiagnosticReport:
     """Inspect local process configuration without shelling out or mutating git."""
     findings: List[str] = []
@@ -75,6 +105,12 @@ def run_diagnostics(client_notes: str = "") -> DiagnosticReport:
     configured = models_configured()
     auth_required = bool(configured_api_key())
     health = GLOBAL_PROVIDER_HEALTH.snapshot()
+
+    inventory = _provider_inventory()
+    if inventory:
+        findings.append("Skonfigurowani providerzy: " + "; ".join(inventory))
+    else:
+        findings.append("Brak czytelnej listy providerów w NEXUS_FREE_MODELS.")
 
     if configured:
         findings.append("Konfiguracja NEXUS_FREE_MODELS ładuje się poprawnie.")

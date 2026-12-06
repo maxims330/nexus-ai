@@ -46,7 +46,8 @@ class SecurityTests(unittest.TestCase):
         self.assertTrue(payload["chat"])
         self.assertEqual(payload["ghost_hand_mode"], "diagnostics-only")
         self.assertFalse(payload["grok_provider"])
-        self.assertFalse(payload["streaming"])
+        self.assertTrue(payload["streaming"])
+        self.assertTrue(payload["chat_stream"])
 
     def test_optional_api_key_rejects_wrong_key(self):
         with patch.dict(os.environ, {"NEXUS_API_KEY": "secret-key"}, clear=False):

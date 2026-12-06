@@ -1,7 +1,11 @@
 from functools import lru_cache
+import asyncio
+import json
 import re
+from typing import Any, AsyncIterator, Dict
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.core import build_instructions, sanitize_history
@@ -22,7 +26,7 @@ from nexus_ghost.diagnostics import (
     run_diagnostics,
 )
 
-app = FastAPI(title="NEXUS AI Backend", version="0.3.0")
+app = FastAPI(title="NEXUS AI Backend", version="0.3.1")
 
 _SECRET_RE = re.compile(
     r"(?i)(bearer\s+[a-z0-9._\-]+|api[_-]?key\s*[:=]\s*[^\s,;]+|"
@@ -80,70 +84,24 @@ def get_nexus_core() -> NexusCore:
     return NexusCore.from_env()
 
 
-@app.get("/health")
-def health():
-    configured = models_configured()
-    return {
-        "status": "ok" if configured else "degraded",
-        "service": "nexus-ai",
-        "engine": "NEXUS CORE",
-        "version": app.version,
-        "models_configured": configured,
-        "auth_required": bool(configured_api_key()),
-        "rate_limit_per_minute": rate_limit_per_minute(),
-        "trust_proxy": trust_proxy_headers(),
-        "ghost_hand": diagnostics_enabled(),
-        "ghost_hand_mode": "diagnostics-only" if diagnostics_enabled() else "off",
-        "provider_health": GLOBAL_PROVIDER_HEALTH.snapshot(),
-    }
+def _response_from_result(result: Dict[str, Any]) -> ChatResponse:
+    reply = (result.get("answer") or "").strip()
+    if not reply:
+        raise HTTPException(status_code=502, detail="NEXUS CORE zwrócił pustą odpowiedź.")
+    return ChatResponse(
+        reply=reply,
+        models_used=result.get("models_used", []),
+        model_answers=result.get("model_answers", []),
+        synthesis_model=result.get("synthesis_model"),
+        selection_model=result.get("selection_model"),
+        selection_method=result.get("selection_method"),
+        ranking=result.get("ranking", []),
+        errors=sanitize_provider_errors(result.get("errors", [])),
+    )
 
 
-@app.get("/capabilities")
-def capabilities():
-    """Honest feature inventory for clients and operators."""
-    return {
-        "chat": True,
-        "nexus_core": True,
-        "multi_model_synthesis": True,
-        "local_answer_scoring": True,
-        "circuit_breaker": True,
-        "streaming": False,
-        "streaming_note": (
-            "Streaming SSE is deferred to keep the current Kivy APK contract stable; "
-            "latency is reduced by skipping synthesis when local scoring finds a clear winner."
-        ),
-        "ghost_hand": diagnostics_enabled(),
-        "ghost_hand_mode": "diagnostics-only",
-        "ghost_hand_note": (
-            "STAGE 1 diagnostics only. Patch/publish AutoRepair remains on "
-            "feature/nexus-models-ghost-hand until a dedicated gated integration."
-        ),
-        "grok_provider": False,
-        "grok_note": (
-            "Grok API (api.x.ai) has no standing free tier; not enabled to avoid paid spend."
-        ),
-        "auth_optional_env": "NEXUS_API_KEY",
-        "rate_limit_env": "NEXUS_RATE_LIMIT_PER_MINUTE",
-        "trust_proxy_env": "NEXUS_TRUST_PROXY",
-    }
-
-
-@app.get("/diagnostics")
-def diagnostics_endpoint(_: None = Depends(enforce_api_key)):
-    if not diagnostics_enabled():
-        raise HTTPException(status_code=404, detail="Diagnostyka Ghost Hand jest wyłączona.")
-    report = run_diagnostics()
-    return report.as_dict()
-
-
-@app.post("/chat", response_model=ChatResponse)
-async def chat(
-    body: ChatRequest,
-    request: Request,
-    _auth: None = Depends(enforce_api_key),
-    _rate: None = Depends(enforce_rate_limit),
-):
-    # STAGE 1 Ghost Hand: diagnostic intercept (no mutations).
+async def run_chat_pipeline(body: ChatRequest) -> ChatResponse:
+    """Shared chat execution for /chat and /chat/stream."""
     if diagnostics_enabled() and is_diagnostic_intent(body.message):
         report = run_diagnostics(client_notes=body.diagnostics or "")
         return ChatResponse(
@@ -193,16 +151,119 @@ async def chat(
             detail="Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE.",
         ) from exc
 
-    reply = (result.get("answer") or "").strip()
-    if not reply:
-        raise HTTPException(status_code=502, detail="NEXUS CORE zwrócił pustą odpowiedź.")
-    return ChatResponse(
-        reply=reply,
-        models_used=result.get("models_used", []),
-        model_answers=result.get("model_answers", []),
-        synthesis_model=result.get("synthesis_model"),
-        selection_model=result.get("selection_model"),
-        selection_method=result.get("selection_method"),
-        ranking=result.get("ranking", []),
-        errors=sanitize_provider_errors(result.get("errors", [])),
+    return _response_from_result(result)
+
+
+def _sse(event: str, payload: dict) -> str:
+    return "event: {}\ndata: {}\n\n".format(event, json.dumps(payload, ensure_ascii=False))
+
+
+async def _chat_sse(body: ChatRequest) -> AsyncIterator[str]:
+    yield _sse("status", {"phase": "started", "message": "NEXUS rozpoczyna analizę"})
+    await asyncio.sleep(0)
+    try:
+        yield _sse("status", {"phase": "providers", "message": "Odpytywanie modeli free-tier"})
+        response = await run_chat_pipeline(body)
+        yield _sse(
+            "status",
+            {
+                "phase": "selected",
+                "selection_method": response.selection_method,
+                "selection_model": response.selection_model,
+            },
+        )
+        # Progressive reveal of the final answer (providers themselves are non-streaming).
+        chunk_size = 24
+        text = response.reply
+        for index in range(0, len(text), chunk_size):
+            yield _sse("delta", {"text": text[index:index + chunk_size]})
+            await asyncio.sleep(0)
+        yield _sse("final", response.model_dump())
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, str) else "Błąd żądania"
+        yield _sse("error", {"status_code": exc.status_code, "detail": detail})
+
+
+@app.get("/health")
+def health():
+    configured = models_configured()
+    return {
+        "status": "ok" if configured else "degraded",
+        "service": "nexus-ai",
+        "engine": "NEXUS CORE",
+        "version": app.version,
+        "models_configured": configured,
+        "auth_required": bool(configured_api_key()),
+        "rate_limit_per_minute": rate_limit_per_minute(),
+        "trust_proxy": trust_proxy_headers(),
+        "ghost_hand": diagnostics_enabled(),
+        "ghost_hand_mode": "diagnostics-only" if diagnostics_enabled() else "off",
+        "streaming": True,
+        "provider_health": GLOBAL_PROVIDER_HEALTH.snapshot(),
+    }
+
+
+@app.get("/capabilities")
+def capabilities():
+    """Honest feature inventory for clients and operators."""
+    return {
+        "chat": True,
+        "chat_stream": True,
+        "nexus_core": True,
+        "multi_model_synthesis": True,
+        "local_answer_scoring": True,
+        "circuit_breaker": True,
+        "streaming": True,
+        "streaming_note": (
+            "POST /chat/stream emits SSE status/delta/final events. "
+            "Legacy POST /chat remains the compatibility path."
+        ),
+        "ghost_hand": diagnostics_enabled(),
+        "ghost_hand_mode": "diagnostics-only",
+        "ghost_hand_note": (
+            "STAGE 1 diagnostics only. Patch/publish AutoRepair remains on "
+            "feature/nexus-models-ghost-hand until a dedicated gated integration."
+        ),
+        "grok_provider": False,
+        "grok_note": (
+            "Grok API (api.x.ai) has no standing free tier; not enabled to avoid paid spend."
+        ),
+        "auth_optional_env": "NEXUS_API_KEY",
+        "rate_limit_env": "NEXUS_RATE_LIMIT_PER_MINUTE",
+        "trust_proxy_env": "NEXUS_TRUST_PROXY",
+    }
+
+
+@app.get("/diagnostics")
+def diagnostics_endpoint(_: None = Depends(enforce_api_key)):
+    if not diagnostics_enabled():
+        raise HTTPException(status_code=404, detail="Diagnostyka Ghost Hand jest wyłączona.")
+    report = run_diagnostics()
+    return report.as_dict()
+
+
+@app.post("/chat", response_model=ChatResponse)
+async def chat(
+    body: ChatRequest,
+    request: Request,
+    _auth: None = Depends(enforce_api_key),
+    _rate: None = Depends(enforce_rate_limit),
+):
+    return await run_chat_pipeline(body)
+
+
+@app.post("/chat/stream")
+async def chat_stream(
+    body: ChatRequest,
+    request: Request,
+    _auth: None = Depends(enforce_api_key),
+    _rate: None = Depends(enforce_rate_limit),
+):
+    return StreamingResponse(
+        _chat_sse(body),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )

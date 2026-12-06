@@ -51,6 +51,12 @@ class AndroidClientContractTests(unittest.TestCase):
         self.assertIn("C_ACCENT", source)
         self.assertIn("HISTORY_SEND_LIMIT", source)
 
+    def test_client_prefers_sse_stream_with_chat_fallback(self):
+        source = self.main_source
+        self.assertIn("/chat/stream", source)
+        self.assertIn("_request_stream", source)
+        self.assertIn("_request_blocking", source)
+
     def test_zip_does_not_embed_openai_backend(self):
         openai_files = [
             name for name in self.zip_names
