@@ -8,7 +8,7 @@ This is a source-level and CI verification snapshot, not a claim that the full N
 
 - PR: https://github.com/maxims330/nexus-ai/pull/53
 - Branch: `integration/ghost-hand-safe-foundation`
-- Current head: `2d45d75bb521bc1b64b161e2af04bcdfa896e494`
+- Implementation snapshot verified by CI: `14eb1512387e0c6ac16d143cbb7aba08f83b6197`
 - PR remains open, draft, and unmerged.
 
 ## Changes in this PR
@@ -17,26 +17,27 @@ This is a source-level and CI verification snapshot, not a claim that the full N
 2. `nexus_ghost/core_adapter.py` calls the mainline `NexusCore.answer(question, context, instructions, quality)` contract and rejects invalid core responses.
 3. `nexus_ghost/patch_generator.py` proposes bounded diffs and rejects empty, oversized, binary, malformed, or out-of-scope output. It does not apply patches, run shell commands, push branches, or deploy.
 4. `nexus_ghost/sessions.py` provides hashed session tokens, revocation, a 12-hour absolute TTL, a 30-minute idle TTL, issuance throttling, and expired-session cleanup. The caller must provide a durable database path; Render persistence is not verified.
-5. `backend/app.py` now exposes `POST /ghost/intent` for classification only. It uses the shared backend rate limiter and requires a configured server-side `NEXUS_API_KEY`. With no server key it fails closed with HTTP 503; missing or invalid credentials return HTTP 401. Successful responses explicitly set `execution_enabled: false` and `mode: classification_only`.
-6. Added endpoint tests for fail-closed behavior, missing/wrong keys, successful authenticated classification, capability-question handling, and rate limiting.
+5. `backend/app.py` exposes `POST /ghost/intent` for classification only. It uses the shared backend rate limiter and requires a configured server-side `NEXUS_API_KEY`. With no server key it fails closed with HTTP 503; missing or invalid credentials return HTTP 401. Successful responses explicitly set `execution_enabled: false` and `mode: classification_only`.
+6. `backend/app.py` also exposes `POST /ghost/diagnose`, a diagnostics-only endpoint. It requires the same server key and rate limiter, accepts one bounded summary plus at most eight evidence strings (4,000 characters each), redacts secret-like input and output, and asks NEXUS CORE for an evidence-based report. It does not read repository files, execute commands, generate/apply patches, or publish changes.
+7. Added tests for intent classification, endpoint authentication, fail-closed behavior, rate limiting, evidence size bounds, secret redaction, and the explicit no-execution contract.
 
 ## Latest verification
 
 GitHub Actions workflow: **NEXUS CORE tests**  
-Run: https://github.com/maxims330/nexus-ai/actions/runs/47656159052  
-Tested commit: `2d45d75bb521bc1b64b161e2af04bcdfa896e494`
+Run: https://github.com/maxims330/nexus-ai/actions/runs/47656422215  
+Tested commit: `14eb1512387e0c6ac16d143cbb7aba08f83b6197`
 
 - Ghost Hand classifier dependency-isolation check: passed.
 - Python compile step: passed.
-- Full discovered test suite: **120 tests passed**, 3 skipped because optional Android/Kivy test dependencies were unavailable in that CI environment.
-- All five new Ghost Hand endpoint tests: passed.
+- Full discovered test suite: **126 tests passed**, 3 skipped because optional Android/Kivy test dependencies were unavailable in that CI environment.
+- All five intent endpoint tests and all six diagnostics endpoint tests: passed.
 - Overall workflow: **success**.
 
-Earlier failures remain documented in Git history: run #219 caught a trailing-newline expectation mismatch, and run #224 caught the Polish inflection `czacie` not being recognized. Both were corrected before the successful runs.
+The CI failures on runs #230 and #231 exposed a real import-time ordering bug: the diagnostics route referenced its authentication dependency before that function was defined. The dependency was moved above endpoint registration. Run #232 then passed on the corrected commit. Earlier failures #219 and #224 also caught a trailing-newline test mismatch and a Polish classifier inflection regression; both were corrected and retained in regression tests.
 
 ## Still blocked and deliberately not enabled
 
-1. **Production chat routing:** `/chat` does not yet invoke Ghost Hand. The new endpoint only classifies an intent and does not start diagnostics or repairs.
+1. **Production chat routing:** `/chat` does not yet invoke Ghost Hand. The new endpoints are separate and only classify intents or analyze user-supplied evidence.
 2. **Session endpoint integration:** the session manager is not wired into a public endpoint. A durable database path must be selected and verified before session use.
 3. **Render persistence:** there is no confirmed persistent database or mounted disk for Ghost Hand session data.
 4. **Patch execution:** no patch-application path is enabled. A model-generated diff remains untrusted until reviewed and validated in a clean, isolated worktree.
@@ -53,8 +54,8 @@ Earlier failures remain documented in Git history: run #219 caught a trailing-ne
 
 ## Safe next steps
 
-1. Build a diagnostics-only service that consumes bounded, user-provided evidence and returns a sanitized report without code execution.
-2. Decide and verify durable storage before exposing session endpoints.
+1. Verify and provision durable storage before exposing session endpoints.
+2. Review and harden diagnostics output handling and provider failure cases.
 3. Remove repository-write authority from the public chat process.
 4. Add isolated, concurrency-safe dry-run patch validation and full regression gates.
 5. Only then consider an explicitly confirmed execution/publishing workflow.
