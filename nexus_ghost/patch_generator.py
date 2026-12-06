@@ -28,7 +28,7 @@ def validate_unified_diff(patch: str) -> Tuple[bool, str]:
     """Reject empty, oversized, binary, malformed, or out-of-scope diffs."""
     if not isinstance(patch, str) or not patch or len(patch.encode("utf-8")) > MAX_PATCH_BYTES:
         return False, "empty or too large"
-    if "\\x00" in patch:
+    if "\x00" in patch:
         return False, "binary content"
     if "diff --git" not in patch and "--- " not in patch:
         return False, "not a unified diff"
