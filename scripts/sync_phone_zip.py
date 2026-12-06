@@ -25,6 +25,9 @@ INCLUDE = [
     "assets/nexus_icon.png",
     "assets/nexus_presplash.png",
     "assets/icon.png",
+    "assets/fonts/Inter-Regular.ttf",
+    "assets/fonts/Inter-SemiBold.ttf",
+    "assets/fonts/JetBrainsMono-Regular.ttf",
 ]
 
 
@@ -56,7 +59,7 @@ android.accept_sdk_license = True
 android.skip_update = True
 icon.filename = %(source.dir)s/assets/nexus_icon.png
 presplash.filename = %(source.dir)s/assets/nexus_presplash.png
-android.presplash_color = #09070A
+android.presplash_color = #0B0A10
 p4a.branch = develop
 
 [buildozer]

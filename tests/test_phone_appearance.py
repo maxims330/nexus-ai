@@ -7,6 +7,7 @@ from pathlib import Path
 from phone.appearance import (
     THEMES,
     attach_active_conversation,
+    contrast_ratio,
     appearance_summary,
     brand_hex,
     default_settings,
@@ -52,7 +53,7 @@ class SettingsMigrationTests(unittest.TestCase):
         migrated = migrate_settings(dict(LEGACY))
         for key, value in LEGACY.items():
             self.assertEqual(migrated[key], value)
-        self.assertEqual(migrated["theme_id"], "crimson")
+        self.assertEqual(migrated["theme_id"], "noir")
         self.assertEqual(migrated["accent_id"], "theme")
         self.assertEqual(migrated["bubble_style"], "rounded")
         self.assertEqual(migrated["font_scale"], "normal")
@@ -82,7 +83,7 @@ class SettingsMigrationTests(unittest.TestCase):
             "background": "stars",
             "api_url": "https://keep.me",
         })
-        self.assertEqual(migrated["theme_id"], "crimson")
+        self.assertEqual(migrated["theme_id"], "noir")
         self.assertEqual(migrated["accent_id"], "theme")
         self.assertEqual(migrated["bubble_style"], "rounded")
         self.assertEqual(migrated["font_scale"], "normal")
@@ -126,7 +127,7 @@ class SettingsMigrationTests(unittest.TestCase):
             self.assertFalse(rewrite_again)
             self.assertEqual(again["api_key"], "secret-token")
             self.assertEqual(again["active_conversation_id"], "abc123")
-            self.assertEqual(again["theme_id"], "crimson")
+            self.assertEqual(again["theme_id"], "noir")
 
     def test_missing_file_does_not_request_rewrite(self):
         loaded, rewrite = load_settings_file("/tmp/nexus-missing-settings-1576.json")
@@ -135,14 +136,23 @@ class SettingsMigrationTests(unittest.TestCase):
 
 
 class ThemeResolveTests(unittest.TestCase):
-    def test_default_is_crimson_brand(self):
+    def test_default_is_noir_brand(self):
         view = resolve_appearance({})
-        self.assertEqual(view["theme_id"], "crimson")
-        self.assertEqual(view["accent"], THEMES["crimson"]["accent"])
-        self.assertEqual(view["bg"], THEMES["crimson"]["bg"])
-        self.assertEqual(brand_hex(), "#09070A")
+        self.assertEqual(view["theme_id"], "noir")
+        self.assertEqual(view["accent"], THEMES["noir"]["accent"])
+        self.assertEqual(view["bg"], THEMES["noir"]["bg"])
+        self.assertEqual(brand_hex(), "#0B0A10")
         spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
-        self.assertIn("android.presplash_color = #09070A", spec)
+        self.assertIn("android.presplash_color = #0B0A10", spec)
+        self.assertGreaterEqual(contrast_ratio(view["text"], view["bg"]), 4.5)
+        self.assertGreaterEqual(contrast_ratio(view["user_text"], view["user"]), 4.5)
+        self.assertGreaterEqual(contrast_ratio(view["accent_text"], view["accent"]), 4.5)
+        self.assertGreaterEqual(contrast_ratio(view["muted"], view["bg"]), 4.5)
+
+    def test_explicit_crimson_is_kept(self):
+        migrated = migrate_settings({"theme_id": "crimson", "api_url": "https://keep.me"})
+        self.assertEqual(migrated["theme_id"], "crimson")
+        self.assertEqual(migrated["api_url"], "https://keep.me")
 
     def test_accent_override_keeps_surfaces(self):
         view = resolve_appearance({"theme_id": "light", "accent_id": "teal"})

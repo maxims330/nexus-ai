@@ -19,79 +19,105 @@ def _rgb(hex_color: str, alpha: float = 1.0) -> tuple:
     )
 
 
-# Default theme matches the presplash (#09070A) so the handoff stays seamless.
+# Default "noir" matches the presplash (#0B0A10): matte violet-black, one muted accent.
 THEMES = {
+    "noir": {
+        "label": "Nexus Noir",
+        "bg": _rgb("#0B0A10"),
+        "panel": _rgb("#14121C"),
+        "assist": _rgb("#1C1928"),
+        "user": _rgb("#6E5CC4"),
+        "accent": _rgb("#6E5CC4"),
+        "text": _rgb("#F5F3FA"),
+        "muted": _rgb("#A89FBE"),
+        "input": _rgb("#171522"),
+        "danger": _rgb("#C46B8A"),
+        "line": _rgb("#2A2540"),
+        "focus": _rgb("#7EB6C9"),
+    },
     "crimson": {
         "label": "Karmazyn",
-        "bg": _rgb("#09070A"),
-        "panel": _rgb("#1C1214"),
-        "assist": _rgb("#3A1218"),
-        "user": _rgb("#241C1E"),
-        "accent": _rgb("#C42534"),
-        "text": _rgb("#F6F1F1"),
-        "muted": _rgb("#B39A9C"),
-        "input": _rgb("#140C0E"),
-        "danger": _rgb("#A3202C"),
+        "bg": _rgb("#100C0E"),
+        "panel": _rgb("#1A1416"),
+        "assist": _rgb("#221C1E"),
+        "user": _rgb("#8A4450"),
+        "accent": _rgb("#A85562"),
+        "text": _rgb("#F6F1F2"),
+        "muted": _rgb("#B3A4A6"),
+        "input": _rgb("#1C1618"),
+        "danger": _rgb("#A85562"),
+        "line": _rgb("#3A2C30"),
+        "focus": _rgb("#C4A0A6"),
     },
     "amoled": {
         "label": "AMOLED",
         "bg": _rgb("#000000"),
-        "panel": _rgb("#101010"),
-        "assist": _rgb("#1A080A"),
-        "user": _rgb("#141414"),
-        "accent": _rgb("#E23A48"),
-        "text": _rgb("#FFFFFF"),
-        "muted": _rgb("#9A9A9A"),
-        "input": _rgb("#0A0A0A"),
-        "danger": _rgb("#C81E2C"),
+        "panel": _rgb("#101014"),
+        "assist": _rgb("#16161C"),
+        "user": _rgb("#5C4E92"),
+        "accent": _rgb("#7A6AAB"),
+        "text": _rgb("#F4F4F8"),
+        "muted": _rgb("#9A9AA6"),
+        "input": _rgb("#0C0C10"),
+        "danger": _rgb("#C46B8A"),
+        "line": _rgb("#2A2A34"),
+        "focus": _rgb("#7EB6C9"),
     },
     "light": {
         "label": "Jasny",
-        "bg": _rgb("#F6F3F1"),
+        "bg": _rgb("#F6F4F8"),
         "panel": _rgb("#FFFFFF"),
-        "assist": _rgb("#F8E8E8"),
-        "user": _rgb("#E7E2DE"),
-        "accent": _rgb("#B42330"),
-        "text": _rgb("#1C1214"),
-        "muted": _rgb("#6E5C5E"),
-        "input": _rgb("#E7DEDA"),
-        "danger": _rgb("#A3202C"),
+        "assist": _rgb("#EFEDF3"),
+        "user": _rgb("#E4DDF4"),
+        "accent": _rgb("#5C4E92"),
+        "text": _rgb("#1C1824"),
+        "muted": _rgb("#5E5870"),
+        "input": _rgb("#E8E4F0"),
+        "danger": _rgb("#8E3E55"),
+        "line": _rgb("#DDD8E6"),
+        "focus": _rgb("#3E6E80"),
     },
     "lagoon": {
         "label": "Laguna",
-        "bg": _rgb("#071416"),
-        "panel": _rgb("#0E2426"),
-        "assist": _rgb("#12383A"),
-        "user": _rgb("#102426"),
-        "accent": _rgb("#2EC4B6"),
-        "text": _rgb("#E7F7F4"),
-        "muted": _rgb("#8FB8B2"),
-        "input": _rgb("#0A1C1E"),
-        "danger": _rgb("#E15A4A"),
+        "bg": _rgb("#0C1416"),
+        "panel": _rgb("#142022"),
+        "assist": _rgb("#1A2A2C"),
+        "user": _rgb("#2A6568"),
+        "accent": _rgb("#3D7A76"),
+        "text": _rgb("#E7F3F2"),
+        "muted": _rgb("#8AABAA"),
+        "input": _rgb("#122022"),
+        "danger": _rgb("#B45E58"),
+        "line": _rgb("#243A3C"),
+        "focus": _rgb("#7EB6C9"),
     },
     "aurora": {
         "label": "Zorza",
-        "bg": _rgb("#0C0A16"),
-        "panel": _rgb("#1A1630"),
-        "assist": _rgb("#2A2148"),
-        "user": _rgb("#1C1830"),
-        "accent": _rgb("#9B6BFF"),
-        "text": _rgb("#F4F1FB"),
-        "muted": _rgb("#A99BC4"),
-        "input": _rgb("#120E20"),
-        "danger": _rgb("#E25A78"),
+        "bg": _rgb("#100E16"),
+        "panel": _rgb("#181622"),
+        "assist": _rgb("#201C2C"),
+        "user": _rgb("#5C4E86"),
+        "accent": _rgb("#7A6AAB"),
+        "text": _rgb("#F3F0F8"),
+        "muted": _rgb("#A79FBA"),
+        "input": _rgb("#16141E"),
+        "danger": _rgb("#A86A84"),
+        "line": _rgb("#2C2840"),
+        "focus": _rgb("#7EB6C9"),
     },
     "sand": {
         "label": "Piasek",
-        "bg": _rgb("#F3EBDD"),
-        "panel": _rgb("#FFF8EE"),
-        "assist": _rgb("#F0E0CC"),
-        "user": _rgb("#E4D3BC"),
-        "accent": _rgb("#C4622D"),
+        "bg": _rgb("#F3EDE4"),
+        "panel": _rgb("#FFF9F2"),
+        "assist": _rgb("#F0E6D8"),
+        "user": _rgb("#E7D3C0"),
+        "accent": _rgb("#8C5A3C"),
         "text": _rgb("#2A2118"),
-        "muted": _rgb("#7A6856"),
-        "input": _rgb("#EFE0CC"),
-        "danger": _rgb("#B6402E"),
+        "muted": _rgb("#6E5E50"),
+        "input": _rgb("#EADFC8"),
+        "danger": _rgb("#8C4038"),
+        "line": _rgb("#E0D4C4"),
+        "focus": _rgb("#5E6E68"),
     },
 }
 
@@ -106,7 +132,7 @@ ACCENTS = {
 }
 
 BUBBLE_STYLES = {
-    "rounded": {"label": "Zaokrąglone", "radius": 16},
+    "rounded": {"label": "Zaokrąglone", "radius": 18},
     "soft": {"label": "Miękkie", "radius": 10},
     "pill": {"label": "Pigułka", "radius": 28},
     "sharp": {"label": "Ostre", "radius": 2},
@@ -152,7 +178,7 @@ def default_settings() -> dict:
         "api_url": _DEFAULT_URL,
         "api_key": "",
         "active_conversation_id": "",
-        "theme_id": "crimson",
+        "theme_id": "noir",
         "accent_id": "theme",
         "bubble_style": "rounded",
         "font_scale": "normal",
@@ -214,7 +240,7 @@ def migrate_settings(raw) -> dict:
     )
 
     theme_id = raw.get("theme_id", merged["theme_id"])
-    merged["theme_id"] = theme_id if theme_id in THEMES else "crimson"
+    merged["theme_id"] = theme_id if theme_id in THEMES else "noir"
     accent_id = raw.get("accent_id", merged["accent_id"])
     merged["accent_id"] = accent_id if accent_id in ACCENTS else "theme"
     bubble = raw.get("bubble_style", merged["bubble_style"])
@@ -288,12 +314,15 @@ def resolve_appearance(settings) -> dict:
         "panel": theme["panel"],
         "assist": theme["assist"],
         "user": theme["user"],
+        "user_text": on_accent_color(theme["user"]),
         "accent": accent,
         "accent_text": on_accent_color(accent),
         "text": theme["text"],
         "muted": theme["muted"],
         "input": theme["input"],
         "danger": theme["danger"],
+        "line": theme["line"],
+        "focus": theme["focus"],
         "font_scale": font_scale,
         "density": density,
         "control_scale": density * max(1.0, font_scale),
@@ -483,5 +512,19 @@ def kept_message(message):
 
 
 def brand_hex() -> str:
-    bg = THEMES["crimson"]["bg"]
+    bg = THEMES["noir"]["bg"]
     return "#{:02X}{:02X}{:02X}".format(*(round(channel * 255) for channel in bg[:3]))
+
+
+def contrast_ratio(a, b) -> float:
+    """WCAG contrast of two RGBA tuples."""
+
+    def channel(value):
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+    def luminance(color):
+        red, green, blue = (channel(color[0]), channel(color[1]), channel(color[2]))
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+    light, dark = sorted((luminance(a), luminance(b)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)

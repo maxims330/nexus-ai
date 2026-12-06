@@ -30,13 +30,11 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("parse_capabilities", text)
         self.assertIn("via local:instant", text)
         self.assertIn("providers_cooling", text)
-        self.assertRegex(
-            text,
-            r'text: "Ustawienia"[\s\S]{0,220}?background_color: app\.theme\.input',
-        )
+        self.assertIn('icon_name: "gear"', text)
+        self.assertNotIn("● ", text)
         self.assertNotRegex(
             text,
-            r'text: "Ustawienia"[\s\S]{0,140}?background_color: app\.theme\.accent',
+            r'text: "Ustawienia"[\s\S]{0,160}?background_color: app\.theme\.accent',
         )
         self.assertIn('elif "127.0.0.1" in base or "localhost" in base:', text)
 
@@ -57,7 +55,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("package.domain = app.nexusai", text)
         self.assertIn("package.name = nexusai", text)
         self.assertIn("version = 0.3.0", text)
-        self.assertIn("android.presplash_color = #09070A", text)
+        self.assertIn("android.presplash_color = #0B0A10", text)
         self.assertIn("icon.filename", text)
         self.assertIn("presplash.filename", text)
         self.assertIn("nexus_icon.png", text)

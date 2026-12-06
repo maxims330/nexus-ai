@@ -1,6 +1,7 @@
 __version__ = "0.3.0"
 
 import json
+import math
 import os
 import threading
 import time
@@ -11,6 +12,7 @@ import requests
 from kivy.app import App
 from kivy.animation import Animation
 from kivy.clock import Clock
+from kivy.core.text import LabelBase
 from kivy.core.window import Window
 from kivy.event import EventDispatcher
 from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle
@@ -96,25 +98,101 @@ DEFAULT_SETTINGS = default_settings()
 
 _GRADIENTS = {}
 
+
+def _font_file(name):
+    here = Path(__file__).resolve().parent
+    relative = Path("assets") / "fonts" / name
+    for base in (here, here / "phone", here.parent):
+        candidate = base / relative
+        if candidate.is_file():
+            return str(candidate)
+    fallback = Path("/usr/share/fonts/truetype/macos") / name
+    if fallback.is_file():
+        return str(fallback)
+    return ""
+
+
+def _register_fonts():
+    regular = _font_file("Inter-Regular.ttf")
+    semibold = _font_file("Inter-SemiBold.ttf")
+    mono = _font_file("JetBrainsMono-Regular.ttf")
+    if regular and semibold:
+        LabelBase.register(name="Inter", fn_regular=regular, fn_bold=semibold)
+    if mono:
+        LabelBase.register(name="Mono", fn_regular=mono)
+
+
+def _draw_icon(canvas, name, center, size, rgba):
+    """Geometric icons. No icon-font glyphs, so nothing falls back to tofu."""
+    cx, cy = center
+    half = size / 2
+    stroke = max(1.6, size * 0.09)
+    with canvas:
+        Color(*rgba)
+        if name == "plus":
+            Line(points=[cx - half * 0.62, cy, cx + half * 0.62, cy], width=stroke, cap="round")
+            Line(points=[cx, cy - half * 0.62, cx, cy + half * 0.62], width=stroke, cap="round")
+        elif name == "back":
+            Line(points=[cx + half * 0.25, cy + half * 0.5, cx - half * 0.4, cy, cx + half * 0.25, cy - half * 0.5], width=stroke, cap="round", joint="round")
+        elif name == "chevron":
+            Line(points=[cx - half * 0.2, cy + half * 0.42, cx + half * 0.32, cy, cx - half * 0.2, cy - half * 0.42], width=stroke, cap="round", joint="round")
+        elif name == "send":
+            Line(points=[cx, cy - half * 0.55, cx, cy + half * 0.5], width=stroke, cap="round")
+            Line(points=[cx - half * 0.48, cy + half * 0.05, cx, cy + half * 0.55, cx + half * 0.48, cy + half * 0.05], width=stroke, cap="round", joint="round")
+        elif name == "stop":
+            side = size * 0.42
+            RoundedRectangle(pos=(cx - side / 2, cy - side / 2), size=(side, side), radius=[size * 0.08])
+        elif name == "check":
+            Line(points=[cx - half * 0.48, cy - half * 0.02, cx - half * 0.12, cy - half * 0.4, cx + half * 0.52, cy + half * 0.38], width=stroke, cap="round", joint="round")
+        elif name == "clock":
+            Line(circle=(cx, cy, half * 0.62), width=stroke)
+            Line(points=[cx, cy, cx, cy + half * 0.38], width=stroke, cap="round")
+            Line(points=[cx, cy, cx + half * 0.28, cy - half * 0.08], width=stroke, cap="round")
+        elif name == "gear":
+            Line(circle=(cx, cy, half * 0.38), width=stroke)
+            Line(circle=(cx, cy, half * 0.16), width=stroke)
+            for angle in range(0, 360, 45):
+                rad = angle * 3.14159265 / 180.0
+                x1 = cx + (half * 0.48) * math.cos(rad)
+                y1 = cy + (half * 0.48) * math.sin(rad)
+                x2 = cx + (half * 0.72) * math.cos(rad)
+                y2 = cy + (half * 0.72) * math.sin(rad)
+                Line(points=[x1, y1, x2, y2], width=stroke, cap="round")
+        else:
+            Line(circle=(cx, cy, half * 0.4), width=stroke)
+
 KV = r"""
 #:import dp kivy.metrics.dp
 #:import sp kivy.metrics.sp
 
+<Label>:
+    font_name: "Inter"
+<TextInput>:
+    font_name: "Inter"
+<Button>:
+    font_name: "Inter"
+
 <ChatBubble>:
     size_hint_y: None
-    height: self.texture_size[1] + dp(16) * app.theme.density
-    text_size: self.width - dp(24), None
-    padding: dp(12) * app.theme.density, dp(8) * app.theme.density
+    height: self.texture_size[1] + dp(20) * app.theme.density
+    text_size: self.width - dp(28), None
+    padding: dp(16) * app.theme.density, dp(11) * app.theme.density
     halign: "left"
     valign: "middle"
-    color: app.theme.text
-    font_size: sp(15) * app.theme.font_scale
+    color: app.theme.user_text if self.role == "user" else app.theme.text
+    font_size: sp(16) * app.theme.font_scale
     canvas.before:
         Color:
-            rgba: app.theme.user if self.role == "user" else app.theme.assist
+            rgba: app.theme.line
         RoundedRectangle:
             pos: self.pos
             size: self.size
+            radius: [dp(app.theme.bubble_radius)]
+        Color:
+            rgba: app.theme.user if self.role == "user" else app.theme.assist
+        RoundedRectangle:
+            pos: self.x + dp(1), self.y + dp(1)
+            size: self.width - dp(2), self.height - dp(2)
             radius: [dp(app.theme.bubble_radius)]
 
 <BubbleRow>:
@@ -140,9 +218,10 @@ KV = r"""
             width: 0
     Label:
         id: prov
-        text: ("· " + root.provenance) if root.provenance else ""
+        text: root.provenance if root.provenance else ""
+        font_name: "Mono"
         color: app.theme.muted
-        font_size: sp(11) * app.theme.font_scale
+        font_size: sp(12) * app.theme.font_scale
         size_hint_y: None
         height: self.texture_size[1] if root.provenance else 0
         halign: "right" if root.role == "user" else "left"
@@ -185,7 +264,7 @@ KV = r"""
     name: "splash"
     canvas.before:
         Color:
-            rgba: 0.0353, 0.0275, 0.0392, 1
+            rgba: 0.0431, 0.0392, 0.0627, 1
         Rectangle:
             pos: self.pos
             size: self.size
@@ -207,7 +286,7 @@ KV = r"""
             text: "NEXUS"
             font_size: "40sp"
             bold: True
-            color: 0.965, 0.945, 0.945, 1
+            color: 0.961, 0.953, 0.980, 1
             size_hint_y: None
             height: dp(52)
             halign: "center"
@@ -217,7 +296,7 @@ KV = r"""
         Label:
             id: tagline
             text: "Osobisty asystent AI"
-            color: 0.702, 0.604, 0.612, 1
+            color: 0.659, 0.624, 0.745, 1
             size_hint_y: None
             height: dp(28)
             halign: "center"
@@ -227,7 +306,7 @@ KV = r"""
         Label:
             id: version_label
             text: ""
-            color: 0.702, 0.604, 0.612, 1
+            color: 0.659, 0.624, 0.745, 1
             font_size: "13sp"
             size_hint_y: None
             height: dp(22)
@@ -246,81 +325,72 @@ KV = r"""
         padding: dp(12) * app.theme.density
         spacing: dp(8) * app.theme.density
         BoxLayout:
-            orientation: "vertical"
             size_hint_y: None
-            height: self.minimum_height
-            padding: dp(10) * app.theme.density, dp(8) * app.theme.density
-            spacing: dp(4) * app.theme.density
-            canvas.before:
-                Color:
-                    rgba: app.theme.panel
-                RoundedRectangle:
-                    pos: self.pos
-                    size: self.size
-                    radius: [dp(18)]
+            height: dp(56)
+            padding: 0, dp(4)
+            spacing: dp(8)
+            NexusMark:
+                follow_theme: True
+                size_hint: None, None
+                size: dp(32), dp(32)
+                pos_hint: {"center_y": 0.5}
             BoxLayout:
+                orientation: "vertical"
                 size_hint_y: None
-                height: dp(46) * app.theme.control_scale
-                spacing: dp(8)
-                NexusMark:
-                    follow_theme: True
-                    size_hint: None, None
-                    size: dp(34) * app.theme.control_scale, dp(34) * app.theme.control_scale
-                    pos_hint: {"center_y": 0.5}
-                BoxLayout:
-                    orientation: "vertical"
-                    Label:
-                        text: "NEXUS"
-                        bold: True
-                        color: app.theme.text
-                        font_size: sp(18) * app.theme.font_scale
-                        halign: "left"
-                        valign: "bottom"
-                        text_size: self.size
-                    Label:
-                        id: assistant_subtitle
-                        text: "NEXUS"
-                        color: app.theme.muted
-                        font_size: sp(12) * app.theme.font_scale
-                        halign: "left"
-                        valign: "top"
-                        text_size: self.size
-                Button:
-                    text: "Ustawienia"
-                    size_hint_x: None
-                    width: dp(112)
-                    background_normal: ""
-                    background_color: app.theme.input
+                height: dp(44)
+                pos_hint: {"center_y": 0.5}
+                Label:
+                    text: "Nexus"
+                    bold: True
                     color: app.theme.text
-                    font_size: sp(13) * app.theme.font_scale
-                    on_release: app.open_settings()
-            Label:
-                text: root.status_text
-                color: app.theme.muted
-                font_size: sp(12) * app.theme.font_scale
-                size_hint_y: None
-                height: dp(32) * app.theme.control_scale
-                halign: "left"
-                valign: "middle"
-                text_size: self.size
-            BoxLayout:
-                size_hint_y: None
-                height: dp(36) * app.theme.control_scale
-                spacing: dp(8)
-                Button:
-                    text: "Nowa"
-                    background_normal: ""
-                    background_color: app.theme.input
-                    color: app.theme.text
-                    font_size: sp(13) * app.theme.font_scale
-                    on_release: app.new_conversation()
-                Button:
-                    text: "Historia"
-                    background_normal: ""
-                    background_color: app.theme.input
-                    color: app.theme.text
-                    font_size: sp(13) * app.theme.font_scale
-                    on_release: app.open_history()
+                    font_size: sp(20) * app.theme.font_scale
+                    size_hint_y: None
+                    height: dp(26)
+                    halign: "left"
+                    valign: "middle"
+                    text_size: self.size
+                Label:
+                    text: root.status_text
+                    color: app.theme.muted
+                    font_name: "Mono"
+                    font_size: sp(12) * app.theme.font_scale
+                    size_hint_y: None
+                    height: dp(16)
+                    halign: "left"
+                    valign: "middle"
+                    text_size: self.size
+                    shorten: True
+                    shorten_from: "right"
+            ChromeButton:
+                icon_name: "plus"
+                size_hint: None, None
+                size: dp(40), dp(40)
+                radius: dp(20)
+                fill_rgba: app.theme.panel
+                icon_rgba: app.theme.text
+                line_rgba: app.theme.line
+                bordered: True
+                on_release: app.new_conversation()
+            ChromeButton:
+                icon_name: "clock"
+                size_hint: None, None
+                size: dp(40), dp(40)
+                radius: dp(20)
+                fill_rgba: app.theme.panel
+                icon_rgba: app.theme.text
+                line_rgba: app.theme.line
+                bordered: True
+                on_release: app.open_history()
+            ChromeButton:
+                icon_name: "gear"
+                size_hint: None, None
+                size: dp(40), dp(40)
+                radius: dp(20)
+                fill_rgba: app.theme.panel
+                icon_rgba: app.theme.text
+                line_rgba: app.theme.line
+                bordered: True
+                on_release: app.open_settings()
         ScrollView:
             id: scroll
             do_scroll_x: False
@@ -335,49 +405,45 @@ KV = r"""
                 padding: dp(2), dp(4)
         BoxLayout:
             size_hint_y: None
-            height: dp(56) * app.theme.control_scale
-            padding: dp(6) * app.theme.density, dp(6) * app.theme.density
+            height: dp(56)
+            padding: dp(6), dp(6)
             spacing: dp(6)
             canvas.before:
                 Color:
-                    rgba: app.theme.panel
+                    rgba: app.theme.focus
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
-                    radius: [dp(18)]
+                    radius: [dp(28)]
+                Color:
+                    rgba: app.theme.input
+                RoundedRectangle:
+                    pos: self.x + dp(1), self.y + dp(1)
+                    size: self.width - dp(2), self.height - dp(2)
+                    radius: [dp(27)]
             TextInput:
                 id: message_input
-                hint_text: "Napisz do NEXUS..."
+                hint_text: "Napisz do Nexusa..."
                 multiline: False
                 foreground_color: app.theme.text
                 hint_text_color: app.theme.muted
-                cursor_color: app.theme.accent
-                background_color: app.theme.input
-                font_size: sp(15) * app.theme.font_scale
-                padding: dp(12), dp(10)
+                cursor_color: app.theme.focus
+                background_color: 0, 0, 0, 0
+                background_normal: ""
+                background_active: ""
+                font_size: sp(16) * app.theme.font_scale
+                padding: dp(14), dp(12)
                 on_text_validate: app.send_message()
-            Button:
-                id: cancel_btn
-                text: "Stop"
-                size_hint_x: None
-                width: dp(64)
-                background_normal: ""
-                background_disabled_normal: ""
-                background_color: app.theme.input
-                color: app.theme.muted
-                font_size: sp(13) * app.theme.font_scale
-                disabled: True
-                opacity: 0.85
-                on_release: app.cancel_generation()
-            Button:
-                text: "Wyślij"
-                size_hint_x: None
-                width: dp(84)
-                background_normal: ""
-                background_color: app.theme.accent
-                color: app.theme.accent_text
-                font_size: sp(14) * app.theme.font_scale
-                on_release: app.send_message()
+            ChromeButton:
+                id: action_btn
+                icon_name: "send"
+                size_hint: None, None
+                size: dp(40), dp(40)
+                radius: dp(20)
+                fill_rgba: app.theme.accent
+                icon_rgba: app.theme.accent_text
+                glow: True
+                on_release: app.composer_action()
 
 <HistoryScreen>:
     name: "history"
@@ -398,13 +464,15 @@ KV = r"""
                 halign: "left"
                 valign: "middle"
                 text_size: self.size
-            Button:
-                text: "Wróć"
-                size_hint_x: None
-                width: dp(84)
-                background_normal: ""
-                background_color: app.theme.panel
-                color: app.theme.text
+            ChromeButton:
+                icon_name: "back"
+                size_hint: None, None
+                size: dp(40), dp(40)
+                radius: dp(20)
+                fill_rgba: app.theme.panel
+                icon_rgba: app.theme.text
+                line_rgba: app.theme.line
+                bordered: True
                 on_release: app.open_chat()
         ScrollView:
             do_scroll_x: False
@@ -436,13 +504,15 @@ KV = r"""
                 halign: "left"
                 valign: "middle"
                 text_size: self.size
-            Button:
-                text: "Czat"
-                size_hint_x: None
-                width: dp(84)
-                background_normal: ""
-                background_color: app.theme.panel
-                color: app.theme.text
+            ChromeButton:
+                icon_name: "back"
+                size_hint: None, None
+                size: dp(40), dp(40)
+                radius: dp(20)
+                fill_rgba: app.theme.panel
+                icon_rgba: app.theme.text
+                line_rgba: app.theme.line
+                bordered: True
                 on_release: app.open_chat()
         Label:
             id: build_info
@@ -517,35 +587,33 @@ KV = r"""
                         text_size: self.width, None
                     FieldLabel:
                         text: "Motyw, akcent, dymki i model. Zmiany widać od razu."
-                    Button:
+                    ChromeButton:
                         text: "Personalizacja"
                         size_hint_y: None
-                        height: dp(46) * app.theme.control_scale
-                        background_normal: ""
-                        background_color: app.theme.accent
-                        color: app.theme.accent_text
-                        font_size: sp(15) * app.theme.font_scale
+                        height: dp(48)
+                        fill_rgba: app.theme.input
+                        color: app.theme.text
+                        radius: dp(14)
                         on_release: app.open_personalize()
                 SettingsCard:
                     CardTitle:
                         text: "Rozmowa"
-                    Button:
+                    ChromeButton:
                         text: "Wyczyść aktywną rozmowę"
                         size_hint_y: None
-                        height: dp(44) * app.theme.control_scale
-                        background_normal: ""
-                        background_color: app.theme.danger
-                        color: app.theme.danger_text
-                        font_size: sp(14) * app.theme.font_scale
+                        height: dp(48)
+                        fill_rgba: app.theme.input
+                        color: app.theme.danger
+                        radius: dp(14)
                         on_release: app.confirm_clear_history()
-                Button:
+                ChromeButton:
                     text: "Zapisz"
                     size_hint_y: None
-                    height: dp(48) * app.theme.control_scale
-                    background_normal: ""
-                    background_color: app.theme.accent
+                    height: dp(48)
+                    fill_rgba: app.theme.accent
                     color: app.theme.accent_text
-                    font_size: sp(16) * app.theme.font_scale
+                    radius: dp(24)
+                    glow: True
                     on_release: app.save_settings()
 
 <PersonalizeScreen>:
@@ -567,13 +635,15 @@ KV = r"""
                 halign: "left"
                 valign: "middle"
                 text_size: self.size
-            Button:
-                text: "Wróć"
-                size_hint_x: None
-                width: dp(84)
-                background_normal: ""
-                background_color: app.theme.panel
-                color: app.theme.text
+            ChromeButton:
+                icon_name: "back"
+                size_hint: None, None
+                size: dp(40), dp(40)
+                radius: dp(20)
+                fill_rgba: app.theme.panel
+                icon_rgba: app.theme.text
+                line_rgba: app.theme.line
+                bordered: True
                 on_release: app.show_settings()
         BoxLayout:
             orientation: "vertical"
@@ -605,28 +675,36 @@ KV = r"""
                 provenance: "via local:instant · 0 quota"
         BoxLayout:
             size_hint_y: None
-            height: dp(40) * app.theme.control_scale
-            spacing: dp(6)
-            Button:
+            height: dp(40)
+            padding: dp(3)
+            spacing: dp(2)
+            canvas.before:
+                Color:
+                    rgba: app.theme.input
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(14)]
+            ChromeButton:
                 text: "Wygląd"
-                background_normal: ""
-                background_color: app.theme.accent if app.section == "look" else app.theme.panel
-                color: app.theme.accent_text if app.section == "look" else app.theme.text
-                font_size: sp(14) * app.theme.font_scale
+                fill_rgba: app.theme.accent if app.section == "look" else [0, 0, 0, 0]
+                color: app.theme.accent_text if app.section == "look" else app.theme.muted
+                radius: dp(11)
+                font_size: sp(14)
                 on_release: app.show_section("look")
-            Button:
+            ChromeButton:
                 text: "Czat"
-                background_normal: ""
-                background_color: app.theme.accent if app.section == "chat" else app.theme.panel
-                color: app.theme.accent_text if app.section == "chat" else app.theme.text
-                font_size: sp(14) * app.theme.font_scale
+                fill_rgba: app.theme.accent if app.section == "chat" else [0, 0, 0, 0]
+                color: app.theme.accent_text if app.section == "chat" else app.theme.muted
+                radius: dp(11)
+                font_size: sp(14)
                 on_release: app.show_section("chat")
-            Button:
+            ChromeButton:
                 text: "Model"
-                background_normal: ""
-                background_color: app.theme.accent if app.section == "model" else app.theme.panel
-                color: app.theme.accent_text if app.section == "model" else app.theme.text
-                font_size: sp(14) * app.theme.font_scale
+                fill_rgba: app.theme.accent if app.section == "model" else [0, 0, 0, 0]
+                color: app.theme.accent_text if app.section == "model" else app.theme.muted
+                radius: dp(11)
+                font_size: sp(14)
                 on_release: app.show_section("model")
         ScrollView:
             do_scroll_x: False
@@ -720,11 +798,182 @@ class ThemeState(EventDispatcher):
     input = ListProperty([0.08, 0.05, 0.05, 1])
     danger = ListProperty([0.64, 0.125, 0.17, 1])
     danger_text = ListProperty([0.98, 0.96, 0.96, 1])
+    user_text = ListProperty([0.96, 0.95, 0.98, 1])
+    line = ListProperty([0.16, 0.14, 0.25, 1])
+    focus = ListProperty([0.49, 0.71, 0.79, 1])
     font_scale = NumericProperty(1.0)
     density = NumericProperty(1.0)
     control_scale = NumericProperty(1.0)
     bubble_radius = NumericProperty(16)
     background = StringProperty("none")
+
+
+class ChromeButton(Button):
+    """Rounded control. The stock Button texture is fully transparent."""
+
+    fill_rgba = ListProperty([0.08, 0.07, 0.12, 1])
+    icon_rgba = ListProperty([0.96, 0.95, 0.98, 1])
+    line_rgba = ListProperty([0.16, 0.14, 0.25, 1])
+    icon_name = StringProperty("")
+    radius = NumericProperty(14)
+    bordered = BooleanProperty(False)
+    glow = BooleanProperty(False)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.background_normal = ""
+        self.background_down = ""
+        self.background_disabled_normal = ""
+        self.background_color = (0, 0, 0, 0)
+        self.bind(
+            pos=self._redraw,
+            size=self._redraw,
+            fill_rgba=self._redraw,
+            icon_rgba=self._redraw,
+            line_rgba=self._redraw,
+            icon_name=self._redraw,
+            radius=self._redraw,
+            bordered=self._redraw,
+            glow=self._redraw,
+        )
+
+    def _redraw(self, *_args):
+        self.canvas.before.clear()
+        self.canvas.after.clear()
+        width, height = self.size
+        if width < 2 or height < 2:
+            return
+        curve = min(self.radius, width / 2, height / 2)
+        with self.canvas.before:
+            if self.glow:
+                Color(self.fill_rgba[0], self.fill_rgba[1], self.fill_rgba[2], 0.35)
+                Ellipse(
+                    pos=(self.center_x - width * 0.62, self.center_y - height * 0.62),
+                    size=(width * 1.24, height * 1.24),
+                )
+            if self.bordered:
+                Color(*self.line_rgba)
+                RoundedRectangle(pos=self.pos, size=self.size, radius=[curve])
+                Color(*self.fill_rgba)
+                inset = dp(1)
+                RoundedRectangle(
+                    pos=(self.x + inset, self.y + inset),
+                    size=(width - 2 * inset, height - 2 * inset),
+                    radius=[max(0, curve - inset)],
+                )
+            else:
+                Color(*self.fill_rgba)
+                RoundedRectangle(pos=self.pos, size=self.size, radius=[curve])
+        if self.icon_name:
+            _draw_icon(
+                self.canvas.after,
+                self.icon_name,
+                self.center,
+                min(width, height) * 0.46,
+                self.icon_rgba,
+            )
+
+
+class ThemeCard(BoxLayout):
+    """Mini preview of a theme: surface, assistant bubble, user bubble, name."""
+
+    def __init__(self, theme_key, selected, callback, **kwargs):
+        super().__init__(**kwargs)
+        self.orientation = "vertical"
+        self.size_hint_y = None
+        self.height = dp(116)
+        self.padding = [dp(8), dp(8), dp(8), dp(6)]
+        self.spacing = dp(4)
+        self._selected = selected
+        self._callback = callback
+        spec = THEMES[theme_key]
+        self._bg = spec["bg"]
+        self._assist = spec["assist"]
+        self._user = spec["user"]
+        self.add_widget(Widget())
+        caption = Label(
+            text=spec["label"],
+            font_name="Inter",
+            font_size=sp(12),
+            color=App.get_running_app().theme.text,
+            size_hint_y=None,
+            height=dp(18),
+            halign="center",
+            valign="middle",
+        )
+        caption.bind(size=lambda widget, size: setattr(widget, "text_size", size))
+        self.add_widget(caption)
+        self.bind(pos=self._draw, size=self._draw)
+
+    def _draw(self, *_args):
+        self.canvas.before.clear()
+        app = App.get_running_app()
+        if app is None or self.width < 4:
+            return
+        panel = app.theme.panel
+        ring = app.theme.focus if self._selected else app.theme.line
+        with self.canvas.before:
+            Color(*ring)
+            RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(16)])
+            inset = dp(2 if self._selected else 1)
+            Color(*panel)
+            RoundedRectangle(
+                pos=(self.x + inset, self.y + inset),
+                size=(self.width - 2 * inset, self.height - 2 * inset),
+                radius=[dp(15)],
+            )
+            preview_h = dp(68)
+            preview_w = self.width - dp(20)
+            preview_x = self.x + dp(10)
+            preview_y = self.top - dp(10) - preview_h
+            Color(*self._bg)
+            RoundedRectangle(pos=(preview_x, preview_y), size=(preview_w, preview_h), radius=[dp(10)])
+            Color(*self._assist)
+            RoundedRectangle(
+                pos=(preview_x + dp(8), preview_y + dp(10)),
+                size=(preview_w * 0.58, dp(16)),
+                radius=[dp(8)],
+            )
+            Color(*self._user)
+            RoundedRectangle(
+                pos=(preview_x + preview_w * 0.34, preview_y + dp(34)),
+                size=(preview_w * 0.56, dp(16)),
+                radius=[dp(8)],
+            )
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            self._callback()
+            return True
+        return False
+
+
+class ColorDot(Widget):
+    def __init__(self, rgba, selected, callback, **kwargs):
+        super().__init__(size_hint=(None, None), size=(dp(32), dp(32)), **kwargs)
+        self._rgba = rgba
+        self._selected = selected
+        self._callback = callback
+        self.bind(pos=self._draw, size=self._draw)
+
+    def _draw(self, *_args):
+        self.canvas.clear()
+        app = App.get_running_app()
+        ring = app.theme.focus if app is not None else (0.5, 0.7, 0.8, 1)
+        with self.canvas:
+            if self._selected:
+                Color(*ring)
+                Ellipse(pos=(self.x - dp(3), self.y - dp(3)), size=(self.width + dp(6), self.height + dp(6)))
+            Color(*self._rgba)
+            Ellipse(pos=self.pos, size=self.size)
+        if self._selected:
+            _draw_icon(self.canvas, "check", self.center, self.width * 0.62, on_accent_color(self._rgba))
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            self._callback()
+            return True
+        return False
 
 
 class ThemeBackdrop(Widget):
@@ -750,7 +999,7 @@ class ThemeBackdrop(Widget):
         self.canvas.clear()
         with self.canvas:
             if theme.background == "gradient":
-                top = mix(tuple(theme.bg), tuple(theme.accent), 0.45)
+                top = mix(tuple(theme.bg), tuple(theme.accent), 0.16)
                 texture = _gradient_texture(tuple(theme.bg), top)
                 Color(1, 1, 1, 1)
                 Rectangle(texture=texture, pos=self.pos, size=self.size)
@@ -758,7 +1007,7 @@ class ThemeBackdrop(Widget):
                 Color(*theme.bg)
                 Rectangle(pos=self.pos, size=self.size)
             if theme.background == "glow":
-                Color(theme.accent[0], theme.accent[1], theme.accent[2], 0.22)
+                Color(theme.accent[0], theme.accent[1], theme.accent[2], 0.07)
                 Ellipse(
                     pos=(self.right - dp(170), self.top - dp(190)),
                     size=(dp(250), dp(250)),
@@ -791,9 +1040,10 @@ class BubbleRow(BoxLayout):
         scale = app.theme.font_scale if app is not None else 1
         density = app.theme.density if app is not None else 1
         # Keep short lines tight. Long lines cap at 86% and wrap inside the bubble.
-        estimated = dp(15) * scale * 0.62 * max(1, len(self.text or "")) + dp(36) * density
-        limit = max(dp(88), self.width * 0.86)
-        self.bubble_width = min(limit, max(dp(72), estimated))
+        # Generous per-character width so short Polish lines stay on one row.
+        estimated = dp(16) * scale * 0.78 * max(1, len(self.text or "")) + dp(52) * density
+        limit = max(dp(120), self.width * 0.80)
+        self.bubble_width = min(limit, max(dp(96), estimated))
 
 
 class EmptyState(BoxLayout):
@@ -819,11 +1069,11 @@ class NexusMark(Widget):
         self._sync()
 
     def _palette(self):
-        brand = THEMES["crimson"]
         if self.follow_theme:
             app = App.get_running_app()
             if app is not None:
                 return app.theme.accent, app.theme.bg, app.theme.text
+        brand = THEMES["noir"]
         return brand["accent"], brand["bg"], brand["text"]
 
     def _sync(self, *_args):
@@ -912,6 +1162,7 @@ class NexusApp(App):
         self._cap_gen = 0
         self.theme = ThemeState()
         self.apply_appearance(persist=False)
+        _register_fonts()
         self._ensure_active_conversation()
         # KV theme imports use __main__ for the APK entrypoint; rewrite when
         # this file is imported as a module (desktop/tests) so colors resolve.
@@ -955,6 +1206,9 @@ class NexusApp(App):
         theme.control_scale = view["control_scale"]
         theme.bubble_radius = view["bubble_radius"]
         theme.background = view["background"]
+        theme.user_text = list(view["user_text"])
+        theme.line = list(view["line"])
+        theme.focus = list(view["focus"])
         Window.clearcolor = tuple(view["bg"])
         if persist:
             self.persist()
@@ -963,10 +1217,6 @@ class NexusApp(App):
     def _sync_chrome(self):
         if not getattr(self, "chat_screen", None):
             return
-        if "assistant_subtitle" in self.chat_screen.ids:
-            self.chat_screen.ids.assistant_subtitle.text = (
-                self.settings.get("assistant_name") or "NEXUS"
-            )
         self._set_cancel_enabled(bool(self.request_in_progress))
         if getattr(self, "settings_screen", None) and "theme_summary" in self.settings_screen.ids:
             self.settings_screen.ids.theme_summary.text = appearance_summary(self.settings)
@@ -1101,14 +1351,16 @@ class NexusApp(App):
         for conv in self.conversations:
             title = conv.get("title") or "Rozmowa"
             count = len(conv.get("messages") or [])
-            btn = Button(
+            btn = ChromeButton(
                 text="{} ({})".format(title, count),
                 size_hint_y=None,
-                height=dp(48) * self.theme.control_scale,
-                background_normal="",
-                background_color=list(self.theme.panel),
+                height=dp(48),
+                fill_rgba=list(self.theme.panel),
                 color=list(self.theme.text),
-                font_size=sp(14) * self.theme.font_scale,
+                line_rgba=list(self.theme.line),
+                bordered=True,
+                radius=dp(14),
+                font_size=sp(15) * self.theme.font_scale,
             )
             cid = conv.get("id")
             btn.bind(on_release=lambda _btn, conversation_id=cid: self.switch_conversation(conversation_id))
@@ -1160,18 +1412,27 @@ class NexusApp(App):
         self.chat_screen.ids.messages.add_widget(row)
         return row
 
-    def _set_cancel_enabled(self, enabled):
-        if not getattr(self, "chat_screen", None) or "cancel_btn" not in self.chat_screen.ids:
-            return
-        btn = self.chat_screen.ids.cancel_btn
-        btn.disabled = not enabled
-        btn.opacity = 1.0 if enabled else 0.85
-        if enabled:
-            btn.background_color = list(self.theme.danger)
-            btn.color = list(self.theme.danger_text)
+    def composer_action(self):
+        if self.request_in_progress:
+            self.cancel_generation()
         else:
-            btn.background_color = list(self.theme.input)
-            btn.color = list(self.theme.muted)
+            self.send_message()
+
+    def _set_cancel_enabled(self, enabled):
+        if not getattr(self, "chat_screen", None) or "action_btn" not in self.chat_screen.ids:
+            return
+        btn = self.chat_screen.ids.action_btn
+        btn.disabled = False
+        if enabled:
+            btn.icon_name = "stop"
+            btn.fill_rgba = list(self.theme.danger)
+            btn.icon_rgba = list(self.theme.danger_text)
+            btn.glow = False
+        else:
+            btn.icon_name = "send"
+            btn.fill_rgba = list(self.theme.accent)
+            btn.icon_rgba = list(self.theme.accent_text)
+            btn.glow = True
 
     def cancel_generation(self):
         if not self.request_in_progress:
@@ -1418,28 +1679,14 @@ class NexusApp(App):
         return label
 
     def _choice_chip(self, label, selected, callback):
-        button = Button(
-            text=("● " if selected else "") + label,
+        button = ChromeButton(
+            text=label,
             size_hint_y=None,
-            height=dp(42) * self.theme.control_scale,
-            background_normal="",
-            background_color=list(self.theme.accent if selected else self.theme.panel),
+            height=dp(36),
+            radius=dp(12),
+            fill_rgba=list(self.theme.accent if selected else self.theme.input),
             color=list(self.theme.accent_text if selected else self.theme.text),
-            font_size=sp(14) * self.theme.font_scale,
-        )
-        button.bind(on_release=lambda *_args: callback())
-        return button
-
-    def _swatch(self, label, rgba, selected, callback):
-        mark = "● " if selected else ""
-        button = Button(
-            text=mark + label,
-            size_hint_y=None,
-            height=dp(44) * self.theme.control_scale,
-            background_normal="",
-            background_color=list(rgba),
-            color=list(on_accent_color(rgba)),
-            font_size=sp(14) * self.theme.font_scale,
+            font_size=sp(13) * self.theme.font_scale,
         )
         button.bind(on_release=lambda *_args: callback())
         return button
@@ -1454,41 +1701,52 @@ class NexusApp(App):
     def _build_look_options(self, box):
         current = self.settings.get("theme_id")
         box.add_widget(self._heading("Motyw"))
-        theme_buttons = []
-        for theme_id, spec in THEMES.items():
-            theme_buttons.append(
-                self._swatch(
-                    spec["label"],
-                    spec["accent"],
+        theme_cards = []
+        for theme_id in THEMES:
+            theme_cards.append(
+                ThemeCard(
+                    theme_id,
                     theme_id == current,
                     lambda theme_id=theme_id: self._pick_appearance(theme_id=theme_id),
                 )
             )
-        box.add_widget(self._grid(theme_buttons))
+        box.add_widget(self._grid(theme_cards, cols=3))
         box.add_widget(self._heading("Kolor akcentu"))
-        accent_id = self.settings.get("accent_id")
-        accent_buttons = []
+        accent_id = self.settings.get("accent_id") or "theme"
+        row = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(10))
         for key, spec in ACCENTS.items():
-            rgba = self.theme.accent if spec["rgba"] is None else spec["rgba"]
-            accent_buttons.append(
-                self._swatch(
-                    spec["label"],
+            rgba = THEMES[current]["accent"] if spec["rgba"] is None else spec["rgba"]
+            row.add_widget(
+                ColorDot(
                     rgba,
                     key == accent_id,
                     lambda key=key: self._pick_appearance(accent_id=key),
                 )
             )
-        box.add_widget(self._grid(accent_buttons))
+        box.add_widget(row)
+        chosen = ACCENTS.get(accent_id, ACCENTS["theme"])["label"]
+        box.add_widget(self._wrap(chosen, muted=True))
         box.add_widget(self._heading("Tło"))
         background = self.settings.get("background")
-        box.add_widget(self._grid([
-            self._choice_chip(
+        track = BoxLayout(size_hint_y=None, height=dp(40), padding=dp(3), spacing=dp(2))
+        with track.canvas.before:
+            Color(*self.theme.input)
+            track._track = RoundedRectangle(pos=track.pos, size=track.size, radius=[dp(14)])
+        def _sync_track(*_args):
+            track._track.pos = track.pos
+            track._track.size = track.size
+        track.bind(pos=_sync_track, size=_sync_track)
+        for key, spec in BACKGROUNDS.items():
+            selected = key == background
+            chip = self._choice_chip(
                 spec["label"],
-                key == background,
+                selected,
                 lambda key=key: self._pick_appearance(background=key),
             )
-            for key, spec in BACKGROUNDS.items()
-        ], cols=3))
+            chip.size_hint_y = 1
+            chip.height = dp(34)
+            track.add_widget(chip)
+        box.add_widget(track)
 
     def _build_chat_options(self, box):
         box.add_widget(self._heading("Kształt dymków"))
@@ -1563,14 +1821,14 @@ class NexusApp(App):
                     )
                     for item in choices
                 ]))
-        button = Button(
+        button = ChromeButton(
             text="Sprawdź serwer",
             size_hint_y=None,
-            height=dp(44) * self.theme.control_scale,
-            background_normal="",
-            background_color=list(self.theme.accent),
+            height=dp(44),
+            radius=dp(22),
+            fill_rgba=list(self.theme.accent),
             color=list(self.theme.accent_text),
-            font_size=sp(14) * self.theme.font_scale,
+            font_size=sp(15) * self.theme.font_scale,
         )
         button.bind(on_release=lambda *_args: self.refresh_capabilities())
         box.add_widget(button)

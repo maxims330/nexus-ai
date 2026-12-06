@@ -12,10 +12,10 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "phone" / "assets"
-BG = (9, 7, 10, 255)
-ACCENT = (196, 37, 52, 255)
-FG = (246, 241, 241, 255)
-MUTED = (179, 154, 156, 255)
+BG = (11, 10, 16, 255)
+ACCENT = (110, 92, 196, 255)
+FG = (245, 243, 250, 255)
+MUTED = (168, 159, 190, 255)
 FONT_BOLD = "/usr/share/fonts/truetype/macos/Inter-Bold.ttf"
 FONT_REGULAR = "/usr/share/fonts/truetype/macos/Inter-Regular.ttf"
 
@@ -30,7 +30,7 @@ def draw_mark(base: Image.Image, cx: float, cy: float, diameter: float, *, glow:
     reach = diameter * (0.62 + 0.28 * glow)
     glow_draw.ellipse(
         [cx - reach, cy - reach, cx + reach, cy + reach],
-        fill=(196, 37, 52, int(70 * glow)),
+        fill=(110, 92, 196, int(56 * glow)),
     )
     glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=max(6, int(diameter * 0.07))))
     base.alpha_composite(glow_layer)
@@ -46,7 +46,7 @@ def draw_mark(base: Image.Image, cx: float, cy: float, diameter: float, *, glow:
         fill=BG,
     )
     # Thin highlight on the upper ring so the mark reads at launcher size.
-    highlight = (232, 120, 128, 180)
+    highlight = (126, 182, 201, 160)
     ring = max(2, int(diameter * 0.018))
     draw.arc(box, start=206, end=334, fill=highlight, width=ring)
 
@@ -74,8 +74,8 @@ def draw_tracked(draw, text, y, font, fill, tracking, center_x):
 
 def icon(size: int = 512) -> Image.Image:
     image = Image.new("RGBA", (size, size), BG)
-    # Keep the launcher tile near-black; the splash carries the stronger glow.
-    draw_mark(image, size / 2, size / 2, size * 0.74, glow=0.22)
+    # Faint violet glow only. The tile itself stays matte black.
+    draw_mark(image, size / 2, size / 2, size * 0.72, glow=0.18)
     return image.convert("RGB")
 
 
