@@ -1,8 +1,8 @@
 """Conservative, dependency-free intent classification for NEXUS Ghost Hand.
 
 Capability questions are informational and must never start diagnostics or a repair.
-Only explicit, software-scoped repair/feature requests and exact plan confirmations
-are eligible for Ghost Hand routing.
+Executable intents require an explicit NEXUS context, not merely a reference to
+third-party software or a generic programming task.
 """
 from __future__ import annotations
 
@@ -21,6 +21,9 @@ _CAPABILITY_RE = re.compile(
 _CAPABILITY_QUESTION_RE = re.compile(
     r"(?is)\b(?:czy|co|jak|jakie|masz|potrafisz|możesz|mozesz|"
     r"działa|dziala|umie|robi)\b"
+)
+_NEXUS_CONTEXT_RE = re.compile(
+    r"(?i)\b(?:nexus(?:[-_ ]?ai)?|nexus[-_ ]?ui)\b"
 )
 _SOFTWARE_SCOPE_RE = re.compile(
     r"(?i)\b(?:nexus\w*|aplikacj\w*|apk|android|backend\w*|serwer\w*|"
@@ -52,17 +55,19 @@ _FEATURE_TARGET_RE = re.compile(
 def is_capability_question(message: str) -> bool:
     """Identify questions about Ghost Hand without routing them to repair."""
     text = (message or "").strip()
-    if not text or not _CAPABILITY_RE.search(text):
+    if not text or not _NEXUS_CONTEXT_RE.search(text):
+        return False
+    if not _CAPABILITY_RE.search(text):
         return False
     return bool(_CAPABILITY_QUESTION_RE.search(text) or "?" in text)
 
 
 def is_repair_request(message: str) -> bool:
-    """Require a direct repair command or a software-specific fault report."""
+    """Require explicit NEXUS context and a software-specific fault report."""
     text = (message or "").strip()
     if not text or is_capability_question(text):
         return False
-    if not _SOFTWARE_SCOPE_RE.search(text):
+    if not _NEXUS_CONTEXT_RE.search(text) or not _SOFTWARE_SCOPE_RE.search(text):
         return False
     return bool(
         _REPAIR_COMMAND_RE.search(text)
@@ -71,11 +76,11 @@ def is_repair_request(message: str) -> bool:
 
 
 def is_feature_request(message: str) -> bool:
-    """Detect explicit software feature work, not everyday add/create requests."""
+    """Detect explicit NEXUS feature work, not generic programming requests."""
     text = (message or "").strip()
     if not text or is_capability_question(text):
         return False
-    if not _SOFTWARE_SCOPE_RE.search(text):
+    if not _NEXUS_CONTEXT_RE.search(text) or not _SOFTWARE_SCOPE_RE.search(text):
         return False
     return bool(_FEATURE_ACTION_RE.search(text) and _FEATURE_TARGET_RE.search(text))
 
@@ -83,10 +88,12 @@ def is_feature_request(message: str) -> bool:
 def classify_ghost_intent(message: str) -> str | None:
     """Return capability, confirmation, repair, feature, or None."""
     text = (message or "").strip()
-    if is_capability_question(text):
-        return "capability"
+    # An exact, unambiguous plan confirmation must never be shadowed by
+    # capability wording elsewhere in the same message.
     if _PLAN_CONFIRMATION_RE.search(text):
         return "confirmation"
+    if is_capability_question(text):
+        return "capability"
     if is_repair_request(text):
         return "repair"
     if is_feature_request(text):
