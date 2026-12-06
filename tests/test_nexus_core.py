@@ -11,6 +11,7 @@ from nexus_core.engine import (
     NexusCore,
     NexusCoreError,
     ProviderConfig,
+    _USER_AGENT,
     _clear_health_for_tests,
     _is_available,
     _mark_rate_limited,
@@ -297,6 +298,37 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(attempts["count"], 1)
         sleep.assert_not_called()
         self.assertFalse(_is_available("groq"))
+
+
+    def test_chat_completion_sends_non_urllib_user_agent(self):
+        """Groq's Cloudflare edge rejects the default Python-urllib User-Agent."""
+        core = NexusCore([self.provider("groq")])
+        captured = {}
+
+        class DummyResponse:
+            def read(self, n=-1):
+                return b'{"choices":[{"message":{"content":"ok"}}]}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(request, timeout):
+            captured["ua"] = request.get_header("User-agent")
+            return DummyResponse()
+
+        with patch("nexus_core.engine._open", side_effect=fake_open):
+            text = core._chat_completion(
+                core.providers[0],
+                [{"role": "user", "content": "ping"}],
+                64,
+            )
+        self.assertEqual(text, "ok")
+        self.assertEqual(captured.get("ua"), _USER_AGENT)
+        self.assertFalse(captured["ua"].startswith("Python-urllib"))
+
 
     def test_accepts_all_six_verified_free_model_ids(self):
         providers = [
