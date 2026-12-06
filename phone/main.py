@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 from kivy.app import App
@@ -24,6 +25,34 @@ from kivy.uix.label import Label
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import FadeTransition, Screen, ScreenManager
 from kivy.uix.widget import Widget
+
+
+
+_LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "10.0.2.2", "10.0.3.2"})
+
+
+def _validate_api_base(url):
+    """Reject cleartext public endpoints before any request can carry credentials."""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("Brak adresu backendu.")
+    try:
+        parsed = urlsplit(url.strip())
+        hostname = parsed.hostname
+        # Accessing .port also validates malformed/out-of-range port values.
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("Nieprawidłowy adres backendu.") from exc
+    if parsed.scheme not in ("http", "https") or not hostname:
+        raise ValueError("Adres backendu musi używać http:// lub https://.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Adres backendu nie może zawierać danych logowania.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Adres backendu nie może zawierać query ani fragmentu URL.")
+    hostname = hostname.rstrip(".").lower()
+    if parsed.scheme == "http" and hostname not in _LOCAL_HTTP_HOSTS:
+        raise ValueError("Niezabezpieczone HTTP jest zablokowane. Użyj publicznego adresu HTTPS.")
+    return True
+
 
 try:
     from local_brain import try_local_answer
@@ -1288,6 +1317,7 @@ class NexusApp(App):
         if not base:
             return
         try:
+            _validate_api_base(base)
             response = requests.get(
                 base + "/health",
                 timeout=HEALTH_WAKE_TIMEOUT_SECONDS,
@@ -1985,16 +2015,11 @@ class NexusApp(App):
         ids = self.settings_screen.ids
         name = ids.assistant_name.text.strip()[:32] or "NEXUS"
         url = ids.api_url.text.strip().rstrip("/")
-        if not url.startswith(("http://", "https://")):
-            self.popup("Nieprawidłowy adres", "Adres serwera musi zaczynać się od http:// lub https://.")
+        try:
+            _validate_api_base(url)
+        except ValueError as exc:
+            self.popup("Niebezpieczny adres backendu", str(exc))
             return
-        if url.startswith("http://") and not any(
-            host in url for host in ("10.0.2.2", "10.0.3.2", "127.0.0.1", "localhost")
-        ):
-            self.popup(
-                "Uwaga HTTP",
-                "Produkcja wymaga HTTPS. Cleartext jest dozwolony tylko dla emulatora/localhost.",
-            )
         context = ids.context_messages.text.strip()
         if context not in ("8", "12", "16", "20"):
             context = "16"
@@ -2076,8 +2101,10 @@ class NexusApp(App):
         """Classic AI-app: verify server before chatting."""
         ids = self.settings_screen.ids
         url = ids.api_url.text.strip().rstrip("/")
-        if not url.startswith(("http://", "https://")):
-            self.settings_screen.connection_status = "Status: nieprawidłowy adres URL"
+        try:
+            _validate_api_base(url)
+        except ValueError as exc:
+            self.settings_screen.connection_status = "Status: {}".format(exc)
             return
         self.settings_screen.connection_status = "Status: sprawdzam…"
         key = ids.api_key.text.strip()
@@ -2468,6 +2495,11 @@ class NexusApp(App):
         if not base:
             error = "Brak adresu backendu. Ustaw HTTPS w Ustawieniach."
             Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+            return
+        try:
+            _validate_api_base(base)
+        except ValueError as exc:
+            Clock.schedule_once(lambda _dt, e=str(exc): self._show_error(e), 0)
             return
         if self._cancel_event.is_set():
             Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
