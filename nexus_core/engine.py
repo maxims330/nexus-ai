@@ -8,6 +8,10 @@ Speed + quota goals (free tier):
 - Soft deadline + short grace after the first answer: do not wait for stragglers.
 - Skip the judge call when only one model answered.
 - After HTTP 429, cool that provider down so the next request tries someone else.
+
+Accuracy goal (quality=precise):
+- Race several healthy models in parallel, wait for multiple answers, then
+  synthesize the best reply (original NEXUS multi-model product goal).
 """
 from __future__ import annotations
 
@@ -40,7 +44,8 @@ _GROQ_FREE_MODELS = {
 _CLOUDFLARE_FREE_MODELS = {
     "@cf/zai-org/glm-4.7-flash",
     "@cf/google/gemma-4-26b-a4b-it",
-    "@cf/nvidia/nemotron-3-120b-a12b",
+    # @cf/nvidia/nemotron-3-120b-a12b was deprecated on 2026-11-20 (HTTP 410).
+    "@cf/mistralai/mistral-small-3.1-24b-instruct",
 }
 _MAX_TIMEOUT_SECONDS = 120
 _MAX_RESPONSE_BYTES = 1_000_000
@@ -49,6 +54,9 @@ _MAX_RESPONSE_BYTES = 1_000_000
 _RETRYABLE_HTTP = {408, 500, 502, 503, 504}
 _RETRY_BACKOFF_SECONDS = 0.4
 _DEFAULT_COOLDOWN_SECONDS = 60
+# Cloudflare in front of Groq returns HTTP 403 "error code: 1010" for the
+# default Python-urllib User-Agent. A stable product UA reaches the API.
+_USER_AGENT = "nexus-ai-backend/1.0"
 
 
 class _RejectRedirects(urllib.request.HTTPRedirectHandler):
@@ -295,7 +303,12 @@ class NexusCore:
 
     @classmethod
     def from_env(cls) -> "NexusCore":
-        """Load NEXUS_FREE_MODELS JSON; secrets are read from named env vars."""
+        """Load NEXUS_FREE_MODELS JSON; secrets are read from named env vars.
+
+        Invalid or incomplete providers (empty key, placeholder Cloudflare account,
+        unknown model id) are skipped so a half-finished Render config cannot brick
+        the healthy free models that already work.
+        """
         raw = os.environ.get("NEXUS_FREE_MODELS", "[]")
         try:
             entries = json.loads(raw)
@@ -307,27 +320,39 @@ class NexusCore:
         providers: List[ProviderConfig] = []
         for item in entries:
             if not isinstance(item, dict):
-                raise ValueError("Each model configuration must be an object")
+                continue
             key_name = item.get("api_key_env", "")
             if not isinstance(key_name, str) or not key_name.strip():
-                raise ValueError("Each provider needs an api_key_env name")
+                continue
             raw_timeout = item.get("timeout_seconds", 25)
             if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, int):
-                raise ValueError("Provider timeout_seconds must be an integer")
+                continue
             api_key = os.environ.get(key_name.strip(), "")
             if not isinstance(api_key, str):
                 api_key = ""
-            providers.append(ProviderConfig(
+            candidate = ProviderConfig(
                 name=str(item.get("name", "")),
                 base_url=str(item.get("base_url", "")).strip().rstrip("/"),
                 api_key=api_key,
                 model=str(item.get("model", "")),
                 free_tier_only=item.get("free_tier_only") is True,
                 timeout_seconds=raw_timeout,
-            ))
+            )
+            try:
+                candidate.validate()
+            except ValueError:
+                # Soft-skip: keep Groq (etc.) alive when Cloudflare account ID
+                # is still YOUR_ACCOUNT_ID or a key env is empty.
+                continue
+            providers.append(candidate)
+
+        judge = os.environ.get("NEXUS_JUDGE_PROVIDER") or None
+        if judge and judge not in {p.name for p in providers}:
+            judge = None
+
         return cls(
             providers,
-            judge_provider=os.environ.get("NEXUS_JUDGE_PROVIDER") or None,
+            judge_provider=judge,
             soft_deadline_seconds=_env_int(
                 "NEXUS_SOFT_DEADLINE_SECONDS", 12, minimum=1, maximum=_MAX_TIMEOUT_SECONDS
             ),
@@ -357,7 +382,7 @@ class NexusCore:
         groq_rank = 0 if provider.host == "api.groq.com" else 1
         return (groq_rank, provider.timeout_seconds, provider.name)
 
-    def _select_race_providers(self) -> List[ProviderConfig]:
+    def _select_race_providers(self, race_size: Optional[int] = None) -> List[ProviderConfig]:
         """Primary = fastest healthy model; backups rotate among the rest."""
         global _RACE_ROTATION
         available = [p for p in self.providers if _is_available(p.name)]
@@ -365,7 +390,8 @@ class NexusCore:
         ordered = sorted(pool, key=self._provider_sort_key)
         if not ordered:
             return []
-        size = min(self.race_size, len(ordered))
+        effective = self.race_size if race_size is None else race_size
+        size = min(effective, len(ordered))
         primary = ordered[0]
         if size == 1:
             return [primary]
@@ -386,12 +412,17 @@ class NexusCore:
         self,
         providers: Sequence[ProviderConfig],
         messages: List[Dict[str, str]],
+        *,
+        min_answers: Optional[int] = None,
+        extra_wait: Optional[float] = None,
+        hedge_delay: Optional[float] = None,
+        soft_deadline: Optional[int] = None,
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]]]:
-        """Hedged collect: start primary first; only start backups if it is slow.
+        """Collect answers from a race subset.
 
-        Typical free-tier path uses 1 API call (fast primary). A backup starts only
-        after hedge_delay_seconds with no answer yet — that protects latency without
-        burning two quotas on every message.
+        Fast path (min_answers=1): hedged — primary first; backup only if slow.
+        Precise path (min_answers>1): start the whole subset in parallel so NEXUS
+        can synthesize across models (original product goal).
         """
         answers: List[Dict[str, str]] = []
         errors: List[Dict[str, str]] = []
@@ -407,27 +438,43 @@ class NexusCore:
         future_map[primary_future] = primary
         pending.add(primary_future)
 
-        deadline = time.monotonic() + self.soft_deadline_seconds
-        hedge_at = time.monotonic() + self.hedge_delay_seconds
-        min_ready = min(self.min_answers_before_synthesis, len(providers))
+        soft_deadline_s = self.soft_deadline_seconds if soft_deadline is None else soft_deadline
+        hedge_delay_s = self.hedge_delay_seconds if hedge_delay is None else hedge_delay
+        extra_wait_s = (
+            float(self.extra_answer_wait_seconds) if extra_wait is None else float(extra_wait)
+        )
+        min_ready = min(
+            self.min_answers_before_synthesis if min_answers is None else min_answers,
+            len(providers),
+        )
+        # Accuracy mode: launch every raced provider immediately for synthesis.
+        if min_ready > 1 and not_started:
+            while not_started:
+                backup = not_started.pop(0)
+                fut = self._launch(backup, messages)
+                future_map[fut] = backup
+                pending.add(fut)
+
+        deadline = time.monotonic() + soft_deadline_s
+        hedge_at = time.monotonic() + hedge_delay_s
         first_answer_at: Optional[float] = None
-        started_names = {primary.name}
+        started_names = {future_map[f].name for f in future_map}
 
         while pending or not_started:
             now = time.monotonic()
             remaining = deadline - now
 
-            # First answer wins by default (extra_answer_wait=0).
+            # Enough answers (+ optional grace) → stop waiting for stragglers.
             if (
                 first_answer_at is not None
                 and len(answers) >= min_ready
-                and (now - first_answer_at) >= self.extra_answer_wait_seconds
+                and (now - first_answer_at) >= extra_wait_s
             ):
                 break
             if answers and remaining <= 0:
                 break
 
-            # Hedge: primary is slow / failed path still pending → start backups.
+            # Hedge (fast mode): primary is slow / no answer yet → start backups.
             if (
                 not_started
                 and not answers
@@ -453,10 +500,10 @@ class NexusCore:
                 break
 
             wait_timeout = remaining if remaining > 0 else 0.05
-            if not answers and not_started and self.hedge_delay_seconds > 0:
+            if not answers and not_started and hedge_delay_s > 0:
                 wait_timeout = min(wait_timeout, max(hedge_at - now, 0.01))
             if first_answer_at is not None:
-                grace_left = self.extra_answer_wait_seconds - (now - first_answer_at)
+                grace_left = extra_wait_s - (now - first_answer_at)
                 if grace_left >= 0:
                     wait_timeout = min(wait_timeout, max(grace_left, 0.01))
 
@@ -497,16 +544,44 @@ class NexusCore:
     async def _collect_parallel_answers(
         self,
         messages: List[Dict[str, str]],
+        *,
+        race_size: Optional[int] = None,
+        min_answers: Optional[int] = None,
+        extra_wait: Optional[float] = None,
+        hedge_delay: Optional[float] = None,
+        soft_deadline: Optional[int] = None,
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]], List[str]]:
-        """Hedged race of a small healthy subset; if empty, try one backup wave."""
-        return await asyncio.to_thread(self._collect_parallel_answers_sync, messages)
+        """Race a healthy subset; if empty, try one backup wave."""
+        return await asyncio.to_thread(
+            self._collect_parallel_answers_sync,
+            messages,
+            race_size=race_size,
+            min_answers=min_answers,
+            extra_wait=extra_wait,
+            hedge_delay=hedge_delay,
+            soft_deadline=soft_deadline,
+        )
 
     def _collect_parallel_answers_sync(
         self,
         messages: List[Dict[str, str]],
+        *,
+        race_size: Optional[int] = None,
+        min_answers: Optional[int] = None,
+        extra_wait: Optional[float] = None,
+        hedge_delay: Optional[float] = None,
+        soft_deadline: Optional[int] = None,
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]], List[str]]:
-        raced = self._select_race_providers()
-        answers, errors = self._collect_from_providers(raced, messages)
+        effective_race = self.race_size if race_size is None else race_size
+        raced = self._select_race_providers(effective_race)
+        answers, errors = self._collect_from_providers(
+            raced,
+            messages,
+            min_answers=min_answers,
+            extra_wait=extra_wait,
+            hedge_delay=hedge_delay,
+            soft_deadline=soft_deadline,
+        )
         raced_names = [p.name for p in raced]
 
         if answers:
@@ -524,8 +599,15 @@ class NexusCore:
                 if p.name not in raced_names
             ]
         if backups:
-            wave = backups[: self.race_size]
-            more_answers, more_errors = self._collect_from_providers(wave, messages)
+            wave = backups[: effective_race]
+            more_answers, more_errors = self._collect_from_providers(
+                wave,
+                messages,
+                min_answers=min_answers,
+                extra_wait=extra_wait,
+                hedge_delay=hedge_delay,
+                soft_deadline=soft_deadline,
+            )
             answers.extend(more_answers)
             errors.extend(more_errors)
             raced_names.extend(p.name for p in wave)
@@ -547,15 +629,22 @@ class NexusCore:
             "max_tokens": max_tokens,
         }).encode("utf-8")
 
+        headers = {
+            "Authorization": "Bearer " + provider.api_key,
+            "Content-Type": "application/json",
+            "User-Agent": _USER_AGENT,
+        }
+        if provider.host == "openrouter.ai":
+            # Optional but recommended by OpenRouter for free-tier routing.
+            headers["HTTP-Referer"] = "https://github.com/maxims330/nexus-ai"
+            headers["X-Title"] = "NEXUS AI"
+
         last_error: Optional[NexusCoreError] = None
         for attempt in range(2):
             request = urllib.request.Request(
                 url,
                 data=payload,
-                headers={
-                    "Authorization": "Bearer " + provider.api_key,
-                    "Content-Type": "application/json",
-                },
+                headers=headers,
                 method="POST",
             )
             try:
@@ -613,13 +702,38 @@ class NexusCore:
         return content.strip()
 
     @staticmethod
-    def _cache_key(question: str, context: str, instructions: str) -> str:
+    def _cache_key(
+        question: str, context: str, instructions: str, quality: str = "fast"
+    ) -> str:
         blob = json.dumps(
-            {"q": question, "c": context, "i": instructions},
+            {"q": question, "c": context, "i": instructions, "quality": quality},
             ensure_ascii=False,
             sort_keys=True,
         )
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _quality_knobs(quality: str, provider_count: int) -> Dict[str, Any]:
+        """Map user-facing quality to race/synthesis knobs (thread-safe, no self mutate)."""
+        q = (quality or "fast").strip().lower()
+        if q in {"precise", "dokladny", "dokładny", "accurate", "synteza"}:
+            race = min(4, max(2, provider_count))
+            return {
+                "quality": "precise",
+                "race_size": race,
+                "min_answers": min(3, race),
+                "extra_wait": 2.0,
+                "hedge_delay": 0.0,
+                "soft_deadline": 18,
+            }
+        return {
+            "quality": "fast",
+            "race_size": None,
+            "min_answers": None,
+            "extra_wait": None,
+            "hedge_delay": None,
+            "soft_deadline": None,
+        }
 
     async def answer(
         self,
@@ -627,12 +741,14 @@ class NexusCore:
         *,
         context: str = "",
         instructions: str = "",
+        quality: str = "fast",
     ) -> Dict[str, Any]:
         question = (question or "").strip()
         if not question:
             raise ValueError("Question cannot be empty")
 
-        cache_key = self._cache_key(question, context, instructions)
+        knobs = self._quality_knobs(quality, len(self.providers))
+        cache_key = self._cache_key(question, context, instructions, knobs["quality"])
         cached = _cache_get(cache_key)
         if cached is not None:
             cached = dict(cached)
@@ -658,7 +774,14 @@ class NexusCore:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ]
-        answers, errors, raced_names = await self._collect_parallel_answers(messages)
+        answers, errors, raced_names = await self._collect_parallel_answers(
+            messages,
+            race_size=knobs["race_size"],
+            min_answers=knobs["min_answers"],
+            extra_wait=knobs["extra_wait"],
+            hedge_delay=knobs["hedge_delay"],
+            soft_deadline=knobs["soft_deadline"],
+        )
 
         if not answers:
             summary = "; ".join(item["model"] + ": " + item["error"] for item in errors)
@@ -667,6 +790,19 @@ class NexusCore:
         # Fast path: one answer → skip judge (saves latency + free quota).
         if len(answers) == 1:
             only = answers[0]
+            mode = (
+                "precise_parallel"
+                if knobs["quality"] == "precise"
+                else "hedged_fast"
+            )
+            notice = (
+                "Tryb dokładny: udało się zebrać tylko 1 odpowiedź — synteza pominięta."
+                if knobs["quality"] == "precise"
+                else (
+                    "Hedged free path: zwykle 1 szybki model; backup tylko gdy pierwszy "
+                    "się wlecze. Po 429 cooldown; powtórka pytania może iść z cache."
+                )
+            )
             result = {
                 "answer": only["answer"],
                 "models_used": [only["model"]],
@@ -674,18 +810,20 @@ class NexusCore:
                 "synthesis_model": None,
                 "errors": errors,
                 "raced_models": raced_names,
-                "soft_deadline_seconds": self.soft_deadline_seconds,
+                "soft_deadline_seconds": (
+                    knobs["soft_deadline"]
+                    if knobs["soft_deadline"] is not None
+                    else self.soft_deadline_seconds
+                ),
                 "soft_deadline_skipped": sum(
                     1 for item in errors if "soft-deadline skip" in item.get("error", "")
                 ),
                 "hedge_not_needed": sum(
                     1 for item in errors if "hedge-not-needed" in item.get("error", "")
                 ),
-                "mode": "hedged_fast",
-                "free_tier_notice": (
-                    "Hedged free path: zwykle 1 szybki model; backup tylko gdy pierwszy "
-                    "się wlecze. Po 429 cooldown; powtórka pytania może iść z cache."
-                ),
+                "mode": mode,
+                "quality": knobs["quality"],
+                "free_tier_notice": notice,
             }
             _cache_put(cache_key, result, self.cache_ttl_seconds)
             return result
@@ -760,6 +898,27 @@ class NexusCore:
         skipped = sum(
             1 for item in errors if "soft-deadline skip" in item.get("error", "")
         )
+        soft_deadline_value = (
+            knobs["soft_deadline"]
+            if knobs["soft_deadline"] is not None
+            else self.soft_deadline_seconds
+        )
+        if knobs["quality"] == "precise":
+            mode = "precise_synthesize"
+            notice = (
+                "Tryb dokładny: kilka modeli równolegle + synteza najlepszej odpowiedzi. "
+                "Soft deadline {}s; zużywa więcej darmowego limitu niż tryb szybki."
+            ).format(soft_deadline_value)
+        else:
+            mode = "hedged_synthesize"
+            notice = (
+                "Hedged free path (delay {}s): backup tylko gdy primary jest wolny. "
+                "Soft deadline {}s, cooldown po 429: {}s."
+            ).format(
+                self.hedge_delay_seconds,
+                soft_deadline_value,
+                self.cooldown_seconds,
+            )
         result = {
             "answer": final_answer,
             "models_used": [item["model"] for item in answers],
@@ -767,20 +926,14 @@ class NexusCore:
             "synthesis_model": synthesis_model,
             "errors": errors,
             "raced_models": raced_names,
-            "soft_deadline_seconds": self.soft_deadline_seconds,
+            "soft_deadline_seconds": soft_deadline_value,
             "soft_deadline_skipped": skipped,
             "hedge_not_needed": sum(
                 1 for item in errors if "hedge-not-needed" in item.get("error", "")
             ),
-            "mode": "hedged_synthesize",
-            "free_tier_notice": (
-                "Hedged free path (delay {}s): backup tylko gdy primary jest wolny. "
-                "Soft deadline {}s, cooldown po 429: {}s."
-            ).format(
-                self.hedge_delay_seconds,
-                self.soft_deadline_seconds,
-                self.cooldown_seconds,
-            ),
+            "mode": mode,
+            "quality": knobs["quality"],
+            "free_tier_notice": notice,
         }
         _cache_put(cache_key, result, self.cache_ttl_seconds)
         return result

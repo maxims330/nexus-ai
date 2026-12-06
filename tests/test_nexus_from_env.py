@@ -69,22 +69,77 @@ class NexusFromEnvTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 NexusCore.from_env()
 
-    def test_from_env_rejects_non_integer_timeout_and_missing_key_name(self):
-        models = [{
-            "name": "groq",
-            "base_url": "https://api.groq.com/openai/v1",
-            "api_key_env": "GROQ_API_KEY",
-            "model": "openai/gpt-oss-20b",
-            "free_tier_only": True,
-            "timeout_seconds": 35.5,
-        }]
-        with patch.dict(os.environ, {"NEXUS_FREE_MODELS": json.dumps(models), "GROQ_API_KEY": "k"}, clear=False):
-            with self.assertRaises(ValueError):
-                NexusCore.from_env()
+    def test_from_env_skips_bad_entries_and_keeps_valid(self):
+        """Half-finished Cloudflare config must not brick working Groq models."""
+        models = [
+            {
+                "name": "groq-oss-20b",
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key_env": "GROQ_API_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+                "timeout_seconds": 20,
+            },
+            {
+                "name": "cloudflare-glm",
+                "base_url": (
+                    "https://api.cloudflare.com/client/v4/accounts/"
+                    "YOUR_ACCOUNT_ID/ai/v1"
+                ),
+                "api_key_env": "CLOUDFLARE_API_TOKEN",
+                "model": "@cf/zai-org/glm-4.7-flash",
+                "free_tier_only": True,
+                "timeout_seconds": 30,
+            },
+            {
+                "name": "broken-timeout",
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key_env": "GROQ_API_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+                "timeout_seconds": 35.5,
+            },
+            {
+                "name": "missing-key-env",
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key_env": "",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+                "timeout_seconds": 20,
+            },
+        ]
+        env = {
+            "NEXUS_FREE_MODELS": json.dumps(models),
+            "GROQ_API_KEY": "test-key",
+            "CLOUDFLARE_API_TOKEN": "cf-token",
+            "NEXUS_JUDGE_PROVIDER": "cloudflare-glm",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            core = NexusCore.from_env()
+        self.assertEqual([p.name for p in core.providers], ["groq-oss-20b"])
+        # Judge pointing at a skipped provider is cleared, not fatal.
+        self.assertIsNone(core.judge_provider)
 
-        models[0]["timeout_seconds"] = 35
-        models[0]["api_key_env"] = ""
-        with patch.dict(os.environ, {"NEXUS_FREE_MODELS": json.dumps(models)}, clear=False):
+    def test_from_env_rejects_when_no_valid_providers_remain(self):
+        models = [{
+            "name": "cloudflare-glm",
+            "base_url": (
+                "https://api.cloudflare.com/client/v4/accounts/"
+                "YOUR_ACCOUNT_ID/ai/v1"
+            ),
+            "api_key_env": "CLOUDFLARE_API_TOKEN",
+            "model": "@cf/zai-org/glm-4.7-flash",
+            "free_tier_only": True,
+            "timeout_seconds": 30,
+        }]
+        with patch.dict(
+            os.environ,
+            {
+                "NEXUS_FREE_MODELS": json.dumps(models),
+                "CLOUDFLARE_API_TOKEN": "cf-token",
+            },
+            clear=False,
+        ):
             with self.assertRaises(ValueError):
                 NexusCore.from_env()
 

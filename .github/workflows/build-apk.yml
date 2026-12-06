@@ -95,7 +95,6 @@ jobs:
           # Never use no-clobber copy here — it can keep a stale main.py forever.
           cp -f phone/main.py ./main.py
           cp -f phone/local_brain.py ./local_brain.py
-          cp -f phone/appearance.py ./appearance.py
           mkdir -p assets
           cp -f phone/assets/nexus_icon.png assets/nexus_icon.png
           cp -f phone/assets/nexus_presplash.png assets/nexus_presplash.png
@@ -111,15 +110,13 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
-          grep -q "version = 0.3.0" buildozer.spec
-          grep -q '__version__ = "0.3.0"' main.py
+          grep -q "version = 0.3.1" buildozer.spec
+          grep -q '__version__ = "0.3.1"' main.py
           grep -q '/chat/stream' main.py
           grep -q 'cancel_generation' main.py
           grep -q 'try_local_answer' main.py
-          grep -q '_wake_backend' main.py
           test -f local_brain.py
-          test -f appearance.py
-          python -m py_compile main.py local_brain.py appearance.py
+          python -m py_compile main.py local_brain.py
 
           # Keep extract leftovers out of the APK payload.
           rm -rf _nexus_source
@@ -166,7 +163,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.3\.0'"
+          echo "$BADGING" | grep -E "versionName='0\.3\.1'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
           # Structural smoke checks (not a device emulator run).
           python - <<'PY'
@@ -187,7 +184,16 @@ jobs:
           leaked = [n for n in members if n.startswith(("backend/", "nexus_core/", "tests/", "_nexus_source/"))]
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
-          for needle in ("0.3.0", "/chat/stream", "cancel_generation", "SplashScreen", "conversations.json", "try_local_answer", "_wake_backend"):
+          for needle in (
+              "0.3.1",
+              "/chat/stream",
+              "cancel_generation",
+              "SplashScreen",
+              "conversations.json",
+              "PERSONALIZACJA",
+              "THEME_PRESETS",
+              "try_local_answer",
+          ):
               assert needle in text, needle
           identity = Path("nexus_build_identity.txt").read_text(encoding="utf-8")
           assert "git_sha=" in identity

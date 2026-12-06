@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeNexusCore:
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
         return {
             "answer": "SHOULD_NOT_CALL_PROVIDER",
             "models_used": ["groq"],
@@ -36,6 +36,14 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(bare)
         self.assertIn("3", bare["answer"])
 
+        polish_math = try_local_answer("ile jest 7+5?")
+        self.assertIsNotNone(polish_math)
+        self.assertIn("12", polish_math["answer"])
+
+        clock = try_local_answer("która godzina")
+        self.assertIsNotNone(clock)
+        self.assertEqual(clock["local_kind"], "time")
+
         identity = try_local_answer("kim jesteś", assistant_name="NEXUS")
         self.assertIsNotNone(identity)
         self.assertIn("Local Instant Brain", identity["answer"])
@@ -44,9 +52,17 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(quota)
         self.assertIn("429", quota["answer"])
 
-        diag = try_local_answer("nexus diag", app_version="0.2.5")
+        diag = try_local_answer("nexus diag", app_version="0.3.2")
         self.assertIsNotNone(diag)
-        self.assertIn("0.2.5", diag["answer"])
+        self.assertIn("0.3.2", diag["answer"])
+
+        unique = try_local_answer("co jest unikalne")
+        self.assertIsNotNone(unique)
+        self.assertIn("Paszport", unique["answer"])
+
+        cost = try_local_answer("czy to zużywa quota")
+        self.assertIsNotNone(cost)
+        self.assertIn("0 quota", cost["answer"])
 
     def test_unsafe_math_falls_through(self):
         self.assertIsNone(try_local_answer("oblicz __import__('os').system('x')"))

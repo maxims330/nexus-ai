@@ -15,13 +15,14 @@ from backend.security import (
     configured_api_key,
     enforce_api_key,
     enforce_rate_limit,
+    model_pool_status,
     models_configured,
     rate_limit_per_minute,
 )
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
 from nexus_core.local_brain import try_local_answer
 
-APP_VERSION = "0.2.5"
+APP_VERSION = "0.3.2"
 
 app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
 
@@ -72,6 +73,8 @@ class ChatRequest(BaseModel):
     assistant_name: str = Field(default="NEXUS", min_length=1, max_length=32)
     personality: str = Field(default="Przyjazny i konkretny", max_length=80)
     custom_instructions: str = Field(default="", max_length=2000)
+    # fast = hedged first-wins; precise = multi-model parallel + synthesis
+    quality: str = Field(default="fast", max_length=32)
 
 
 class ModelAnswer(BaseModel):
@@ -108,12 +111,19 @@ def get_nexus_core() -> NexusCore:
 def health():
     configured = models_configured()
     cool = cooldown_snapshot()
+    pool = model_pool_status()
     return {
         "status": "ok" if configured else "degraded",
         "service": "nexus-ai",
         "engine": "NEXUS CORE",
         "version": APP_VERSION,
         "models_configured": configured,
+        "models": pool["models"],
+        "models_count": pool["models_count"],
+        "models_with_keys": pool["models_with_keys"],
+        "models_ready": pool["models_ready"],
+        "missing_key_envs": pool["missing_key_envs"],
+        "config_error": pool["config_error"],
         "auth_required": bool(configured_api_key()),
         "rate_limit_per_minute": rate_limit_per_minute(),
         "ghost_hand": False,
@@ -126,10 +136,20 @@ def health():
 @app.get("/capabilities")
 def capabilities():
     """Feature inventory for this mainline build."""
+    pool = model_pool_status()
     return {
         "chat": True,
         "nexus_core": True,
         "multi_model_synthesis": True,
+        "quality_modes": ["fast", "precise"],
+        "quality_note": (
+            "quality=precise uruchamia kilka modeli równolegle i syntezuje "
+            "najlepszą odpowiedź (więcej darmowego limitu)."
+        ),
+        "free_model_pool": True,
+        "free_models": pool["models"],
+        "free_models_count": pool["models_count"],
+        "free_models_ready": pool["models_ready"],
         "local_instant_brain": True,
         "local_instant_note": (
             "Czas, data, bezpieczna matematyka, limity i diag odpowiadają lokalnie "
@@ -145,6 +165,7 @@ def capabilities():
         "auth_optional_env": "NEXUS_API_KEY",
         "rate_limit_env": "NEXUS_RATE_LIMIT_PER_MINUTE",
         "provenance": True,
+        "personalization": True,
     }
 
 
@@ -212,11 +233,16 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
         body.assistant_name, body.personality, body.custom_instructions
     )
 
+    quality = (body.quality or "fast").strip().lower()
+    if quality not in {"fast", "precise", "dokladny", "dokładny", "accurate", "synteza"}:
+        quality = "fast"
+
     try:
         result = await nexus.answer(
             body.message,
             context=context,
             instructions=instructions,
+            quality=quality,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Nieprawidłowe żądanie czatu.") from exc
@@ -285,14 +311,20 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
             yield _sse("final", response.model_dump())
             return
 
+        quality = (body.quality or "fast").strip().lower()
+        if quality in {"precise", "dokladny", "dokładny", "accurate", "synteza"}:
+            providers_msg = "Tryb dokładny — zbieram odpowiedzi z kilku modeli"
+        else:
+            providers_msg = "Hedged free models — szukam najszybszego"
         yield _sse(
             "status",
-            {"phase": "providers", "message": "Hedged free models — szukam najszybszego"},
+            {"phase": "providers", "message": providers_msg},
         )
         if await request.is_disconnected():
             return
         task = asyncio.create_task(run_chat(body))
-        started = asyncio.get_event_loop().time()
+        loop = asyncio.get_running_loop()
+        started = loop.time()
         last_tick = started
         while not task.done():
             if await request.is_disconnected():
@@ -303,7 +335,7 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
                     pass
                 return
             await asyncio.wait({task}, timeout=0.25)
-            now = asyncio.get_event_loop().time()
+            now = loop.time()
             if now - last_tick >= 2.5 and not task.done():
                 elapsed = int(now - started)
                 yield _sse(

@@ -10,7 +10,7 @@ from backend.security import _RATE_EVENTS, _client_key, enforce_rate_limit
 
 
 class FakeNexusCore:
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
         return {
             "answer": "ok",
             "models_used": ["groq"],
@@ -53,6 +53,9 @@ class SecurityTests(unittest.TestCase):
         payload = response.json()
         self.assertIn(payload["status"], ("ok", "degraded"))
         self.assertIn("models_configured", payload)
+        self.assertIn("models", payload)
+        self.assertIn("models_count", payload)
+        self.assertIn("missing_key_envs", payload)
         self.assertFalse(payload["ghost_hand"])
         self.assertIn("auth_required", payload)
         self.assertNotIn("GROQ_API_KEY", response.text)
@@ -63,6 +66,29 @@ class SecurityTests(unittest.TestCase):
         payload = response.json()
         self.assertTrue(payload["chat"])
         self.assertFalse(payload["ghost_hand"])
+        self.assertTrue(payload.get("personalization"))
+        self.assertIn("free_models", payload)
+
+    def test_model_pool_status_lists_names_without_secrets(self):
+        from backend.security import model_pool_status
+
+        sample = (
+            '[{"name":"groq-a","base_url":"https://api.groq.com/openai/v1",'
+            '"api_key_env":"GROQ_API_KEY","model":"openai/gpt-oss-20b",'
+            '"free_tier_only":true,"timeout_seconds":20}]'
+        )
+        with patch.dict(
+            os.environ,
+            {"NEXUS_FREE_MODELS": sample, "GROQ_API_KEY": ""},
+            clear=False,
+        ):
+            status = model_pool_status()
+        self.assertEqual(status["models"], ["groq-a"])
+        self.assertEqual(status["models_count"], 1)
+        self.assertEqual(status["models_with_keys"], 0)
+        self.assertIn("GROQ_API_KEY", status["missing_key_envs"])
+        self.assertFalse(status["models_ready"])
+        self.assertNotIn("gsk_", str(status))
 
     def test_optional_api_key_rejects_wrong_key_and_accepts_bearer(self):
         with patch.dict(os.environ, {"NEXUS_API_KEY": "secret-key"}, clear=False):

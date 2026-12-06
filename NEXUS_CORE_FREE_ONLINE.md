@@ -1,14 +1,14 @@
 # NEXUS CORE: darmowy silnik wielomodelowy online
 
-NEXUS CORE działa po stronie backendu, nie w APK. Trzyma pulę darmowych modeli, ale domyślnie używa **hedged free path**: jeden szybki model, backup tylko gdy trzeba. Przekazuje historię rozmowy oraz osobowość asystenta.
+NEXUS CORE działa po stronie backendu, nie w APK. Trzyma pulę darmowych modeli. Domyślnie używa **hedged free path** (`quality=fast`): jeden szybki model, backup tylko gdy trzeba. Tryb **dokładny** (`quality=precise`) odpala kilka modeli równolegle i syntezuje najlepszą odpowiedź. Przekazuje historię rozmowy oraz osobowość asystenta.
 
 ## Dostawcy i zabezpieczenia kosztów
 
 - **Groq Free**: dozwolone są wyłącznie modele `openai/gpt-oss-120b`, `openai/gpt-oss-20b` i `qwen/qwen3.8-27b`. Konto musi pozostać na planie Free bez podpiętej metody płatności. Przejście na Developer wymaga dodania metody płatności.
-- **Cloudflare Workers AI Free**: dozwolone są wyłącznie `@cf/zai-org/glm-4.7-flash`, `@cf/google/gemma-4-26b-a4b-it` i `@cf/nvidia/nemotron-3-120b-a12b`. Plan Workers Free obejmuje 10 000 Neurons dziennie. Po przekroczeniu limitu żądania mają być odrzucane, a nie przełączane na płatne rozliczenie.
-- **OpenRouter** jest opcjonalny: kod przyjmuje wyłącznie `:free` lub `openrouter/free`. Darmowe warianty mają wspólny limit dzienny i limit na minutę. Polityka prywatności zależy od modelu i jego dostawcy, dlatego nie dodajemy go do domyślnej konfiguracji rozmów osobistych bez sprawdzenia warunków konkretnego modelu.
+- **Cloudflare Workers AI Free**: dozwolone są wyłącznie `@cf/zai-org/glm-4.7-flash`, `@cf/google/gemma-4-26b-a4b-it` i `@cf/mistralai/mistral-small-3.1-24b-instruct` (zastępuje wycofany `@cf/mistralai/mistral-small-3.1-24b-instruct`). Plan Workers Free obejmuje 10 000 Neurons dziennie. Po przekroczeniu limitu żądania mają być odrzucane, a nie przełączane na płatne rozliczenie.
+- **OpenRouter** jest opcjonalny: kod przyjmuje wyłącznie `:free` lub `openrouter/free`. Szablon `.env.example` / deploy zawiera `openrouter-free` i `openrouter-llama` — soft-skip pomija je bez klucza. Darmowe warianty mają wspólny limit dzienny i limit na minutę; polityka prywatności zależy od modelu.
 
-SambaNova zostało usunięte z listy produkcyjnej, ponieważ ich dokumentacja określa udostępniane modele jako Preview do testów i eksperymentów. Mistral nie jest dozwolony, bo darmowy dostęp do API nie został wystarczająco potwierdzony. Gemini wymaga osobnego adaptera i nie jest obecnie obsługiwane.
+SambaNova zostało usunięte z listy produkcyjnej, ponieważ ich dokumentacja określa udostępniane modele jako Preview do testów i eksperymentów. Mistral API (poza Cloudflare Workers AI) nie jest na allowliście. Gemini wymaga osobnego adaptera i nie jest obecnie obsługiwane.
 
 ## Prywatność
 
@@ -63,12 +63,28 @@ NEXUS_FREE_MODELS='[
     "timeout_seconds": 30
   },
   {
-    "name": "cloudflare-nemotron",
+    "name": "cloudflare-mistral",
     "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
     "api_key_env": "CLOUDFLARE_API_TOKEN",
-    "model": "@cf/nvidia/nemotron-3-120b-a12b",
+    "model": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    "free_tier_only": true,
+    "timeout_seconds": 30
+  },
+  {
+    "name": "openrouter-free",
+    "base_url": "https://openrouter.ai/api/v1",
+    "api_key_env": "OPENROUTER_API_KEY",
+    "model": "openrouter/free",
     "free_tier_only": true,
     "timeout_seconds": 35
+  },
+  {
+    "name": "openrouter-llama",
+    "base_url": "https://openrouter.ai/api/v1",
+    "api_key_env": "OPENROUTER_API_KEY",
+    "model": "meta-llama/llama-3.3-70b-instruct:free",
+    "free_tier_only": true,
+    "timeout_seconds": 40
   }
 ]'
 NEXUS_JUDGE_PROVIDER=groq-oss-120b

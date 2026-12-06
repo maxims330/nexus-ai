@@ -49,6 +49,7 @@ Te kroki wykonuje właściciel repozytorium w panelu Render. Sam commit `render.
    - `NEXUS_FREE_MODELS` (JSON jak poniżej; zamień `YOUR_ACCOUNT_ID`),
    - `GROQ_API_KEY`,
    - `CLOUDFLARE_API_TOKEN`,
+   - `OPENROUTER_API_KEY` (opcjonalnie — włącza modele OpenRouter `:free`),
    - `NEXUS_API_KEY` tylko wtedy, gdy `/chat` ma wymagać klucza; puste zostawia dostęp otwarty.
 3. Potwierdź, że `NEXUS_JUDGE_PROVIDER` wskazuje istniejące `name` z listy modeli (domyślnie `groq-oss-120b`).
 4. Po udanym deployu sprawdź `GET https://<host>/health`.
@@ -59,7 +60,7 @@ Te kroki wykonuje właściciel repozytorium w panelu Render. Sam commit `render.
 
 W panelu Render należy ustawić:
 
-`NEXUS_FREE_MODELS` (6 darmowych modeli — skopiuj z `.env.example` albo użyj JSON poniżej; zamień `YOUR_ACCOUNT_ID`):
+`NEXUS_FREE_MODELS` (pula darmowych modeli (Groq + Cloudflare + opcjonalny OpenRouter) — skopiuj z `.env.example` albo użyj JSON poniżej; zamień `YOUR_ACCOUNT_ID`):
 
 ```json
 [
@@ -104,12 +105,28 @@ W panelu Render należy ustawić:
     "timeout_seconds": 30
   },
   {
-    "name": "cloudflare-nemotron",
+    "name": "cloudflare-mistral",
     "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
     "api_key_env": "CLOUDFLARE_API_TOKEN",
-    "model": "@cf/nvidia/nemotron-3-120b-a12b",
+    "model": "@cf/mistralai/mistral-small-3.1-24b-instruct",
     "free_tier_only": true,
     "timeout_seconds": 35
+  },
+  {
+    "name": "openrouter-free",
+    "base_url": "https://openrouter.ai/api/v1",
+    "api_key_env": "OPENROUTER_API_KEY",
+    "model": "openrouter/free",
+    "free_tier_only": true,
+    "timeout_seconds": 35
+  },
+  {
+    "name": "openrouter-llama",
+    "base_url": "https://openrouter.ai/api/v1",
+    "api_key_env": "OPENROUTER_API_KEY",
+    "model": "meta-llama/llama-3.3-70b-instruct:free",
+    "free_tier_only": true,
+    "timeout_seconds": 40
   }
 ]
 ```

@@ -6,7 +6,7 @@ Aplikacja z `nexus_ai_phone_build.zip` wysyła czat na `POST /chat`. Backend pyt
 
 Klucze dostawców są tylko w zmiennych środowiskowych backendu. Nie wolno ich wkładać do APK ani commitować do repozytorium.
 
-Wersja aplikacji i API: **0.2.5**. Identyfikator pakietu Androida: `app.nexusai.nexusai`.
+Wersja aplikacji i API: **0.3.2**. Identyfikator pakietu Androida: `app.nexusai.nexusai`.
 Local Instant Brain (czas/math/diag) działa bez spalania darmowego quota.
 
 ## Dokumenty
