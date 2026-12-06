@@ -1,4 +1,4 @@
-__version__ = "0.2.6"
+__version__ = "0.2.7"
 
 import json
 import os
@@ -45,7 +45,35 @@ DEFAULT_SETTINGS = {
     "api_url": "http://10.0.2.2:8000",
     "api_key": "",
     "active_conversation_id": "",
+    # Typical AI-chat preferences (applied client-side; no backend schema break).
+    "language": "Polski",
+    "response_length": "Normalna",
+    "creativity": "Zbalansowana",
+    "streaming_enabled": True,
+    "show_provenance": True,
     "show_suggestions": True,
+    "context_messages": "16",
+    "memory_note": "Pamiętaj kontekst tej rozmowy; nie wymyślaj faktów spoza historii.",
+}
+
+_ON = "Włączone"
+_OFF = "Wyłączone"
+_BOOL_VALUES = (_ON, _OFF)
+
+_LENGTH_HINTS = {
+    "Krótka": "Odpowiadaj zwięźle, max kilka zdań.",
+    "Normalna": "Odpowiadaj normalną długością — jasno, bez lania wody.",
+    "Szczegółowa": "Możesz odpowiadać dłużej i dokładniej, z przykładami gdy pomaga.",
+}
+_CREATIVITY_HINTS = {
+    "Precyzyjna": "Bądź precyzyjny i ostrożny; unikaj spekulacji.",
+    "Zbalansowana": "Balansuj precyzję z naturalnym stylem.",
+    "Kreatywna": "Możesz być bardziej kreatywny i obrazowy, nadal trzymając się faktów.",
+}
+_LANGUAGE_HINTS = {
+    "Polski": "Zawsze odpowiadaj po polsku.",
+    "English": "Always reply in English.",
+    "Auto": "Odpowiadaj w języku ostatniej wiadomości użytkownika.",
 }
 
 SUGGESTION_PROMPTS = (
@@ -377,15 +405,25 @@ KV = r"""
                     font_size: "12sp"
                     halign: "left"
                     text_size: self.size
-                TextInput:
-                    id: api_key
-                    multiline: False
-                    password: True
+                BoxLayout:
                     size_hint_y: None
                     height: dp(42)
-                    foreground_color: C_TEXT
-                    background_color: C_PANEL
-                    hint_text: "Pozostaw puste, jeśli serwer jest otwarty"
+                    spacing: dp(6)
+                    TextInput:
+                        id: api_key
+                        multiline: False
+                        password: True
+                        foreground_color: C_TEXT
+                        background_color: C_PANEL
+                        hint_text: "Pozostaw puste, jeśli serwer jest otwarty"
+                    Button:
+                        id: toggle_key_btn
+                        text: "Pokaż"
+                        size_hint_x: None
+                        width: dp(72)
+                        background_normal: ""
+                        background_color: C_PANEL
+                        on_release: app.toggle_api_key_visibility()
                 Label:
                     id: connection_status
                     text: root.connection_status
@@ -473,7 +511,157 @@ KV = r"""
                     height: dp(110)
                     foreground_color: C_TEXT
                     background_color: C_PANEL
-                    hint_text: "Np. odpowiadaj po polsku, unikaj lania wody…"
+                    hint_text: "Np. unikaj lania wody, używaj list…"
+                Label:
+                    text: "ODPOWIEDZI AI"
+                    size_hint_y: None
+                    height: dp(22)
+                    bold: True
+                    color: C_ACCENT
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Label:
+                    text: "Język"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Spinner:
+                    id: language
+                    text: "Polski"
+                    values: ("Polski", "English", "Auto")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: C_PANEL
+                    color: C_TEXT
+                Label:
+                    text: "Długość odpowiedzi"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Spinner:
+                    id: response_length
+                    text: "Normalna"
+                    values: ("Krótka", "Normalna", "Szczegółowa")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: C_PANEL
+                    color: C_TEXT
+                Label:
+                    text: "Kreatywność"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Spinner:
+                    id: creativity
+                    text: "Zbalansowana"
+                    values: ("Precyzyjna", "Zbalansowana", "Kreatywna")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: C_PANEL
+                    color: C_TEXT
+                Label:
+                    text: "Kontekst historii (ile wiadomości wysłać)"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Spinner:
+                    id: context_messages
+                    text: "16"
+                    values: ("8", "12", "16", "20")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: C_PANEL
+                    color: C_TEXT
+                Label:
+                    text: "Streaming na żywo"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Spinner:
+                    id: streaming_enabled
+                    text: "Włączone"
+                    values: ("Włączone", "Wyłączone")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: C_PANEL
+                    color: C_TEXT
+                Label:
+                    text: "Pokazuj źródło odpowiedzi (via model / local)"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Spinner:
+                    id: show_provenance
+                    text: "Włączone"
+                    values: ("Włączone", "Wyłączone")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: C_PANEL
+                    color: C_TEXT
+                Label:
+                    text: "Podpowiedzi na starcie czatu"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Spinner:
+                    id: show_suggestions
+                    text: "Włączone"
+                    values: ("Włączone", "Wyłączone")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: C_PANEL
+                    color: C_TEXT
+                Label:
+                    text: "Pamięć rozmowy (doklejana do instrukcji)"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                TextInput:
+                    id: memory_note
+                    size_hint_y: None
+                    height: dp(72)
+                    foreground_color: C_TEXT
+                    background_color: C_PANEL
+                    hint_text: "Jak traktować kontekst historii…"
+                Button:
+                    text: "Przywróć domyślne ustawienia AI"
+                    size_hint_y: None
+                    height: dp(44)
+                    background_normal: ""
+                    background_color: C_PANEL
+                    on_release: app.reset_ai_defaults()
                 Label:
                     text: "ROZMOWY"
                     size_hint_y: None
@@ -843,7 +1031,12 @@ class NexusApp(App):
                 content = item.get("content") or ""
                 role = item.get("role") or "assistant"
                 provenance = (item.get("provenance") or "").strip()
-                if role == "assistant" and provenance and provenance not in content:
+                if (
+                    role == "assistant"
+                    and provenance
+                    and provenance not in content
+                    and self.settings.get("show_provenance", True)
+                ):
                     content = "{}\n\n· {}".format(content, provenance)
                 self.add_bubble(content, role)
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
@@ -925,6 +1118,18 @@ class NexusApp(App):
         else:
             bubble.text = text
 
+    @staticmethod
+    def _spinner_bool(value, default=True):
+        if value == _ON:
+            return True
+        if value == _OFF:
+            return False
+        return bool(default)
+
+    @staticmethod
+    def _bool_spinner(flag):
+        return _ON if flag else _OFF
+
     def open_settings(self):
         ids = self.settings_screen.ids
         ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
@@ -932,12 +1137,59 @@ class NexusApp(App):
         ids.custom_instructions.text = self.settings.get("custom_instructions", "")
         ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
         ids.api_key.text = self.settings.get("api_key", "")
+        ids.api_key.password = True
+        ids.toggle_key_btn.text = "Pokaż"
+        ids.language.text = self.settings.get("language", DEFAULT_SETTINGS["language"])
+        ids.response_length.text = self.settings.get(
+            "response_length", DEFAULT_SETTINGS["response_length"]
+        )
+        ids.creativity.text = self.settings.get("creativity", DEFAULT_SETTINGS["creativity"])
+        ids.context_messages.text = str(
+            self.settings.get("context_messages", DEFAULT_SETTINGS["context_messages"])
+        )
+        ids.streaming_enabled.text = self._bool_spinner(
+            self.settings.get("streaming_enabled", True)
+        )
+        ids.show_provenance.text = self._bool_spinner(
+            self.settings.get("show_provenance", True)
+        )
+        ids.show_suggestions.text = self._bool_spinner(
+            self.settings.get("show_suggestions", True)
+        )
+        ids.memory_note.text = self.settings.get(
+            "memory_note", DEFAULT_SETTINGS["memory_note"]
+        )
         ids.build_info.text = (
             "NEXUS AI v{} · pakiet app.nexusai\n"
             "Local Instant Brain · hedged free models · stream + cancel\n"
-            "Ustawienia zapisują się lokalnie na urządzeniu."
+            "Preferencje AI zapisują się lokalnie (nie zmieniają sekretów serwera)."
         ).format(__version__)
         self.sm.current = "settings"
+
+    def toggle_api_key_visibility(self):
+        field = self.settings_screen.ids.api_key
+        btn = self.settings_screen.ids.toggle_key_btn
+        field.password = not field.password
+        btn.text = "Pokaż" if field.password else "Ukryj"
+
+    def reset_ai_defaults(self):
+        """Restore typical AI knobs without wiping connection URL/key."""
+        for key in (
+            "personality",
+            "custom_instructions",
+            "language",
+            "response_length",
+            "creativity",
+            "streaming_enabled",
+            "show_provenance",
+            "show_suggestions",
+            "context_messages",
+            "memory_note",
+        ):
+            self.settings[key] = DEFAULT_SETTINGS[key]
+        self.persist()
+        self.open_settings()
+        self.settings_screen.connection_status = "Przywrócono domyślne preferencje AI."
 
     def save_settings(self, stay=False):
         ids = self.settings_screen.ids
@@ -953,12 +1205,30 @@ class NexusApp(App):
                 "Uwaga HTTP",
                 "Produkcja wymaga HTTPS. Cleartext jest dozwolony tylko dla emulatora/localhost.",
             )
+        context = ids.context_messages.text.strip()
+        if context not in ("8", "12", "16", "20"):
+            context = "16"
         self.settings.update({
             "assistant_name": name,
             "personality": ids.personality.text,
             "custom_instructions": ids.custom_instructions.text.strip()[:2000],
             "api_url": url,
             "api_key": ids.api_key.text.strip()[:256],
+            "language": ids.language.text if ids.language.text in _LANGUAGE_HINTS else "Polski",
+            "response_length": (
+                ids.response_length.text
+                if ids.response_length.text in _LENGTH_HINTS
+                else "Normalna"
+            ),
+            "creativity": (
+                ids.creativity.text if ids.creativity.text in _CREATIVITY_HINTS else "Zbalansowana"
+            ),
+            "context_messages": context,
+            "streaming_enabled": self._spinner_bool(ids.streaming_enabled.text, True),
+            "show_provenance": self._spinner_bool(ids.show_provenance.text, True),
+            "show_suggestions": self._spinner_bool(ids.show_suggestions.text, True),
+            "memory_note": ids.memory_note.text.strip()[:500]
+            or DEFAULT_SETTINGS["memory_note"],
         })
         self.persist()
         self.chat_screen.ids.header_title.text = name
@@ -1139,7 +1409,9 @@ class NexusApp(App):
         if local is not None and (local.get("answer") or "").strip():
             answer = local["answer"].strip()
             provenance = "via local:instant · 0 quota"
-            display = "{}\n\n· {}".format(answer, provenance)
+            display = answer
+            if self.settings.get("show_provenance", True):
+                display = "{}\n\n· {}".format(answer, provenance)
             self.add_bubble(display, "assistant")
             self.active.setdefault("messages", []).append(
                 {"role": "assistant", "content": answer, "provenance": provenance}
@@ -1167,14 +1439,49 @@ class NexusApp(App):
             headers["X-Nexus-Api-Key"] = api_key
         return headers
 
+    def _context_limit(self):
+        try:
+            value = int(str(self.settings.get("context_messages", HISTORY_SEND_LIMIT)))
+        except (TypeError, ValueError):
+            value = HISTORY_SEND_LIMIT
+        return max(4, min(value, 20))
+
+    def _compose_instructions(self):
+        """Fold typical AI preferences into custom_instructions (backend-compatible)."""
+        parts = []
+        custom = (self.settings.get("custom_instructions") or "").strip()
+        if custom:
+            parts.append(custom)
+        language = self.settings.get("language", "Polski")
+        parts.append(_LANGUAGE_HINTS.get(language, _LANGUAGE_HINTS["Polski"]))
+        length = self.settings.get("response_length", "Normalna")
+        parts.append(_LENGTH_HINTS.get(length, _LENGTH_HINTS["Normalna"]))
+        creativity = self.settings.get("creativity", "Zbalansowana")
+        parts.append(_CREATIVITY_HINTS.get(creativity, _CREATIVITY_HINTS["Zbalansowana"]))
+        memory = (self.settings.get("memory_note") or "").strip()
+        if memory:
+            parts.append(memory)
+        return "\n".join(parts)[:2000]
+
     def _chat_payload(self, message):
-        history = (self.active.get("messages") or [])[-HISTORY_SEND_LIMIT:]
+        history = (self.active.get("messages") or [])[-self._context_limit():]
+        # Strip client-only provenance before sending to the API.
+        clean_history = []
+        for item in history:
+            if not isinstance(item, dict):
+                continue
+            clean_history.append(
+                {
+                    "role": item.get("role"),
+                    "content": item.get("content"),
+                }
+            )
         return {
             "message": message,
-            "history": history,
+            "history": clean_history,
             "assistant_name": self.settings.get("assistant_name", "NEXUS"),
             "personality": self.settings.get("personality", DEFAULT_SETTINGS["personality"]),
-            "custom_instructions": self.settings.get("custom_instructions", ""),
+            "custom_instructions": self._compose_instructions(),
         }
 
     def _request_reply(self, message):
@@ -1188,11 +1495,13 @@ class NexusApp(App):
         payload = self._chat_payload(message)
         headers = self._auth_headers()
         try:
-            answer = self._request_stream(base, payload, headers)
+            answer = None
+            if self.settings.get("streaming_enabled", True):
+                answer = self._request_stream(base, payload, headers)
             if self._cancel_event.is_set():
                 return
             if not answer:
-                # Classic /chat fallback when stream endpoint is missing.
+                # Classic /chat when streaming off or endpoint missing.
                 Clock.schedule_once(
                     lambda _dt: setattr(
                         self.chat_screen, "status_text", "Odpowiedź (bez streamu)..."
@@ -1328,7 +1637,7 @@ class NexusApp(App):
                     self._last_provenance = "via local:instant · 0 quota"
                 if final_reply:
                     shown = final_reply
-                    if self._last_provenance:
+                    if self._last_provenance and self.settings.get("show_provenance", True):
                         shown = "{}\n\n· {}".format(final_reply, self._last_provenance)
                     Clock.schedule_once(
                         lambda _dt, t=shown: self._replace_stream_bubble(t),
@@ -1369,7 +1678,11 @@ class NexusApp(App):
         self.request_in_progress = False
         self._set_cancel_enabled(False)
         display = answer
-        if self._last_provenance and self._last_provenance not in answer:
+        if (
+            self.settings.get("show_provenance", True)
+            and self._last_provenance
+            and self._last_provenance not in answer
+        ):
             display = "{}\n\n· {}".format(answer, self._last_provenance)
         # If we already streamed into a bubble, don't duplicate it.
         if self._stream_bubble is not None:
