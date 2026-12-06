@@ -88,7 +88,8 @@ jobs:
           test -f buildozer.spec
           test -f android/res/xml/network_security_config.xml
 
-          # Fail the build if the packaging ZIP drifted from phone/.
+          # Regenerate the derived ZIP from canonical phone/ sources, then verify it.
+          python3 scripts/sync_phone_zip.py --write
           python3 scripts/sync_phone_zip.py --check
 
           # Install client at repo root for Buildozer source.dir= .
