@@ -136,8 +136,23 @@ jobs:
           test -n "$AAPT"
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
-          echo "$BADGING" | grep -F "package: name='org.example.nexusai'"
+          echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
+          # Structural smoke checks (not a device emulator run).
+          python - <<'PY'
+          import io, tarfile, zipfile
+          from pathlib import Path
+          apk = next(Path("bin").glob("*.apk"))
+          with zipfile.ZipFile(apk) as zf:
+              names = zf.namelist()
+              assert "AndroidManifest.xml" in names
+              private = zf.read("assets/private.tar")
+          with tarfile.open(fileobj=io.BytesIO(private), mode="r:*") as tar:
+              members = [m.name for m in tar.getmembers()]
+          leaked = [n for n in members if n.startswith(("backend/", "nexus_core/", "tests/"))]
+          assert not leaked, leaked
+          print("APK structural smoke checks passed")
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

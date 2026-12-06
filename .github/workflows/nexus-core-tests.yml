@@ -56,12 +56,21 @@ jobs:
               "GROQ_API_KEY",
               "CLOUDFLARE_API_TOKEN",
               "NEXUS_JUDGE_PROVIDER",
+              "NEXUS_API_KEY",
+              "NEXUS_RATE_LIMIT_PER_MINUTE",
           }
           missing = required - keys
           assert not missing, missing
 
           example = Path(".env.example").read_text(encoding="utf-8")
-          for key in ("NEXUS_FREE_MODELS", "NEXUS_JUDGE_PROVIDER", "GROQ_API_KEY", "CLOUDFLARE_API_TOKEN"):
+          for key in (
+              "NEXUS_FREE_MODELS",
+              "NEXUS_JUDGE_PROVIDER",
+              "GROQ_API_KEY",
+              "CLOUDFLARE_API_TOKEN",
+              "NEXUS_API_KEY",
+              "NEXUS_RATE_LIMIT_PER_MINUTE",
+          ):
               assert re.search(rf"^{key}=", example, flags=re.M), key
           assert "OPENAI_API_KEY" not in example
           print("render.yaml / .env.example checks passed")

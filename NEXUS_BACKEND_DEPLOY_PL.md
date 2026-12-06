@@ -73,6 +73,8 @@ Dodatkowo:
 - `GROQ_API_KEY`: klucz z konta Groq pozostającego na Free Tier, bez metody płatności.
 - `CLOUDFLARE_API_TOKEN`: token Cloudflare z uprawnieniem Workers AI. Konto ma pozostać na Workers Free.
 - `NEXUS_JUDGE_PROVIDER`: `groq-oss-120b`.
+- `NEXUS_API_KEY` (opcjonalnie): gdy ustawiony, `/chat` wymaga nagłówka `X-Nexus-Api-Key` (to samo pole w ustawieniach APK). Puste = dostęp bez klucza, kompatybilny ze starymi instalacjami.
+- `NEXUS_RATE_LIMIT_PER_MINUTE`: limit żądań `/chat` na IP (domyślnie `30`).
 
 Wartości `YOUR_ACCOUNT_ID` nie wolno zostawić bez zastąpienia prawdziwym identyfikatorem konta Cloudflare. Kluczy API nie wysyła się w rozmowie ani nie zapisuje w plikach repozytorium.
 

@@ -276,10 +276,16 @@ class NexusCore:
             )
             synthesis_model = judge.name
         except Exception as exc:
-            # Keep the best available model answer visible if the judge is rate-limited.
-            final_answer = answers[0]["answer"]
+            # If synthesis fails, keep the most substantive successful answer
+            # (not merely the first provider in configuration order).
+            fallback = max(answers, key=lambda item: len((item.get("answer") or "").strip()))
+            final_answer = fallback["answer"]
             synthesis_model = None
-            errors.append({"model": "nexus-synthesis", "error": str(exc)})
+            errors.append({
+                "model": "nexus-synthesis",
+                "error": str(exc),
+                "fallback_model": fallback["model"],
+            })
 
         return {
             "answer": final_answer,

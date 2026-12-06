@@ -112,19 +112,22 @@ class NexusCoreTests(unittest.TestCase):
         self.assertIn("Odpowiadaj krótko", calls[0][1][0]["content"])
         self.assertIn("poprzednia wiadomość", calls[-1][1][1]["content"])
 
-    def test_keeps_first_model_answer_when_synthesis_fails(self):
+    def test_keeps_most_substantive_answer_when_synthesis_fails(self):
         core = NexusCore([self.provider("one"), self.provider("two")])
 
         def fake_chat(provider, messages, max_tokens):
             if "modułem syntezy" in messages[0]["content"].lower():
                 raise NexusCoreError("judge rate limited")
-            return "Odpowiedź " + provider.name
+            if provider.name == "one":
+                return "krótko"
+            return "To jest wyraźnie dłuższa i bardziej kompletna odpowiedź modelu two"
 
         core._chat_completion = fake_chat
         result = asyncio.run(core.answer("Pytanie testowe"))
-        self.assertEqual(result["answer"], "Odpowiedź one")
+        self.assertIn("dłuższa", result["answer"])
         self.assertIsNone(result["synthesis_model"])
         self.assertEqual(result["errors"][-1]["model"], "nexus-synthesis")
+        self.assertEqual(result["errors"][-1]["fallback_model"], "two")
 
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])

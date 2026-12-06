@@ -1,10 +1,10 @@
-import asyncio
 import unittest
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
-from backend.app import ChatRequest, chat
+from backend.app import app, get_nexus_core
+from backend.security import _RATE_EVENTS
 
 
 class FakeNexusCore:
@@ -30,27 +30,39 @@ class FakeNexusCore:
 
 
 class BackendAppTests(unittest.TestCase):
+    def setUp(self):
+        get_nexus_core.cache_clear()
+        _RATE_EVENTS.clear()
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        get_nexus_core.cache_clear()
+        _RATE_EVENTS.clear()
+
     def test_chat_passes_history_personality_and_current_question_to_core(self):
         fake = FakeNexusCore()
-        body = ChatRequest(
-            message="Co dalej?",
-            history=[
-                {"role": "user", "content": "Cześć"},
-                {"role": "assistant", "content": "Hej"},
-                {"role": "user", "content": "Co dalej?"},
-            ],
-            assistant_name="NEXUS",
-            personality="Spokojny i konkretny",
-            custom_instructions="Bez lania wody",
-        )
-
         with patch("backend.app.get_nexus_core", return_value=fake):
-            response = asyncio.run(chat(body))
+            response = self.client.post(
+                "/chat",
+                json={
+                    "message": "Co dalej?",
+                    "history": [
+                        {"role": "user", "content": "Cześć"},
+                        {"role": "assistant", "content": "Hej"},
+                        {"role": "user", "content": "Co dalej?"},
+                    ],
+                    "assistant_name": "NEXUS",
+                    "personality": "Spokojny i konkretny",
+                    "custom_instructions": "Bez lania wody",
+                },
+            )
 
-        self.assertEqual(response.reply, "Jedna końcowa odpowiedź")
-        self.assertEqual(response.models_used, ["groq", "cloudflare"])
-        self.assertEqual(len(response.model_answers), 2)
-        self.assertEqual(response.synthesis_model, "groq")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["reply"], "Jedna końcowa odpowiedź")
+        self.assertEqual(payload["models_used"], ["groq", "cloudflare"])
+        self.assertEqual(len(payload["model_answers"]), 2)
+        self.assertEqual(payload["synthesis_model"], "groq")
         self.assertEqual(fake.call["question"], "Co dalej?")
         self.assertIn("user: Cześć", fake.call["context"])
         self.assertIn("assistant: Hej", fake.call["context"])
@@ -59,11 +71,9 @@ class BackendAppTests(unittest.TestCase):
         self.assertIn("Bez lania wody", fake.call["instructions"])
 
     def test_missing_free_model_configuration_returns_503(self):
-        body = ChatRequest(message="Test")
         with patch("backend.app.get_nexus_core", side_effect=ValueError("not configured")):
-            with self.assertRaises(HTTPException) as error:
-                asyncio.run(chat(body))
-        self.assertEqual(error.exception.status_code, 503)
+            response = self.client.post("/chat", json={"message": "Test"})
+        self.assertEqual(response.status_code, 503)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 [app]
 title = NEXUS AI
 package.name = nexusai
-package.domain = org.example
+package.domain = app.nexusai
 source.dir = .
 source.include_exts = py,kv,png,jpg,json
 source.exclude_dirs = backend,nexus_core,tests,.github,.buildozer,.venv,android

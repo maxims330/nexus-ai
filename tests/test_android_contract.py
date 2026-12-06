@@ -39,6 +39,10 @@ class AndroidClientContractTests(unittest.TestCase):
         self.assertIn("request_in_progress", self.main_source)
         self.assertIn("CHAT_TIMEOUT_SECONDS = 120", self.main_source)
 
+    def test_client_can_send_optional_backend_api_key_header(self):
+        self.assertIn("X-Nexus-Api-Key", self.main_source)
+        self.assertIn('"api_key"', self.main_source)
+
     def test_zip_does_not_embed_openai_backend(self):
         openai_files = [
             name for name in self.zip_names
