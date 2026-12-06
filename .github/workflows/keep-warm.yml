@@ -1,0 +1,40 @@
+# Optional: ping Render /health every 10 minutes so Free tier does not sleep.
+# Requires repo secret NEXUS_BACKEND_HEALTH_URL = https://<service>.onrender.com
+# (base URL or .../health). If the secret is missing, the job skips (no failure).
+# Cost: keeps one Free web service awake (~720 instance-hours/month). Suspend any
+# older unused Render service first so you stay under the ~750h Free cap.
+
+name: Keep-warm NEXUS backend
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nexus-keep-warm
+  cancel-in-progress: true
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Checkout keep-warm script
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/keep_warm.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Ping /health
+        env:
+          NEXUS_BACKEND_HEALTH_URL: ${{ secrets.NEXUS_BACKEND_HEALTH_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NEXUS_BACKEND_HEALTH_URL}" ]; then
+            echo "Secret NEXUS_BACKEND_HEALTH_URL is empty — skip (set it after Render deploy)."
+            exit 0
+          fi
+          chmod +x scripts/keep_warm.sh
+          ./scripts/keep_warm.sh "${NEXUS_BACKEND_HEALTH_URL}"
