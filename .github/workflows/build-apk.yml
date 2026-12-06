@@ -95,9 +95,14 @@ jobs:
           # Never use no-clobber copy here — it can keep a stale main.py forever.
           cp -f phone/main.py ./main.py
           cp -f phone/local_brain.py ./local_brain.py
-          mkdir -p assets
+          cp -f phone/appearance.py ./appearance.py
+          mkdir -p assets/fonts
           cp -f phone/assets/nexus_icon.png assets/nexus_icon.png
           cp -f phone/assets/nexus_presplash.png assets/nexus_presplash.png
+          cp -f phone/assets/icon.png assets/icon.png
+          cp -f phone/assets/fonts/Inter-Regular.ttf assets/fonts/Inter-Regular.ttf
+          cp -f phone/assets/fonts/Inter-SemiBold.ttf assets/fonts/Inter-SemiBold.ttf
+          cp -f phone/assets/fonts/JetBrainsMono-Regular.ttf assets/fonts/JetBrainsMono-Regular.ttf
 
           # Prove which commit/source fed the APK.
           {
@@ -110,13 +115,13 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
-          grep -q "version = 0.3.1" buildozer.spec
-          grep -q '__version__ = "0.3.1"' main.py
+          grep -q "version = 0.3.2" buildozer.spec
+          grep -q '__version__ = "0.3.2"' main.py
           grep -q '/chat/stream' main.py
           grep -q 'cancel_generation' main.py
           grep -q 'try_local_answer' main.py
           test -f local_brain.py
-          python -m py_compile main.py local_brain.py
+          python -m py_compile main.py local_brain.py appearance.py
 
           # Keep extract leftovers out of the APK payload.
           rm -rf _nexus_source
@@ -163,7 +168,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.3\.1'"
+          echo "$BADGING" | grep -E "versionName='0\.3\.2'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
           # Structural smoke checks (not a device emulator run).
           python - <<'PY'
@@ -185,7 +190,7 @@ jobs:
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
           for needle in (
-              "0.3.1",
+              "0.3.2",
               "/chat/stream",
               "cancel_generation",
               "SplashScreen",

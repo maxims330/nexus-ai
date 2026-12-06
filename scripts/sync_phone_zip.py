@@ -20,10 +20,14 @@ ZIP_PATH = ROOT / "nexus_ai_phone_build.zip"
 INCLUDE = [
     "main.py",
     "local_brain.py",
+    "appearance.py",
     "requirements.txt",
     "assets/nexus_icon.png",
     "assets/nexus_presplash.png",
     "assets/icon.png",
+    "assets/fonts/Inter-Regular.ttf",
+    "assets/fonts/Inter-SemiBold.ttf",
+    "assets/fonts/JetBrainsMono-Regular.ttf",
 ]
 
 
