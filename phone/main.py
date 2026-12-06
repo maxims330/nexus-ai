@@ -797,7 +797,8 @@ KV = r"""
                     id: models_status
                     text: "Modele AI: nie sprawdzono (Testuj połączenie)"
                     size_hint_y: None
-                    height: dp(88)                    color: app.c_muted
+                    height: dp(88)
+                    color: app.c_muted
                     font_size: "12sp"
                     halign: "left"
                     text_size: self.size
@@ -1596,7 +1597,8 @@ class NexusApp(App):
                     models_ready = bool(
                         payload.get("models_ready", payload.get("models_configured"))
                     )
-                except Exception:                    payload = {}
+                except Exception:
+                    payload = {}
                 if isinstance(cooling, int) and cooling > 0:
                     self._last_cooling = cooling
                     msg = "Online · {} model(e) na cooldown".format(cooling)
@@ -2395,7 +2397,8 @@ class NexusApp(App):
             PINNED_FACTS_FILE.write_text(
                 json.dumps(self.settings.get("pinned_facts") or "", ensure_ascii=False),
                 encoding="utf-8",
-            )        except OSError:
+            )
+        except OSError:
             pass
         self.chat_screen.ids.header_title.text = name
         self.chat_screen.status_text = "Ustawienia zapisane"
