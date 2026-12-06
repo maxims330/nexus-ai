@@ -21,6 +21,7 @@ INCLUDE = [
     "main.py",
     "local_brain.py",
     "appearance.py",
+    "text_format.py",
     "requirements.txt",
     "assets/fonts/Inter-Regular.ttf",
     "assets/fonts/Inter-SemiBold.ttf",
