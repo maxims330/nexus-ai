@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
+from typing import Annotated
 import asyncio
 import json
 import os
@@ -387,7 +388,7 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
 
 class GhostDiagnosticsRequest(BaseModel):
     summary: str = Field(min_length=1, max_length=2000)
-    evidence: list[str] = Field(default_factory=list, max_length=8)
+    evidence: list[Annotated[str, Field(max_length=4000)]] = Field(default_factory=list, max_length=8)
 
 
 @app.post("/ghost/diagnose")
