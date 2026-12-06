@@ -33,11 +33,9 @@ No paid fallback. Free quotas still exist — hedging and cooldown only reduce h
 - Ghost Hand and the alternate phone UIs live on other branches. They are separate integrations.
 - `render.yaml` only describes a free Render service. It does not deploy anything by itself.
 - CI checks the APK package structure. It does not boot an emulator.
-- `/chat/stream` is still missing on the hardened backend (phone client falls back to classic `/chat`).
 
 ## Next steps
 
 1. Confirm the APK workflow produces `bin/*.apk` with build-tools 35.0.0 pinned.
 2. Create the Render Blueprint from `render.yaml`, set the six-model secrets, and check HTTPS `/health`.
 3. Put that HTTPS URL in the Android app settings. Add the optional access key only if `NEXUS_API_KEY` is set.
-4. Port `/chat/stream` so progressive bubbles on the phone have a real server.
