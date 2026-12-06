@@ -10,11 +10,11 @@ class RepoConfigTests(unittest.TestCase):
     def test_versions_match_and_android_sdk_is_pinned(self):
         spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
         app = (ROOT / "backend" / "app.py").read_text(encoding="utf-8")
-        self.assertIn("version = 0.2.1", spec)
+        self.assertIn("version = 0.2.4", spec)
         self.assertIn('APP_VERSION = "0.2.1"', app)
         self.assertIn("package.domain = app.nexusai", spec)
         self.assertIn("android.skip_update = True", spec)
-        self.assertIn("source.exclude_dirs = backend,nexus_core,tests,.github,.buildozer,.venv,android", spec)
+        self.assertIn("source.exclude_dirs = backend,nexus_core,nexus_ghost,tests,.github,.buildozer,.venv,scripts,_nexus_source", spec)
         workflow = (ROOT / ".github" / "workflows" / "build-apk.yml").read_text(encoding="utf-8")
         self.assertIn("build-tools;35.0.0", workflow)
         self.assertIn('python-version: "3.11"', workflow)
