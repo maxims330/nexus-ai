@@ -26,7 +26,7 @@ _NEXUS_CONTEXT_RE = re.compile(
     r"(?i)\b(?:nexus(?:[-_ ]?ai)?|nexus[-_ ]?ui)\b"
 )
 _SOFTWARE_SCOPE_RE = re.compile(
-    r"(?i)\b(?:nexus\w*|aplikacj\w*|apk|android|backend\w*|serwer\w*|"
+    r"(?i)\b(?:aplikacj\w*|apk|android|backend\w*|serwer\w*|"
     r"repo(?:zytorium)?|projekt\w*|kod(?:zie|u)?|czat\w*|"
     r"workflow|build(?:zie|a)?|api|program(?:u|ie)?)\b"
 )
