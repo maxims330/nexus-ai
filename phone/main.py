@@ -1361,7 +1361,7 @@ class NexusApp(App):
                     lambda _dt, s=msg, l=link, m=models_line: self._set_connection_ui(s, l, m),
                     0,
                 )
-        except requests.RequestException:
+        except (requests.RequestException, ValueError):
             Clock.schedule_once(
                 lambda _dt: self._set_connection_ui(
                     "Offline / cold start — Local Brain działa lokalnie",
