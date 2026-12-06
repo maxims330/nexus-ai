@@ -16,7 +16,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.3.1"', text)
+        self.assertIn('__version__ = "0.3.2"', text)
         self.assertIn("/chat/stream", text)
         self.assertIn("_request_stream", text)
         self.assertIn("version_label", text)
@@ -46,7 +46,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = org.example", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.3.1", text)
+        self.assertIn("version = 0.3.2", text)
         self.assertIn("icon.filename", text)
         self.assertIn("presplash.filename", text)
         self.assertIn("nexus_icon.png", text)
