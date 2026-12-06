@@ -30,6 +30,7 @@ class GhostIntentTests(unittest.TestCase):
             "Backend NEXUS nie działa",
             "NEXUS, napraw crash w APK",
             "NEXUS, proszę naprawić problem w workflow build",
+            "NEXUS proszę naprawić aplikację",
         )
         for message in repairs:
             with self.subTest(message=message):
