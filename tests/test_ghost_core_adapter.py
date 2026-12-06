@@ -5,7 +5,7 @@ from nexus_ghost.core_adapter import CoreAdapterError, answer_with_core
 
 class FakeCore:
     def __init__(self, result=None):
-        self.result = result or {"answer": "  gotowe  "}
+        self.result = {"answer": "  gotowe  "} if result is None else result
         self.calls = []
 
     async def answer(self, question, *, context="", instructions="", quality="fast"):
