@@ -10,41 +10,41 @@ import re
 
 
 _PLAN_CONFIRMATION_RE = re.compile(
-    r"(?<!\\w)(?:potwierdź|potwierdz|confirm)\\s+plan_id\\s*[:=]\\s*[0-9a-f]{8,64}(?!\\w)",
+    r"(?<!\w)(?:potwierdź|potwierdz|confirm)\s+plan_id\s*[:=]\s*[0-9a-f]{8,64}(?!\w)",
     re.IGNORECASE,
 )
 _CAPABILITY_RE = re.compile(
-    r"(?is)\\b(?:ghost\\s*hand|auto[- ]?napraw(?:a|y|ę|ie|ianie)?|"
-    r"automatyczn(?:a|ą|e)\\s+napraw(?:a|ę|ianie))\\b"
+    r"(?is)\b(?:ghost\s*hand|auto[- ]?napraw(?:a|y|ę|ie|ianie)?|"
+    r"automatyczn(?:a|ą|e)\s+napraw(?:a|ę|ianie))\b"
 )
 _CAPABILITY_QUESTION_RE = re.compile(
-    r"(?is)\\b(?:czy|co|jak|jakie|masz|potrafisz|możesz|mozesz|"
-    r"działa|dziala|umie|robi)\\b"
+    r"(?is)\b(?:czy|co|jak|jakie|masz|potrafisz|możesz|mozesz|"
+    r"działa|dziala|umie|robi)\b"
 )
 _SOFTWARE_SCOPE_RE = re.compile(
-    r"(?i)\\b(?:nexus|aplikacj\\w*|apk|android|backend|serwer|"
+    r"(?i)\b(?:nexus|aplikacj\w*|apk|android|backend|serwer|"
     r"repo(?:zytorium)?|projekt(?:u)?|kod(?:zie|u)?|czat(?:u)?|"
-    r"workflow|build(?:zie|a)?|api|program(?:u|ie)?)\\b"
+    r"workflow|build(?:zie|a)?|api|program(?:u|ie)?)\b"
 )
 _REPAIR_COMMAND_RE = re.compile(
-    r"(?i)(?:^|[.!?,;:]\\s*)(?:(?:proszę|prosze)\\s+)?"
-    r"(?:napraw(?:ić|ic)?|usuń\\s+błąd|usun\\s+blad|"
-    r"fix(?:\\s+the)?\\s+(?:bug|error))\\b"
-    r"|\\bchcę\\s+żebyś\\s+napraw(?:ił|iła|ić)\\b"
-    r"|\\bchce\\s+zebys\\s+napraw(?:il|ila|ic)\\b"
+    r"(?i)(?:^|[.!?,;:]\s*)(?:(?:proszę|prosze)\s+)?"
+    r"(?:napraw(?:ić|ic)?|usuń\s+błąd|usun\s+blad|"
+    r"fix(?:\s+the)?\s+(?:bug|error))\b"
+    r"|\bchcę\s+żebyś\s+napraw(?:ił|iła|ić)\b"
+    r"|\bchce\s+zebys\s+napraw(?:il|ila|ic)\b"
 )
 _REPAIR_CONTEXT_RE = re.compile(
-    r"(?i)\\b(?:błąd|blad|bug|error|crash|craszuje|wywala|"
-    r"nie\\s+działa|nie\\s+dziala|traceback|log(?:i|ów|ow)?)\\b"
+    r"(?i)\b(?:błąd|blad|bug|error|crash|craszuje|wywala|"
+    r"nie\s+działa|nie\s+dziala|traceback|log(?:i|ów|ow)?)\b"
 )
 _FEATURE_ACTION_RE = re.compile(
-    r"(?i)\\b(?:dodaj|stwórz|stworz|utwórz|utworz|zaimplementuj|"
-    r"zaprogramuj|rozbuduj|implement|create|build)\\b"
+    r"(?i)\b(?:dodaj|stwórz|stworz|utwórz|utworz|zaimplementuj|"
+    r"zaprogramuj|rozbuduj|implement|create|build)\b"
 )
 _FEATURE_TARGET_RE = re.compile(
-    r"(?i)\\b(?:funkcj\\w*|moduł\\w*|modul\\w*|endpoint\\w*|"
-    r"integracj\\w*|ekran\\w*|przycisk\\w*|narzędzi\\w*|"
-    r"narzedzi\\w*|feature\\w*|module\\w*|api)\\b"
+    r"(?i)\b(?:funkcj\w*|moduł\w*|modul\w*|endpoint\w*|"
+    r"integracj\w*|ekran\w*|przycisk\w*|narzędzi\w*|"
+    r"narzedzi\w*|feature\w*|module\w*|api)\b"
 )
 
 
