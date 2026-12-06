@@ -79,6 +79,21 @@ class RepoConfigTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("OPENAI_API_KEY", readme)
 
+    def test_keep_warm_helper_and_optional_workflow_exist(self):
+        script = ROOT / "scripts" / "keep_warm.sh"
+        self.assertTrue(script.is_file())
+        text = script.read_text(encoding="utf-8")
+        self.assertIn("/health", text)
+        self.assertIn("https://", text)
+        self.assertIn("NEXUS_BACKEND_URL", text)
+
+        workflow = (ROOT / ".github" / "workflows" / "keep-warm.yml").read_text(encoding="utf-8")
+        self.assertIn("NEXUS_BACKEND_HEALTH_URL", workflow)
+        self.assertIn("*/10 * * * *", workflow)
+        self.assertIn("scripts/keep_warm.sh", workflow)
+        deploy = (ROOT / "NEXUS_BACKEND_DEPLOY_PL.md").read_text(encoding="utf-8")
+        self.assertIn("keep_warm.sh", deploy)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,21 @@
 
 Render Free usypia usługę po 15 minutach bez ruchu. Pierwsze zapytanie po uśpieniu może czekać około minuty na uruchomienie. Darmowy plan ma też limit 750 godzin pracy usługi na miesiąc. Nie podpinamy płatności i nie przełączamy na płatny plan.
 
+### Keep-warm (mniej czekania, nadal za darmo)
+
+Po wdrożeniu pinguj `GET /health` co ~10 minut, żeby usługa nie zasypiała:
+
+```bash
+NEXUS_BACKEND_URL=https://<twoja-usluga>.onrender.com ./scripts/keep_warm.sh
+```
+
+Albo włącz workflow `.github/workflows/keep-warm.yml`: w sekretach repo ustaw `NEXUS_BACKEND_HEALTH_URL` na ten sam adres (bazowy albo `.../health`). Bez sekretu job się pomija.
+
+Uwagi:
+- Keep-warm 24/7 ≈ 720 h/mies. na jednej usłudze Free — mieści się w limicie ~750 h.
+- **Zawieś / usuń starą zbędną usługę** (np. poprzedni region frankfurt), inaczej dwie instancje zjedzą limit.
+- Skrypt wymaga HTTPS; nie wklejaj kluczy API do crona.
+
 ## Przygotowane wdrożenie
 
 Plik `render.yaml` definiuje:

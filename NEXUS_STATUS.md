@@ -33,9 +33,12 @@ No paid fallback. Free quotas still exist — hedging and cooldown only reduce h
 - Ghost Hand and the alternate phone UIs live on other branches. They are separate integrations.
 - `render.yaml` only describes a free Render service. It does not deploy anything by itself.
 - CI checks the APK package structure. It does not boot an emulator.
+- Keep-warm helper (`scripts/keep_warm.sh` / workflow) lands via PR when merged; enable after Render deploy.
 
 ## Next steps
 
 1. Confirm the APK workflow produces `bin/*.apk` with build-tools 35.0.0 pinned.
-2. Create the Render Blueprint from `render.yaml`, set the six-model secrets, and check HTTPS `/health`.
+2. Create the Render Blueprint from `render.yaml`, set the six-model / hedged secrets, and check HTTPS `/health`.
 3. Put that HTTPS URL in the Android app settings. Add the optional access key only if `NEXUS_API_KEY` is set.
+4. Enable keep-warm (`scripts/keep_warm.sh` or workflow secret `NEXUS_BACKEND_HEALTH_URL`); suspend any old unused Render service.
+5. Land restored phone client + stream/cancel UI (`#35`/`#36`) onto main after rebase.
