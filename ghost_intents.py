@@ -15,7 +15,8 @@ _PLAN_CONFIRMATION_RE = re.compile(
 )
 _CAPABILITY_RE = re.compile(
     r"(?is)\b(?:ghost\s*hand|auto[- ]?napraw(?:a|y|ę|ie|ianie)?|"
-    r"automatyczn(?:a|ą|e)\s+napraw(?:a|ę|ianie))\b"
+    r"automatyczn(?:a|ą|e)\s+napraw(?:a|ę|ianie)|"
+    r"samodzieln\w*.{0,60}(?:napraw|poprawiać\s+błędy|poprawiac\s+bledy))\b"
 )
 _CAPABILITY_QUESTION_RE = re.compile(
     r"(?is)\b(?:czy|co|jak|jakie|masz|potrafisz|możesz|mozesz|"
