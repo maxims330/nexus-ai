@@ -6,6 +6,12 @@
 - APK build CI: SUCCESS (`47587204664` cancelled by newer run; `47587397042` SUCCESS)
 - APK artifact downloaded and inspected: `nexusai-0.1.0-arm64-v8a-debug.apk` (~21 MB), no `backend/`/`nexus_core/` leakage
 
+## Verified on PR #31 (`8a1a063`)
+
+- Unit tests CI: SUCCESS (`47588917071`)
+- APK build CI: SUCCESS (`47588917066`)
+- APK artifact: `nexusai-0.2.1-arm64-v8a-debug.apk` (~21 MB), no `backend/`/`nexus_core/` leakage in package listing
+
 ## Integrated on NEXUS 2.0 branch
 
 - Multi-model parallel calls with local quality scoring and optional synthesis skip
