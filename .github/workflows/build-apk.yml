@@ -285,7 +285,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm || true
           sudo apt-get update
-          sudo apt-get install -y bridge-utils libpulse0 libglu1-mesa
+          sudo apt-get install -y bridge-utils libpulse0 libglu1-mesa python3-pil
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
