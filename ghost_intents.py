@@ -27,7 +27,7 @@ _NEXUS_CONTEXT_RE = re.compile(
 )
 _SOFTWARE_SCOPE_RE = re.compile(
     r"(?i)\b(?:aplikacj\w*|apk|android|backend\w*|serwer\w*|"
-    r"repo(?:zytorium)?|projekt\w*|kod(?:zie|u)?|czat\w*|"
+    r"repo(?:zytorium)?|projekt\w*|kod(?:zie|u)?|czat\w*|czac\w*|rozmow\w*|"
     r"workflow|build(?:zie|a)?|api|program(?:u|ie)?)\b"
 )
 _REPAIR_COMMAND_RE = re.compile(
