@@ -105,8 +105,8 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = org.example" buildozer.spec
-          grep -q "version = 0.3.0" buildozer.spec
-          grep -q '__version__ = "0.3.0"' main.py
+          grep -q "version = 0.3.1" buildozer.spec
+          grep -q '__version__ = "0.3.1"' main.py
           grep -q '/chat/stream' main.py
           python -m py_compile main.py
 
@@ -176,7 +176,7 @@ jobs:
           leaked = [n for n in members if n.startswith(("backend/", "nexus_core/", "tests/", "_nexus_source/"))]
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
-          for needle in ("0.3.0", "/chat/stream", "SplashScreen", "NexusAvatar", "conversations.json"):
+          for needle in ("0.3.1", "/chat/stream", "SplashScreen", "NexusAvatar", "conversations.json"):
               assert needle in text, needle
           # Icon must not be the tiny default-only payload we saw (~3KB mipmap).
           # Branded source icon is hashed into the build identity file.

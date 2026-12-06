@@ -1,4 +1,4 @@
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 import json
 import os
@@ -111,38 +111,43 @@ KV = r"""
 
 <SplashScreen>:
     name: "splash"
-    canvas.before:
-        Color:
-            rgba: C_BG
-        Rectangle:
-            pos: self.pos
-            size: self.size
+    CyberBackdrop:
+        id: backdrop
+        animated: True
     ScanOverlay:
         id: scan
         size_hint: 1, 1
     BoxLayout:
         orientation: "vertical"
         padding: dp(28)
-        spacing: dp(14)
+        spacing: dp(12)
         Widget:
-            size_hint_y: 0.22
+            size_hint_y: 0.18
+        Label:
+            text: "◈  SYSTEM BOOT"
+            color: C_CYAN
+            font_size: "11sp"
+            size_hint_y: None
+            height: dp(18)
+            opacity: 0
+            id: boot_tag
         NexusMark:
             id: mark
             size_hint: None, None
-            size: dp(112), dp(112)
+            size: dp(120), dp(120)
             pos_hint: {"center_x": 0.5}
         Label:
             id: brand
             text: "NEXUS"
-            font_size: "44sp"
+            font_size: "48sp"
             bold: True
             color: C_TEXT
             size_hint_y: None
-            height: dp(52)
+            height: dp(56)
             opacity: 0
         Label:
             id: tagline
-            text: "PERSONAL AI SYSTEM"
+            text: "CYBERNETIC PERSONAL AI"
             color: C_ACCENT_SOFT
             font_size: "13sp"
             size_hint_y: None
@@ -165,18 +170,15 @@ KV = r"""
             height: dp(20)
             opacity: 0
         Widget:
+            size_hint_y: 0.2
 
 <ChatScreen>:
     name: "chat"
     status_text: "Gotowy"
     link_status: "OFFLINE"
     models_expanded: False
-    canvas.before:
-        Color:
-            rgba: C_BG
-        Rectangle:
-            pos: self.pos
-            size: self.size
+    CyberBackdrop:
+        animated: False
     BoxLayout:
         orientation: "vertical"
         padding: dp(10)
@@ -327,12 +329,8 @@ KV = r"""
 
 <HistoryScreen>:
     name: "history"
-    canvas.before:
-        Color:
-            rgba: C_BG
-        Rectangle:
-            pos: self.pos
-            size: self.size
+    CyberBackdrop:
+        animated: False
     BoxLayout:
         orientation: "vertical"
         padding: dp(12)
@@ -362,12 +360,8 @@ KV = r"""
 
 <SettingsScreen>:
     name: "settings"
-    canvas.before:
-        Color:
-            rgba: C_BG
-        Rectangle:
-            pos: self.pos
-            size: self.size
+    CyberBackdrop:
+        animated: False
     ScrollView:
         do_scroll_x: False
         BoxLayout:
@@ -540,23 +534,116 @@ KV = r"""
 class ChatBubble(Label):
     role = StringProperty("assistant")
 
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.bind(texture_size=self._fit_height, width=self._fit_text)
+
+    def _fit_text(self, *_args):
+        self.text_size = (max(self.width - dp(24), 1), None)
+
+    def _fit_height(self, *_args):
+        self.height = self.texture_size[1] + dp(22)
+
+
+class CyberBackdrop(Widget):
+    """Deep-black cybernetic grid + vignette for chat/splash screens."""
+
+    animated = BooleanProperty(False)
+    phase = NumericProperty(0)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._grid_lines = []
+        self._diag = []
+        with self.canvas.before:
+            self._bg_c = Color(0.020, 0.020, 0.027, 1)
+            self._bg = Rectangle(pos=self.pos, size=self.size)
+            self._glow_c = Color(0.086, 0.051, 0.141, 0.55)
+            self._glow = Ellipse(pos=self.pos, size=self.size)
+            self._grid_c = Color(0.659, 0.333, 0.969, 0.07)
+            for _ in range(28):
+                line = Line(points=[0, 0, 0, 0], width=1)
+                self._grid_lines.append(line)
+            self._diag_c = Color(0.0, 0.898, 1.0, 0.04)
+            for _ in range(6):
+                line = Line(points=[0, 0, 0, 0], width=1)
+                self._diag.append(line)
+            self._frame_c = Color(0.659, 0.333, 0.969, 0.22)
+            self._frame = Line(rectangle=(0, 0, 10, 10), width=1.2)
+            self._scan_c = Color(0.659, 0.333, 0.969, 0.10)
+            self._scan = Rectangle(pos=self.pos, size=(10, 2))
+        self._tick = None
+        self.bind(pos=self._redraw, size=self._redraw, phase=self._redraw, animated=self._on_animated)
+        Clock.schedule_once(self._on_animated, 0)
+
+    def _on_animated(self, *_args):
+        if self._tick is not None:
+            Clock.unschedule(self._tick)
+            self._tick = None
+        if self.animated:
+            self._tick = Clock.schedule_interval(self._advance, 1 / 30.0)
+        else:
+            self.phase = 0
+
+    def _advance(self, dt):
+        self.phase = (self.phase + dt * 0.12) % 1.0
+
+    def _redraw(self, *_args):
+        x, y = self.pos
+        w, h = self.size
+        self._bg.pos = (x, y)
+        self._bg.size = (w, h)
+        # Soft violet bloom behind center / top
+        gw, gh = w * 1.2, h * 0.7
+        self._glow.pos = (x + (w - gw) / 2, y + h * 0.35)
+        self._glow.size = (gw, gh)
+        step = max(dp(28), min(w, h) / 14.0)
+        idx = 0
+        # vertical
+        vx = x
+        while vx <= x + w and idx < len(self._grid_lines):
+            self._grid_lines[idx].points = [vx, y, vx, y + h]
+            idx += 1
+            vx += step
+        # horizontal
+        hy = y
+        while hy <= y + h and idx < len(self._grid_lines):
+            self._grid_lines[idx].points = [x, hy, x + w, hy]
+            idx += 1
+            hy += step
+        while idx < len(self._grid_lines):
+            self._grid_lines[idx].points = [0, 0, 0, 0]
+            idx += 1
+        for i, line in enumerate(self._diag):
+            shift = (i * step * 2 + self.phase * w * 0.15) % (w + h)
+            line.points = [x + shift - h, y, x + shift, y + h]
+        inset = dp(8)
+        self._frame.rectangle = (x + inset, y + inset, max(w - 2 * inset, 1), max(h - 2 * inset, 1))
+        scan_y = y + (self.phase * h)
+        self._scan.pos = (x, scan_y)
+        self._scan.size = (w, dp(2))
+
 
 class ScanOverlay(Widget):
-    """Subtle horizontal scan line for splash / HUD atmosphere."""
+    """Bright boot scan beam for splash only."""
 
     offset = NumericProperty(0)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         with self.canvas:
-            self._c = Color(0.659, 0.333, 0.969, 0.18)
-            self._line = Rectangle(pos=self.pos, size=(self.width, dp(2)))
+            Color(0.659, 0.333, 0.969, 0.22)
+            self._line = Rectangle(pos=self.pos, size=(self.width, dp(3)))
+            Color(0.0, 0.898, 1.0, 0.12)
+            self._glow = Rectangle(pos=self.pos, size=(self.width, dp(10)))
         self.bind(pos=self._sync, size=self._sync, offset=self._sync)
 
     def _sync(self, *_args):
         y = self.y + (self.offset % max(self.height, 1))
         self._line.pos = (self.x, y)
-        self._line.size = (self.width, dp(2))
+        self._line.size = (self.width, dp(3))
+        self._glow.pos = (self.x, y - dp(4))
+        self._glow.size = (self.width, dp(12))
 
 
 class NexusMark(Widget):
@@ -765,26 +852,28 @@ class NexusApp(App):
         init_status = self.splash.ids.init_status
         version = self.splash.ids.version_label
         scan = self.splash.ids.scan
-        version.text = "SYSTEM v{}".format(__version__)
+        boot_tag = self.splash.ids.boot_tag
+        version.text = "BUILD {} · SECURE CHANNEL".format(__version__)
         steps = [
-            (0.0, "inicjalizacja rdzenia..."),
-            (0.35, "ładowanie interfejsu HUD..."),
-            (0.7, "łączenie z backendem..."),
-            (1.05, "system gotowy"),
+            (0.0, "inicjalizacja rdzenia neuralnego..."),
+            (0.3, "kalibracja warstwy HUD..."),
+            (0.6, "nawiązywanie łącza z backendem..."),
+            (0.95, "NEXUS gotowy"),
         ]
         if self._anim_allowed():
-            Animation(pulse=1.16, duration=0.5, t="out_quad").start(mark)
-            Animation(opacity=1, duration=0.4).start(brand)
-            Animation(opacity=1, duration=0.5).start(tagline)
+            Animation(pulse=1.18, duration=0.55, t="out_quad").start(mark)
+            Animation(opacity=1, duration=0.35).start(boot_tag)
+            Animation(opacity=1, duration=0.45).start(brand)
+            Animation(opacity=1, duration=0.55).start(tagline)
             Animation(opacity=1, duration=0.45).start(init_status)
             Animation(opacity=1, duration=0.55).start(version)
-            Animation(offset=max(scan.height, 400), duration=1.3).start(scan)
+            Animation(offset=max(scan.height, 480), duration=1.25, t="linear").start(scan)
         else:
-            brand.opacity = tagline.opacity = init_status.opacity = version.opacity = 1
+            boot_tag.opacity = brand.opacity = tagline.opacity = init_status.opacity = version.opacity = 1
             mark.pulse = 1.0
         for delay, text in steps:
             Clock.schedule_once(lambda _dt, t=text: setattr(init_status, "text", t), delay)
-        Clock.schedule_once(lambda _dt: self._finish_splash(), 1.35)
+        Clock.schedule_once(lambda _dt: self._finish_splash(), 1.4)
 
     def _finish_splash(self):
         self.open_chat()
@@ -883,8 +972,23 @@ class NexusApp(App):
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
     def add_bubble(self, text, role, animate=True):
-        bubble = ChatBubble(text=text, role=role, size_hint_x=0.94)
-        self.chat_screen.ids.messages.add_widget(bubble)
+        # Chat-style alignment: assistant left, user right.
+        row = BoxLayout(size_hint_y=None, height=dp(1), spacing=dp(4), padding=(dp(2), 0))
+        bubble = ChatBubble(text=text, role=role, size_hint_x=0.82)
+        spacer = Widget(size_hint_x=0.18)
+        if role == "user":
+            row.add_widget(spacer)
+            row.add_widget(bubble)
+        else:
+            row.add_widget(bubble)
+            row.add_widget(spacer)
+
+        def sync_row_height(*_args):
+            row.height = max(bubble.height, dp(28))
+
+        bubble.bind(height=sync_row_height)
+        sync_row_height()
+        self.chat_screen.ids.messages.add_widget(row)
         if animate and self._anim_allowed():
             bubble.opacity = 0
             Animation(opacity=1, duration=0.22, t="out_quad").start(bubble)

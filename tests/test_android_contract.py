@@ -59,6 +59,7 @@ class AndroidClientContractTests(unittest.TestCase):
         self.assertIn("NexusAvatar", source)
         self.assertIn("toggle_models_panel", source)
         self.assertIn("cancel_generation", source)
+        self.assertIn("CyberBackdrop", source)
 
     def test_client_prefers_sse_stream_with_chat_fallback(self):
         source = self.main_source
