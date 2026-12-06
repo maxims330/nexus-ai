@@ -24,10 +24,15 @@ class PersonalizationUnitTests(unittest.TestCase):
             raise unittest.SkipTest("kivy/phone.main unavailable: {}".format(exc)) from exc
         cls.phone = phone_main
 
-    def test_theme_presets_cover_five_named_looks(self):
+    def test_theme_presets_cover_named_looks(self):
         names = self.phone.THEME_NAMES
-        self.assertEqual(len(names), 5)
-        for name in ("Crimson Night", "Ember", "Graphite", "Forest", "Ocean"):
+        self.assertEqual(len(names), 9)
+        self.assertEqual(names[0], "Nexus Noir")
+        self.assertEqual(self.phone.DEFAULT_SETTINGS["theme"], "Nexus Noir")
+        for name in (
+            "Nexus Noir", "AMOLED", "Zorza", "Laguna",
+            "Crimson Night", "Ember", "Graphite", "Forest", "Ocean",
+        ):
             self.assertIn(name, self.phone.THEME_PRESETS)
             colors = self.phone.THEME_PRESETS[name]
             for key in (
@@ -89,7 +94,8 @@ class PersonalizationUnitTests(unittest.TestCase):
     def test_settings_kv_has_personalization_section(self):
         text = (ROOT / "phone" / "main.py").read_text(encoding="utf-8")
         self.assertIn('text: "PERSONALIZACJA"', text)
-        self.assertIn("id: theme", text)
+        self.assertIn("id: theme_cards", text)
+        self.assertIn("id: accent_row", text)
         self.assertIn("id: chat_font_size", text)
         self.assertIn("id: speech_form", text)
         self.assertIn("id: answer_quality", text)

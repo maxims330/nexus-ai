@@ -20,7 +20,11 @@ ZIP_PATH = ROOT / "nexus_ai_phone_build.zip"
 INCLUDE = [
     "main.py",
     "local_brain.py",
+    "appearance.py",
     "requirements.txt",
+    "assets/fonts/Inter-Regular.ttf",
+    "assets/fonts/Inter-SemiBold.ttf",
+    "assets/fonts/JetBrainsMono-Regular.ttf",
     "assets/nexus_icon.png",
     "assets/nexus_presplash.png",
     "assets/icon.png",
@@ -42,8 +46,8 @@ title = NEXUS AI
 package.name = nexusai
 package.domain = org.example
 source.dir = .
-source.include_exts = py,kv,png,jpg,json,xml
-version = 0.2.3
+source.include_exts = py,kv,png,jpg,json,xml,ttf
+version = 0.3.2
 requirements = python3,kivy==2.3.1,requests,charset-normalizer==3.4.4
 orientation = portrait
 fullscreen = 0
@@ -55,7 +59,7 @@ android.accept_sdk_license = True
 android.skip_update = True
 icon.filename = %(source.dir)s/assets/nexus_icon.png
 presplash.filename = %(source.dir)s/assets/nexus_presplash.png
-android.presplash_color = #08080A
+android.presplash_color = #0B0A10
 p4a.branch = develop
 
 [buildozer]

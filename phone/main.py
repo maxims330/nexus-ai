@@ -1,4 +1,4 @@
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 import json
 import os
@@ -12,7 +12,9 @@ from kivy.app import App
 from kivy.animation import Animation
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
-from kivy.graphics import Color, Ellipse, RoundedRectangle
+from kivy.core.text import LabelBase
+from kivy.graphics import Color, Ellipse, Line, RoundedRectangle
+from kivy.metrics import dp, sp
 from kivy.lang import Builder
 from kivy.properties import ListProperty, NumericProperty, StringProperty
 from kivy.uix.boxlayout import BoxLayout
@@ -26,6 +28,25 @@ try:
     from local_brain import try_local_answer
 except ImportError:  # pragma: no cover - repo layout vs APK flat layout
     from phone.local_brain import try_local_answer
+
+try:
+    from appearance import (
+        ACCENTS,
+        DEFAULT_ACCENT,
+        DEFAULT_THEME,
+        NOIR_PRESETS,
+        on_accent_color,
+        with_accent,
+    )
+except ImportError:  # pragma: no cover - repo layout vs APK flat layout
+    from phone.appearance import (
+        ACCENTS,
+        DEFAULT_ACCENT,
+        DEFAULT_THEME,
+        NOIR_PRESETS,
+        on_accent_color,
+        with_accent,
+    )
 
 APP_DIR = Path(os.environ.get("NEXUS_DATA_DIR", str(Path.home() / ".nexus_ai")))
 APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -62,7 +83,8 @@ DEFAULT_SETTINGS = {
     "quota_guard": True,
     "pinned_facts": "",
     # Personalizacja wyglądu i mowy (tylko lokalnie na telefonie).
-    "theme": "Crimson Night",
+    "theme": DEFAULT_THEME,
+    "accent": DEFAULT_ACCENT,
     "font_size": "Normalny",
     "speech_form": "Na Ty",
     "speech_pace": "Naturalna",
@@ -115,6 +137,7 @@ _FONT_SIZES = {
 
 # Named color themes — applied live via App ListProperty bindings in KV.
 THEME_PRESETS = {
+    **NOIR_PRESETS,
     "Crimson Night": {
         "c_bg": (0.015, 0.015, 0.02, 1),
         "c_bg_top": (0.04, 0.02, 0.03, 1),
@@ -201,7 +224,7 @@ SUGGESTION_PROMPTS = (
 )
 
 # Module-level colors stay in sync with the active theme for Python-side widgets.
-_DEFAULT_THEME = THEME_PRESETS["Crimson Night"]
+_DEFAULT_THEME = THEME_PRESETS[DEFAULT_THEME]
 C_BG = _DEFAULT_THEME["c_bg"]
 C_BG_TOP = _DEFAULT_THEME["c_bg_top"]
 C_PANEL = _DEFAULT_THEME["c_panel"]
@@ -215,11 +238,13 @@ C_MUTED = _DEFAULT_THEME["c_muted"]
 C_LINE = _DEFAULT_THEME["c_line"]
 
 
-def sync_module_colors(theme_name):
+def sync_module_colors(theme_name, accent_id=DEFAULT_ACCENT):
     """Keep C_* globals aligned with THEME_PRESETS for non-KV Python UI."""
     global C_BG, C_BG_TOP, C_PANEL, C_PANEL_HI, C_ASSIST, C_USER
     global C_ACCENT, C_ACCENT_DIM, C_TEXT, C_MUTED, C_LINE
-    colors = THEME_PRESETS.get(theme_name) or THEME_PRESETS["Crimson Night"]
+    colors = with_accent(
+        THEME_PRESETS.get(theme_name) or THEME_PRESETS[DEFAULT_THEME], accent_id
+    )
     C_BG = colors["c_bg"]
     C_BG_TOP = colors["c_bg_top"]
     C_PANEL = colors["c_panel"]
@@ -234,27 +259,65 @@ def sync_module_colors(theme_name):
     return colors
 
 
+def _font_file(name):
+    here = Path(__file__).resolve().parent
+    relative = Path("assets") / "fonts" / name
+    for base in (here, here / "phone", here.parent):
+        candidate = base / relative
+        if candidate.is_file():
+            return str(candidate)
+    return ""
+
+
+def _register_fonts():
+    """Inter replaces Kivy's default font app-wide; JetBrains Mono for status text."""
+    regular = _font_file("Inter-Regular.ttf")
+    semibold = _font_file("Inter-SemiBold.ttf")
+    mono = _font_file("JetBrainsMono-Regular.ttf")
+    if regular and semibold:
+        LabelBase.register(name="Roboto", fn_regular=regular, fn_bold=semibold)
+    if mono:
+        LabelBase.register(name="Mono", fn_regular=mono)
+    return bool(mono)
+
+
 KV = r"""
 #:import dp kivy.metrics.dp
 
 <GhostButton@Button>:
     background_normal: ""
     background_down: ""
-    background_color: app.c_panel
+    background_disabled_normal: ""
+    background_color: 0, 0, 0, 0
     color: app.c_text
     font_size: "13sp"
     size_hint_y: None
     height: dp(40)
+    canvas.before:
+        Color:
+            rgba: app.c_accent_dim if self.state == "down" else app.c_panel
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [min(dp(14), self.height / 2)]
 
 <AccentButton@Button>:
     background_normal: ""
     background_down: ""
-    background_color: app.c_accent
-    color: app.c_text
+    background_disabled_normal: ""
+    background_color: 0, 0, 0, 0
+    color: app.c_on_accent
     bold: True
     font_size: "14sp"
     size_hint_y: None
     height: dp(44)
+    canvas.before:
+        Color:
+            rgba: app.c_accent_dim if self.state == "down" else app.c_accent
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [self.height / 2]
 
 <SectionLabel@Label>:
     size_hint_y: None
@@ -341,6 +404,7 @@ KV = r"""
             opacity: 0
         Label:
             id: version_label
+            font_name: app.mono_font
             text: ""
             color: app.c_muted
             font_size: "12sp"
@@ -381,6 +445,7 @@ KV = r"""
                     font_size: "22sp"
                 Label:
                     text: root.link_text
+                    font_name: app.mono_font
                     color: app.c_muted
                     halign: "left"
                     text_size: self.size
@@ -412,6 +477,7 @@ KV = r"""
                     size: self.size
         Label:
             text: root.status_text
+            font_name: app.mono_font
             size_hint_y: None
             height: dp(18)
             color: app.c_muted
@@ -458,16 +524,34 @@ KV = r"""
             size_hint_y: None
             height: dp(54)
             spacing: dp(8)
-            TextInput:
-                id: message_input
-                hint_text: "Napisz do NEXUS…"
-                multiline: False
-                foreground_color: app.c_text
-                cursor_color: app.c_accent
-                background_color: app.c_panel_hi
-                padding: dp(14), dp(14)
-                font_size: "15sp"
-                on_text_validate: app.send_message()
+            BoxLayout:
+                padding: dp(8), dp(2)
+                canvas.before:
+                    Color:
+                        rgba: app.c_line
+                    RoundedRectangle:
+                        pos: self.pos
+                        size: self.size
+                        radius: [self.height / 2]
+                    Color:
+                        rgba: app.c_panel_hi
+                    RoundedRectangle:
+                        pos: self.x + dp(1), self.y + dp(1)
+                        size: self.width - dp(2), self.height - dp(2)
+                        radius: [(self.height - dp(2)) / 2]
+                TextInput:
+                    id: message_input
+                    hint_text: "Napisz do NEXUS…"
+                    hint_text_color: app.c_muted
+                    multiline: False
+                    foreground_color: app.c_text
+                    cursor_color: app.c_accent
+                    background_normal: ""
+                    background_active: ""
+                    background_color: 0, 0, 0, 0
+                    padding: dp(12), (self.height - self.line_height) / 2
+                    font_size: "15sp"
+                    on_text_validate: app.send_message()
             GhostButton:
                 id: cancel_btn
                 text: "Stop"
@@ -691,15 +775,24 @@ KV = r"""
                     text: "PERSONALIZACJA"
                 FieldLabel:
                     text: "Motyw kolorów"
-                Spinner:
-                    id: theme
-                    text: "Crimson Night"
-                    values: ("Crimson Night", "Ember", "Graphite", "Forest", "Ocean")
+                ScrollView:
                     size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
+                    height: dp(116)
+                    do_scroll_y: False
+                    bar_width: 0
+                    BoxLayout:
+                        id: theme_cards
+                        size_hint_x: None
+                        width: self.minimum_width
+                        spacing: dp(8)
+                FieldLabel:
+                    text: "Kolor akcentu"
+                BoxLayout:
+                    id: accent_row
+                    size_hint_y: None
+                    height: dp(44)
+                    spacing: dp(12)
+                    padding: dp(4), dp(6)
                 FieldLabel:
                     text: "Rozmiar tekstu czatu"
                 Spinner:
@@ -924,12 +1017,119 @@ class ChatBubble(Label):
     role = StringProperty("assistant")
 
 
+class ThemeCard(BoxLayout):
+    """Mini preview of a theme: surface, assistant bubble, user bubble, name."""
+
+    def __init__(self, name, colors, selected, callback, **kwargs):
+        super().__init__(**kwargs)
+        self.orientation = "vertical"
+        self.size_hint = (None, None)
+        self.size = (dp(104), dp(108))
+        self.padding = [dp(8), dp(8), dp(8), dp(6)]
+        self._colors = colors
+        self._selected = selected
+        self._callback = callback
+        self.add_widget(Widget())
+        caption = Label(
+            text=name,
+            font_size=sp(12),
+            color=list(colors["c_text"]),
+            size_hint_y=None,
+            height=dp(18),
+            halign="center",
+            valign="middle",
+        )
+        caption.bind(size=lambda widget, size: setattr(widget, "text_size", size))
+        self.add_widget(caption)
+        self.bind(pos=self._draw, size=self._draw)
+
+    def _draw(self, *_args):
+        self.canvas.before.clear()
+        c = self._colors
+        ring = c["c_accent"] if self._selected else c["c_line"]
+        with self.canvas.before:
+            Color(*ring)
+            RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(16)])
+            inset = dp(2 if self._selected else 1)
+            Color(*c["c_panel"])
+            RoundedRectangle(
+                pos=(self.x + inset, self.y + inset),
+                size=(self.width - 2 * inset, self.height - 2 * inset),
+                radius=[dp(15)],
+            )
+            pw, ph = self.width - dp(20), dp(62)
+            px, py = self.x + dp(10), self.top - dp(10) - ph
+            Color(*c["c_bg"])
+            RoundedRectangle(pos=(px, py), size=(pw, ph), radius=[dp(10)])
+            Color(*c["c_assist"])
+            RoundedRectangle(
+                pos=(px + dp(8), py + dp(9)), size=(pw * 0.58, dp(15)), radius=[dp(7)]
+            )
+            Color(*c["c_user"])
+            RoundedRectangle(
+                pos=(px + pw * 0.34, py + dp(32)), size=(pw * 0.56, dp(15)), radius=[dp(7)]
+            )
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            self._callback()
+            return True
+        return False
+
+
+class ColorDot(Widget):
+    """Round accent swatch; ``rgba`` None draws the "from theme" ring."""
+
+    def __init__(self, rgba, ring_rgba, selected, callback, **kwargs):
+        super().__init__(size_hint=(None, None), size=(dp(32), dp(32)), **kwargs)
+        self._rgba = rgba
+        self._ring = ring_rgba
+        self._selected = selected
+        self._callback = callback
+        self.bind(pos=self._draw, size=self._draw)
+
+    def _draw(self, *_args):
+        self.canvas.clear()
+        with self.canvas:
+            if self._selected:
+                Color(*self._ring)
+                Ellipse(
+                    pos=(self.x - dp(3), self.y - dp(3)),
+                    size=(self.width + dp(6), self.height + dp(6)),
+                )
+            if self._rgba is None:
+                Color(*self._ring)
+                Line(circle=(self.center_x, self.center_y, self.width / 2), width=dp(1.4))
+                Line(points=[self.x + dp(8), self.y + dp(8), self.right - dp(8), self.top - dp(8)], width=dp(1.2))
+            else:
+                Color(*self._rgba)
+                Ellipse(pos=self.pos, size=self.size)
+        if self._selected and self._rgba is not None:
+            tick = on_accent_color(self._rgba)
+            with self.canvas:
+                Color(*tick)
+                Line(
+                    points=[
+                        self.x + self.width * 0.28, self.center_y,
+                        self.x + self.width * 0.44, self.y + self.height * 0.30,
+                        self.x + self.width * 0.74, self.y + self.height * 0.70,
+                    ],
+                    width=dp(1.8),
+                )
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            self._callback()
+            return True
+        return False
+
+
 class NexusMark(Widget):
     pulse = NumericProperty(1.0)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        theme = THEME_PRESETS["Crimson Night"]
+        theme = THEME_PRESETS[DEFAULT_THEME]
         with self.canvas:
             self._color = Color(*theme["mark"])
             self._outer = Ellipse(pos=self.pos, size=self.size)
@@ -1004,11 +1204,20 @@ class NexusApp(App):
     c_text = ListProperty(list(_DEFAULT_THEME["c_text"]))
     c_muted = ListProperty(list(_DEFAULT_THEME["c_muted"]))
     c_line = ListProperty(list(_DEFAULT_THEME["c_line"]))
+    c_on_accent = ListProperty(list(on_accent_color(_DEFAULT_THEME["c_accent"])))
     bubble_font = StringProperty("15sp")
+    mono_font = StringProperty("Roboto")
 
     def build(self):
+        if _register_fonts():
+            self.mono_font = "Mono"
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
-        self.apply_theme(self.settings.get("theme", "Crimson Night"), persist=False)
+        self._migrate_appearance()
+        self.apply_theme(
+            self.settings.get("theme", DEFAULT_THEME),
+            self.settings.get("accent", DEFAULT_ACCENT),
+            persist=False,
+        )
         self.bubble_font = _FONT_SIZES.get(
             self.settings.get("font_size", "Normalny"), "15sp"
         )
@@ -1048,7 +1257,11 @@ class NexusApp(App):
         for screen in (self.splash, self.chat_screen, self.history_screen, self.settings_screen):
             self.sm.add_widget(screen)
         # Splash mark exists now — sync its canvas to the saved theme.
-        self.apply_theme(self.settings.get("theme", "Crimson Night"), persist=False)
+        self.apply_theme(
+            self.settings.get("theme", DEFAULT_THEME),
+            self.settings.get("accent", DEFAULT_ACCENT),
+            persist=False,
+        )
         Clock.schedule_once(self._run_splash, 0.15)
         Clock.schedule_once(self._restore_draft, 0.4)
         # Wake Render Free in the background while the user reads the splash.
@@ -1474,14 +1687,31 @@ class NexusApp(App):
     def _bool_spinner(flag):
         return _ON if flag else _OFF
 
-    def apply_theme(self, theme_name, persist=True):
-        """Apply a named color theme live (KV binds to App ListProperties)."""
+    def _migrate_appearance(self):
+        """One-time move from the old Crimson default to Nexus Noir (opt-out: pick a theme)."""
+        if "ui_rev" in self.settings:
+            return
+        if self.settings.get("theme") == "Crimson Night":
+            self.settings["theme"] = DEFAULT_THEME
+        if self.settings.get("theme") not in THEME_PRESETS:
+            self.settings["theme"] = DEFAULT_THEME
+        if self.settings.get("accent") not in ACCENTS:
+            self.settings["accent"] = DEFAULT_ACCENT
+        self.settings["ui_rev"] = 2
+
+    def apply_theme(self, theme_name, accent_id=None, persist=True):
+        """Apply a named color theme + accent live (KV binds to App ListProperties)."""
         if theme_name not in THEME_PRESETS:
-            theme_name = "Crimson Night"
-        colors = sync_module_colors(theme_name)
+            theme_name = DEFAULT_THEME
+        if accent_id is None:
+            accent_id = self.settings.get("accent", DEFAULT_ACCENT)
+        if accent_id not in ACCENTS:
+            accent_id = DEFAULT_ACCENT
+        colors = sync_module_colors(theme_name, accent_id)
         for key, value in colors.items():
             if key.startswith("c_") and hasattr(self, key):
                 setattr(self, key, list(value))
+        self.c_on_accent = list(on_accent_color(colors["c_accent"]))
         # Update splash mark if already built.
         try:
             mark = self.splash.ids.mark
@@ -1490,6 +1720,41 @@ class NexusApp(App):
             pass
         if persist:
             self.settings["theme"] = theme_name
+            self.settings["accent"] = accent_id
+
+    def _pick_appearance(self, theme=None, accent=None):
+        """Theme card / accent dot tapped: apply live and keep it."""
+        theme = theme or self.settings.get("theme", DEFAULT_THEME)
+        accent = accent or self.settings.get("accent", DEFAULT_ACCENT)
+        self.apply_theme(theme, accent, persist=True)
+        self.persist()
+        self._render_appearance_pickers()
+
+    def _render_appearance_pickers(self):
+        ids = self.settings_screen.ids
+        current = self.settings.get("theme", DEFAULT_THEME)
+        accent = self.settings.get("accent", DEFAULT_ACCENT)
+        ids.theme_cards.clear_widgets()
+        for name in THEME_NAMES:
+            ids.theme_cards.add_widget(
+                ThemeCard(
+                    name,
+                    THEME_PRESETS[name],
+                    name == current,
+                    lambda name=name: self._pick_appearance(theme=name),
+                )
+            )
+        ids.accent_row.clear_widgets()
+        ring = self.c_text
+        for key, spec in ACCENTS.items():
+            ids.accent_row.add_widget(
+                ColorDot(
+                    spec["rgba"],
+                    ring,
+                    key == accent,
+                    lambda key=key: self._pick_appearance(accent=key),
+                )
+            )
 
     def open_settings(self):
         ids = self.settings_screen.ids
@@ -1500,9 +1765,7 @@ class NexusApp(App):
         ids.api_key.text = self.settings.get("api_key", "")
         ids.api_key.password = True
         ids.toggle_key_btn.text = "Pokaż"
-        ids.theme.text = self.settings.get("theme", DEFAULT_SETTINGS["theme"])
-        if ids.theme.text not in THEME_NAMES:
-            ids.theme.text = "Crimson Night"
+        self._render_appearance_pickers()
         ids.chat_font_size.text = self.settings.get(
             "font_size", DEFAULT_SETTINGS["font_size"]
         )
@@ -1572,13 +1835,14 @@ class NexusApp(App):
             "quota_guard",
             "pinned_facts",
             "theme",
+            "accent",
             "font_size",
             "speech_form",
             "speech_pace",
             "emoji_style",
         ):
             self.settings[key] = DEFAULT_SETTINGS[key]
-        self.apply_theme(self.settings["theme"], persist=False)
+        self.apply_theme(self.settings["theme"], self.settings["accent"], persist=False)
         self.bubble_font = _FONT_SIZES.get(self.settings["font_size"], "15sp")
         self.persist()
         self.open_settings()
@@ -1601,7 +1865,12 @@ class NexusApp(App):
         context = ids.context_messages.text.strip()
         if context not in ("8", "12", "16", "20"):
             context = "16"
-        theme = ids.theme.text if ids.theme.text in THEME_PRESETS else "Crimson Night"
+        theme = self.settings.get("theme", DEFAULT_THEME)
+        if theme not in THEME_PRESETS:
+            theme = DEFAULT_THEME
+        accent = self.settings.get("accent", DEFAULT_ACCENT)
+        if accent not in ACCENTS:
+            accent = DEFAULT_ACCENT
         font_size = (
             ids.chat_font_size.text
             if ids.chat_font_size.text in _FONT_SIZES
@@ -1645,12 +1914,13 @@ class NexusApp(App):
             "pinned_facts": ids.pinned_facts.text.strip()[:2000],
             "quota_guard": self._spinner_bool(ids.quota_guard.text, True),
             "theme": theme,
+            "accent": accent,
             "font_size": font_size,
             "speech_form": speech_form,
             "speech_pace": speech_pace,
             "emoji_style": emoji_style,
         })
-        self.apply_theme(theme, persist=False)
+        self.apply_theme(theme, accent, persist=False)
         self.bubble_font = _FONT_SIZES[font_size]
         self.persist()
         try:

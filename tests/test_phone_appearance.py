@@ -1,0 +1,92 @@
+"""Nexus Noir palettes, accent tinting and the one-time appearance migration."""
+import os
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "phone"))
+
+import appearance  # noqa: E402
+
+_KEYS = (
+    "c_bg", "c_bg_top", "c_panel", "c_panel_hi", "c_assist", "c_user",
+    "c_accent", "c_accent_dim", "c_text", "c_muted", "c_line", "mark", "mark_core",
+)
+
+
+class PaletteTests(unittest.TestCase):
+    def test_default_is_nexus_noir_matching_presplash(self):
+        self.assertEqual(appearance.DEFAULT_THEME, "Nexus Noir")
+        self.assertIn("Nexus Noir", appearance.NOIR_PRESETS)
+        bg = appearance.NOIR_PRESETS["Nexus Noir"]["c_bg"]
+        self.assertEqual(tuple(round(c * 255) for c in bg[:3]), (0x0B, 0x0A, 0x10))
+        spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
+        self.assertIn("android.presplash_color = #0B0A10", spec)
+
+    def test_every_preset_has_all_keys_and_readable_text(self):
+        for name, colors in appearance.NOIR_PRESETS.items():
+            for key in _KEYS:
+                self.assertEqual(len(colors[key]), 4, (name, key))
+            self.assertGreaterEqual(
+                appearance.contrast_ratio(colors["c_text"], colors["c_bg"]), 7.0, name
+            )
+            self.assertGreaterEqual(
+                appearance.contrast_ratio(colors["c_muted"], colors["c_bg"]), 4.5, name
+            )
+
+    def test_accent_tint_changes_accent_only(self):
+        base = appearance.NOIR_PRESETS["Nexus Noir"]
+        tinted = appearance.with_accent(base, "gold")
+        self.assertNotEqual(tinted["c_accent"], base["c_accent"])
+        self.assertEqual(tinted["c_bg"], base["c_bg"])
+        self.assertEqual(tinted["c_text"], base["c_text"])
+        self.assertEqual(appearance.with_accent(base, "theme"), base)
+        self.assertEqual(appearance.with_accent(base, "unknown"), base)
+
+    def test_on_accent_picks_readable_text(self):
+        self.assertEqual(appearance.on_accent_color(appearance.ACCENTS["gold"]["rgba"])[0], 0.11)
+        self.assertEqual(appearance.on_accent_color((0.1, 0.1, 0.2, 1))[0], 0.98)
+
+
+class MigrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")
+        try:
+            import main as phone_main  # noqa: WPS433
+        except Exception as exc:  # pragma: no cover - environment without kivy
+            raise unittest.SkipTest("kivy unavailable: {}".format(exc)) from exc
+        cls.phone = phone_main
+
+    def _app(self, settings):
+        app = self.phone.NexusApp.__new__(self.phone.NexusApp)
+        app.settings = dict(settings)
+        return app
+
+    def test_old_crimson_default_moves_to_noir_once(self):
+        app = self._app({"theme": "Crimson Night", "assistant_name": "X"})
+        self.phone.NexusApp._migrate_appearance(app)
+        self.assertEqual(app.settings["theme"], "Nexus Noir")
+        self.assertEqual(app.settings["assistant_name"], "X")
+        self.assertEqual(app.settings["ui_rev"], 2)
+        # user later picks Crimson explicitly: migration must not undo it
+        app.settings["theme"] = "Crimson Night"
+        self.phone.NexusApp._migrate_appearance(app)
+        self.assertEqual(app.settings["theme"], "Crimson Night")
+
+    def test_invalid_values_fall_back(self):
+        app = self._app({"theme": "nope", "accent": "nope", "ui_rev": 1})
+        self.phone.NexusApp._migrate_appearance(app)  # already migrated: untouched
+        app = self._app({"theme": "nope", "accent": "nope"})
+        self.phone.NexusApp._migrate_appearance(app)
+        self.assertEqual(app.settings["theme"], "Nexus Noir")
+        self.assertEqual(app.settings["accent"], "theme")
+
+    def test_bundled_fonts_exist(self):
+        for name in ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "JetBrainsMono-Regular.ttf"):
+            self.assertTrue((ROOT / "phone" / "assets" / "fonts" / name).is_file(), name)
+
+
+if __name__ == "__main__":
+    unittest.main()
