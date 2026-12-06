@@ -110,8 +110,8 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
-          grep -q "version = 0.2.8" buildozer.spec
-          grep -q '__version__ = "0.2.8"' main.py
+          grep -q "version = 0.2.9" buildozer.spec
+          grep -q '__version__ = "0.2.9"' main.py
           grep -q '/chat/stream' main.py
           grep -q 'cancel_generation' main.py
           grep -q 'try_local_answer' main.py
@@ -163,7 +163,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.2\.8'"
+          echo "$BADGING" | grep -E "versionName='0\.2\.9'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
           # Structural smoke checks (not a device emulator run).
           python - <<'PY'
@@ -184,7 +184,7 @@ jobs:
           leaked = [n for n in members if n.startswith(("backend/", "nexus_core/", "tests/", "_nexus_source/"))]
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
-          for needle in ("0.2.8", "/chat/stream", "cancel_generation", "SplashScreen", "conversations.json"):
+          for needle in ("0.2.9", "/chat/stream", "cancel_generation", "SplashScreen", "conversations.json"):
               assert needle in text, needle
           identity = Path("nexus_build_identity.txt").read_text(encoding="utf-8")
           assert "git_sha=" in identity

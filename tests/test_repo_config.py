@@ -10,8 +10,8 @@ class RepoConfigTests(unittest.TestCase):
     def test_versions_match_and_android_sdk_is_pinned(self):
         spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
         app = (ROOT / "backend" / "app.py").read_text(encoding="utf-8")
-        self.assertIn("version = 0.2.8", spec)
-        self.assertIn('APP_VERSION = "0.2.8"', app)
+        self.assertIn("version = 0.2.9", spec)
+        self.assertIn('APP_VERSION = "0.2.9"', app)
         self.assertIn("package.domain = app.nexusai", spec)
         self.assertIn("android.skip_update = True", spec)
         self.assertIn("source.exclude_dirs = backend,nexus_core,nexus_ghost,tests,.github,.buildozer,.venv,scripts,_nexus_source", spec)

@@ -21,7 +21,7 @@ from backend.security import (
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
 from nexus_core.local_brain import try_local_answer
 
-APP_VERSION = "0.2.8"
+APP_VERSION = "0.2.9"
 
 app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
 
