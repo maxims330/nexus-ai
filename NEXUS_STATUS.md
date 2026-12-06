@@ -12,6 +12,14 @@
 - APK build CI: SUCCESS (`47588917066`)
 - APK artifact: `nexusai-0.2.1-arm64-v8a-debug.apk` (~21 MB), no `backend/`/`nexus_core/` leakage in package listing
 
+## Audit findings after user dual-icon report (fixed in 0.2.2)
+
+- Root cause of two icons: package ID changed `org.example.nexusai` → `app.nexusai.nexusai` (separate apps)
+- Gray icon/splash: Buildozer defaults (Kivy logo + “Loading...”) — no `icon.filename` / `presplash.filename`
+- “Update” without visible change: 0.2.1 updated `app.nexusai.nexusai`, while the original launcher stayed on `org.example.nexusai`
+- `cp -an` in APK workflow is no-clobber: proven to keep stale files when root already has them; replaced with `cp -f phone/main.py`
+- Canonical client source is now `phone/`; ZIP is synced via `scripts/sync_phone_zip.py --check`
+
 ## Integrated on NEXUS 2.0 branch
 
 - Multi-model parallel calls with local quality scoring and optional synthesis skip

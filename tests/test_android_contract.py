@@ -1,25 +1,31 @@
-"""Contract checks against the Android client packaged in the phone ZIP."""
+"""Contract checks against the Android client (canonical phone/ + packaging ZIP)."""
 import unittest
 import zipfile
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PHONE_MAIN = ROOT / "phone" / "main.py"
 ZIP_PATH = ROOT / "nexus_ai_phone_build.zip"
 
 
 class AndroidClientContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not ZIP_PATH.is_file():
-            raise unittest.SkipTest("nexus_ai_phone_build.zip missing")
-        with zipfile.ZipFile(ZIP_PATH) as archive:
-            names = archive.namelist()
-            main_names = [name for name in names if name.endswith("main.py")]
-            if not main_names:
-                raise unittest.SkipTest("main.py missing from phone ZIP")
-            cls.main_source = archive.read(main_names[0]).decode("utf-8")
-            cls.zip_names = names
+        if PHONE_MAIN.is_file():
+            cls.main_source = PHONE_MAIN.read_text(encoding="utf-8")
+        elif ZIP_PATH.is_file():
+            with zipfile.ZipFile(ZIP_PATH) as archive:
+                main_names = [name for name in archive.namelist() if name.endswith("main.py")]
+                if not main_names:
+                    raise unittest.SkipTest("main.py missing from phone ZIP")
+                cls.main_source = archive.read(main_names[0]).decode("utf-8")
+        else:
+            raise unittest.SkipTest("phone/main.py and nexus_ai_phone_build.zip missing")
+        cls.zip_names = []
+        if ZIP_PATH.is_file():
+            with zipfile.ZipFile(ZIP_PATH) as archive:
+                cls.zip_names = archive.namelist()
 
     def test_client_posts_chat_and_reads_reply(self):
         source = self.main_source
