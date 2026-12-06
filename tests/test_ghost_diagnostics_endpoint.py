@@ -8,6 +8,20 @@ from backend.app import app
 from backend.security import _RATE_EVENTS
 
 
+class FakeNexusCore:
+    def __init__(self):
+        self.calls = []
+
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
+        self.calls.append({
+            "question": question,
+            "context": context,
+            "instructions": instructions,
+            "quality": quality,
+        })
+        return {"answer": "Fakt: zgłoszono błąd inicjalizacji. Hipoteza: problem z kolejnością startu."}
+
+
 class GhostDiagnosticsEndpointTests(unittest.TestCase):
     def setUp(self):
         _RATE_EVENTS.clear()
@@ -70,6 +84,30 @@ class GhostDiagnosticsEndpointTests(unittest.TestCase):
         self.assertNotIn(secret, response.text)
         self.assertNotIn(secret, str(diagnose.await_args))
         self.assertIn("[REDACTED]", str(diagnose.await_args))
+
+    def test_endpoint_calls_real_diagnosis_adapter_with_sanitized_evidence(self):
+        core = FakeNexusCore()
+        secret = "sk-abcdefghijklmnop"
+        with (
+            patch.dict(os.environ, {"NEXUS_API_KEY": "server-secret-value"}),
+            patch("backend.app.get_nexus_core", return_value=core),
+        ):
+            response = self.client.post(
+                "/ghost/diagnose",
+                headers={"X-Nexus-Api-Key": "server-secret-value"},
+                json={
+                    "summary": "Crash podczas startu api_key=" + secret,
+                    "evidence": ["Traceback: inicjalizacja"],
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Fakt:", response.json()["diagnosis"])
+        self.assertEqual(len(core.calls), 1)
+        self.assertEqual(core.calls[0]["quality"], "precise")
+        self.assertNotIn(secret, core.calls[0]["context"])
+        self.assertIn("[REDACTED]", core.calls[0]["context"])
+        self.assertFalse(response.json()["execution_enabled"])
 
     def test_diagnostics_rejects_more_than_eight_evidence_items(self):
         with patch.dict(os.environ, {"NEXUS_API_KEY": "server-secret-value"}):
