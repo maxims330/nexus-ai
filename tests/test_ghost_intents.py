@@ -44,6 +44,9 @@ class GhostIntentTests(unittest.TestCase):
             "Opowiedz o automatycznym naprawianiu samochodów",
             "Naprawa kranu zajmie godzinę",
             "Mam błąd w przepisie na ciasto",
+            "NEXUS napraw moją relację",
+            "NEXUS napraw rower",
+            "NEXUS napraw przepis na ciasto",
         )
         for message in ordinary:
             with self.subTest(message=message):
