@@ -1,4 +1,4 @@
-"""Guardrails: canonical phone/ source, ZIP sync, package identity, Neon Pulse UI."""
+"""Guardrails: canonical phone/ source, ZIP sync, package identity, calm dark UI."""
 import hashlib
 import re
 import unittest
@@ -16,7 +16,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.4.0"', text)
+        self.assertIn('__version__ = "0.4.1"', text)
         self.assertIn("/chat/stream", text)
         self.assertIn("_request_stream", text)
         self.assertIn("version_label", text)
@@ -46,7 +46,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = org.example", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.4.0", text)
+        self.assertIn("version = 0.4.1", text)
         self.assertIn("icon.filename", text)
         self.assertIn("presplash.filename", text)
         self.assertIn("nexus_icon.png", text)
@@ -58,25 +58,27 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("cp -f phone/main.py", text)
         self.assertIn("scripts/sync_phone_zip.py --check", text)
         self.assertIn("org.example.nexusai", text)
-        self.assertIn("versionName='0\\.4\\.0'", text)
+        self.assertIn("versionName='0\\.4\\.1'", text)
         self.assertIn("nexus_build_identity.txt", text)
 
-    def test_neon_pulse_palette_and_orb(self):
+    def test_calm_dark_palette_and_orb(self):
         text = PHONE_MAIN.read_text(encoding="utf-8")
         self.assertIn("C_ACCENT = (0.659, 0.333, 0.969, 1)", text)
         self.assertIn("C_PANEL = (0.051, 0.039, 0.075, 1)", text)
         self.assertIn("C_SURFACE = (0.082, 0.063, 0.114, 1)", text)
-        self.assertIn("C_CYAN = (0.0, 0.898, 1.0, 1)", text)
         self.assertIn("NexusOrb", text)
         self.assertIn("toggle_models_panel", text)
         self.assertIn("cancel_generation", text)
-        self.assertIn("CyberBackdrop", text)
+        self.assertIn("QuietBackdrop", text)
         self.assertIn("reduce_animations", text)
         self.assertIn("/health", text)
         self.assertIn("/capabilities", text)
         self.assertIn('Window.softinput_mode = "pan"', text)
         self.assertIn("format_message_markup", text)
         self.assertIn("voice_placeholder", text)
+        # No cyber branding / tech-grid HUD.
+        self.assertNotIn("NEON PULSE", text)
+        self.assertNotIn("_grid_lines", text)
         # Orb states wired to real phases.
         for state in ("idle", "thinking", "generating", "error", "offline"):
             self.assertIn('"{}"'.format(state), text)

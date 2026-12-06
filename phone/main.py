@@ -1,4 +1,4 @@
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 import json
 import os
@@ -50,22 +50,21 @@ DEFAULT_SETTINGS = {
     "work_mode": "auto",
 }
 
-# NEXUS // NEON PULSE – DARK EDITION palette (hex → rgba).
+# Calm dark-violet palette (no cyber HUD language).
 C_BG = (0.020, 0.020, 0.027, 1)          # #050507
 C_PANEL = (0.051, 0.039, 0.075, 1)       # #0D0A13
 C_SURFACE = (0.082, 0.063, 0.114, 1)     # #15101D
 C_VIOLET_DEEP = (0.141, 0.071, 0.220, 1) # #241238
 C_ACCENT = (0.659, 0.333, 0.969, 1)      # #A855F7
 C_ACCENT_SOFT = (0.753, 0.518, 0.988, 1) # #C084FC
-C_CYAN = (0.0, 0.898, 1.0, 1)            # #00E5FF — rare accent only
 C_ASSIST = (0.051, 0.039, 0.075, 0.55)
 C_USER = (0.082, 0.063, 0.114, 1)
 C_TEXT = (0.957, 0.941, 0.980, 1)        # #F4F0FA
 C_MUTED = (0.522, 0.502, 0.580, 1)       # #858094
 C_ONLINE = (0.753, 0.518, 0.988, 1)
 C_OFFLINE = (0.522, 0.502, 0.580, 0.7)
-C_BORDER = (0.659, 0.333, 0.969, 0.28)
-C_WARN = (0.720, 0.560, 0.320, 0.85)     # soft amber for ERROR (no red flash)
+C_BORDER = (0.659, 0.333, 0.969, 0.18)
+C_WARN = (0.720, 0.560, 0.320, 0.85)     # soft amber for ERROR
 
 KV = r"""
 #:import dp kivy.metrics.dp
@@ -77,7 +76,6 @@ KV = r"""
 #:import C_USER __main__.C_USER
 #:import C_ACCENT __main__.C_ACCENT
 #:import C_ACCENT_SOFT __main__.C_ACCENT_SOFT
-#:import C_CYAN __main__.C_CYAN
 #:import C_TEXT __main__.C_TEXT
 #:import C_MUTED __main__.C_MUTED
 #:import C_BORDER __main__.C_BORDER
@@ -155,10 +153,9 @@ KV = r"""
 
 <SplashScreen>:
     name: "splash"
-    CyberBackdrop:
+    QuietBackdrop:
         id: backdrop
-        animated: False
-        intensity: 0.7
+        intensity: 0.55
     BoxLayout:
         orientation: "vertical"
         padding: dp(32)
@@ -168,7 +165,7 @@ KV = r"""
         NexusOrb:
             id: mark
             size_hint: None, None
-            size: dp(108), dp(108)
+            size: dp(96), dp(96)
             pos_hint: {"center_x": 0.5}
             state: "idle"
         Label:
@@ -182,11 +179,11 @@ KV = r"""
             opacity: 0
         Label:
             id: tagline
-            text: "NEON PULSE"
-            color: C_ACCENT_SOFT
-            font_size: "13sp"
+            text: "Osobisty asystent AI"
+            color: C_MUTED
+            font_size: "14sp"
             size_hint_y: None
-            height: dp(22)
+            height: dp(24)
             opacity: 0
         Label:
             id: init_status
@@ -213,9 +210,8 @@ KV = r"""
     link_status: "Brak łącza"
     model_label: ""
     models_expanded: False
-    CyberBackdrop:
-        animated: False
-        intensity: 0.38
+    QuietBackdrop:
+        intensity: 0.32
     BoxLayout:
         orientation: "vertical"
         padding: dp(12)
@@ -388,9 +384,8 @@ KV = r"""
 
 <HistoryScreen>:
     name: "history"
-    CyberBackdrop:
-        animated: False
-        intensity: 0.32
+    QuietBackdrop:
+        intensity: 0.28
     BoxLayout:
         orientation: "vertical"
         padding: dp(12)
@@ -432,9 +427,8 @@ KV = r"""
 
 <SettingsScreen>:
     name: "settings"
-    CyberBackdrop:
-        animated: False
-        intensity: 0.32
+    QuietBackdrop:
+        intensity: 0.28
     ScrollView:
         do_scroll_x: False
         bar_width: dp(2)
@@ -540,7 +534,7 @@ KV = r"""
                 cursor_color: C_ACCENT
                 background_color: C_PANEL
             Label:
-                text: "Wygląd Neon Pulse"
+                text: "Wygląd"
                 size_hint_y: None
                 height: dp(18)
                 color: C_MUTED
@@ -673,24 +667,18 @@ def format_message_markup(text):
     return safe.replace("&bl;", "[").replace("&br;", "]")
 
 
-class CyberBackdrop(Widget):
-    """Black field with a soft violet bloom and a faint tech grid."""
+class QuietBackdrop(Widget):
+    """Solid dark field with a soft violet wash — no grid, no HUD."""
 
-    animated = BooleanProperty(False)
-    intensity = NumericProperty(0.4)
+    intensity = NumericProperty(0.35)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._grid_lines = []
         with self.canvas.before:
             self._bg_c = Color(0.020, 0.020, 0.027, 1)
             self._bg = Rectangle(pos=self.pos, size=self.size)
-            self._glow_c = Color(0.141, 0.071, 0.220, 0.45)
+            self._glow_c = Color(0.141, 0.071, 0.220, 0.28)
             self._glow = Ellipse(pos=self.pos, size=self.size)
-            self._grid_c = Color(0.659, 0.333, 0.969, 0.04)
-            for _ in range(24):
-                line = Line(points=[0, 0, 0, 0], width=1)
-                self._grid_lines.append(line)
         self.bind(pos=self._redraw, size=self._redraw, intensity=self._redraw)
 
     def _redraw(self, *_args):
@@ -699,33 +687,21 @@ class CyberBackdrop(Widget):
         intensity = float(self.intensity)
         self._bg.pos = (x, y)
         self._bg.size = (w, h)
-        self._glow_c.a = 0.22 + 0.28 * intensity
-        self._grid_c.a = 0.025 + 0.035 * intensity
-        gw, gh = w * 1.1, h * 0.55
-        self._glow.pos = (x + (w - gw) / 2, y + h * 0.3)
+        self._glow_c.a = 0.12 + 0.22 * intensity
+        gw, gh = w * 0.95, h * 0.48
+        self._glow.pos = (x + (w - gw) / 2, y + h * 0.32)
         self._glow.size = (gw, gh)
-        step = max(dp(38), min(w, h) / 11.0)
-        idx = 0
-        vx = x
-        while vx <= x + w and idx < len(self._grid_lines):
-            self._grid_lines[idx].points = [vx, y, vx, y + h]
-            idx += 1
-            vx += step
-        hy = y
-        while hy <= y + h and idx < len(self._grid_lines):
-            self._grid_lines[idx].points = [x, hy, x + w, hy]
-            idx += 1
-            hy += step
-        while idx < len(self._grid_lines):
-            self._grid_lines[idx].points = [0, 0, 0, 0]
-            idx += 1
+
+
+# Keep old name resolvable for any residual KV/docs references.
+CyberBackdrop = QuietBackdrop
 
 
 class NexusOrb(Widget):
-    """Futuristic energy orb — identity mark for NEXUS.
+    """Compact identity mark for NEXUS.
 
     States: idle | thinking | generating | error | offline
-    Effects stay low-intensity; animations can be disabled in settings.
+    Soft pulse only; animations can be disabled in settings.
     """
 
     state = StringProperty("idle")
@@ -744,10 +720,8 @@ class NexusOrb(Widget):
             self._shell = Ellipse(pos=self.pos, size=self.size)
             self._mid_c = Color(0.141, 0.071, 0.220, 0.85)
             self._mid = Ellipse(pos=self.pos, size=self.size)
-            self._core_c = Color(0.753, 0.518, 0.988, 0.75)
+            self._core_c = Color(0.753, 0.518, 0.988, 0.7)
             self._core = Ellipse(pos=self.pos, size=self.size)
-            self._spark_c = Color(0.957, 0.941, 0.980, 0.35)
-            self._spark = Ellipse(pos=self.pos, size=self.size)
         self.bind(
             pos=self._sync,
             size=self._sync,
@@ -759,42 +733,36 @@ class NexusOrb(Widget):
 
     def _on_state(self, *_args):
         state = self.state
-        # Outer ring / core colour mapping — no aggressive blink.
         if state == "offline":
-            self._halo_c.rgba = (0.522, 0.502, 0.580, 0.08)
-            self._outer_c.rgba = (0.522, 0.502, 0.580, 0.28)
+            self._halo_c.rgba = (0.522, 0.502, 0.580, 0.06)
+            self._outer_c.rgba = (0.522, 0.502, 0.580, 0.24)
             self._mid_c.rgba = (0.082, 0.063, 0.114, 0.7)
-            self._core_c.rgba = (0.522, 0.502, 0.580, 0.35)
-            self._spark_c.a = 0.12
+            self._core_c.rgba = (0.522, 0.502, 0.580, 0.32)
             self.energy = 0.25
         elif state == "error":
-            self._halo_c.rgba = (0.720, 0.560, 0.320, 0.14)
-            self._outer_c.rgba = (0.720, 0.560, 0.320, 0.55)
-            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.75)
-            self._core_c.rgba = (0.720, 0.560, 0.320, 0.55)
-            self._spark_c.a = 0.22
+            self._halo_c.rgba = (0.720, 0.560, 0.320, 0.1)
+            self._outer_c.rgba = (0.720, 0.560, 0.320, 0.45)
+            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.7)
+            self._core_c.rgba = (0.720, 0.560, 0.320, 0.5)
             self.energy = 0.4
         elif state == "generating":
-            self._halo_c.rgba = (0.753, 0.518, 0.988, 0.28)
-            self._outer_c.rgba = (0.753, 0.518, 0.988, 0.75)
-            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.9)
-            self._core_c.rgba = (0.753, 0.518, 0.988, 0.92)
-            self._spark_c.a = 0.45
-            self.energy = 0.9
+            self._halo_c.rgba = (0.753, 0.518, 0.988, 0.2)
+            self._outer_c.rgba = (0.753, 0.518, 0.988, 0.62)
+            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.85)
+            self._core_c.rgba = (0.753, 0.518, 0.988, 0.85)
+            self.energy = 0.85
         elif state == "thinking":
-            self._halo_c.rgba = (0.659, 0.333, 0.969, 0.24)
-            self._outer_c.rgba = (0.659, 0.333, 0.969, 0.7)
-            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.88)
-            self._core_c.rgba = (0.753, 0.518, 0.988, 0.8)
-            self._spark_c.a = 0.38
-            self.energy = 0.72
-        else:  # idle
             self._halo_c.rgba = (0.659, 0.333, 0.969, 0.16)
             self._outer_c.rgba = (0.659, 0.333, 0.969, 0.55)
-            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.82)
-            self._core_c.rgba = (0.753, 0.518, 0.988, 0.7)
-            self._spark_c.a = 0.28
-            self.energy = 0.55
+            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.8)
+            self._core_c.rgba = (0.753, 0.518, 0.988, 0.72)
+            self.energy = 0.65
+        else:  # idle
+            self._halo_c.rgba = (0.659, 0.333, 0.969, 0.1)
+            self._outer_c.rgba = (0.659, 0.333, 0.969, 0.42)
+            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.75)
+            self._core_c.rgba = (0.753, 0.518, 0.988, 0.62)
+            self.energy = 0.5
         self._sync()
 
     def _sync(self, *_args):
@@ -803,27 +771,20 @@ class NexusOrb(Widget):
         ow, oh = w * scale, h * scale
         ox = self.x + (w - ow) / 2
         oy = self.y + (h - oh) / 2
-        # Soft outer halo
-        hw, hh = ow * 1.28, oh * 1.28
+        hw, hh = ow * 1.2, oh * 1.2
         self._halo.pos = (self.center_x - hw / 2, self.center_y - hh / 2)
         self._halo.size = (hw, hh)
         self._outer.pos = (ox, oy)
         self._outer.size = (ow, oh)
-        inset = min(ow, oh) * 0.12
+        inset = min(ow, oh) * 0.14
         self._shell.pos = (ox + inset, oy + inset)
         self._shell.size = (ow - 2 * inset, oh - 2 * inset)
-        mid = min(ow, oh) * 0.28
+        mid = min(ow, oh) * 0.3
         self._mid.pos = (self.center_x - mid / 2, self.center_y - mid / 2)
         self._mid.size = (mid, mid)
-        core = min(ow, oh) * (0.12 + 0.08 * float(self.energy))
+        core = min(ow, oh) * (0.12 + 0.07 * float(self.energy))
         self._core.pos = (self.center_x - core / 2, self.center_y - core / 2)
         self._core.size = (core, core)
-        spark = min(ow, oh) * 0.045
-        self._spark.pos = (
-            self.center_x - spark / 2 + min(ow, oh) * 0.08,
-            self.center_y - spark / 2 + min(ow, oh) * 0.1,
-        )
-        self._spark.size = (spark, spark)
 
 
 # Backward-compatible alias used by older tests / docs.
@@ -953,7 +914,7 @@ class NexusApp(App):
         """Drive the orb from real app phases. Never invent GENERATING."""
         if not self.settings.get("show_avatar", True):
             return
-        # Normalize legacy names → Neon Pulse states.
+        # Normalize legacy names → orb states.
         mapping = {
             "idle": "idle",
             "listening": "thinking",
@@ -1157,7 +1118,7 @@ class NexusApp(App):
         ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
         ids.api_key.text = self.settings.get("api_key", "")
         ids.work_mode.text = self.settings.get("work_mode", "auto")
-        ids.build_info.text = "NEXUS {} · Neon Pulse Dark Edition".format(__version__)
+        ids.build_info.text = "NEXUS {} · ciemny fiolet".format(__version__)
         ids.anim_toggle.text = "Animacje: OFF" if self.settings.get("reduce_animations") else "Animacje: ON"
         ids.avatar_toggle.text = "Orb: ON" if self.settings.get("show_avatar", True) else "Orb: OFF"
         ids.diag_out.text = ""
