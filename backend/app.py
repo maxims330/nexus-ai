@@ -21,7 +21,7 @@ from backend.security import (
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
 from nexus_core.local_brain import try_local_answer
 
-APP_VERSION = "0.2.7"
+APP_VERSION = "0.2.8"
 
 app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
 
@@ -292,7 +292,8 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
         if await request.is_disconnected():
             return
         task = asyncio.create_task(run_chat(body))
-        started = asyncio.get_event_loop().time()
+        loop = asyncio.get_running_loop()
+        started = loop.time()
         last_tick = started
         while not task.done():
             if await request.is_disconnected():
@@ -303,7 +304,7 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
                     pass
                 return
             await asyncio.wait({task}, timeout=0.25)
-            now = asyncio.get_event_loop().time()
+            now = loop.time()
             if now - last_tick >= 2.5 and not task.done():
                 elapsed = int(now - started)
                 yield _sse(

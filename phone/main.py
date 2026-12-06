@@ -1,4 +1,4 @@
-__version__ = "0.2.7"
+__version__ = "0.2.8"
 
 import json
 import os
@@ -31,6 +31,9 @@ APP_DIR = Path(os.environ.get("NEXUS_DATA_DIR", str(Path.home() / ".nexus_ai")))
 APP_DIR.mkdir(parents=True, exist_ok=True)
 SETTINGS_FILE = APP_DIR / "settings.json"
 CONVERSATIONS_FILE = APP_DIR / "conversations.json"
+PINNED_FACTS_FILE = APP_DIR / "pinned_facts.json"
+DRAFT_FILE = APP_DIR / "draft.txt"
+PASSPORTS_FILE = APP_DIR / "reply_passports.json"
 
 # Render Free cold start (~60s) + hedged free models + one soft retry budget.
 CHAT_TIMEOUT_SECONDS = 210
@@ -54,6 +57,8 @@ DEFAULT_SETTINGS = {
     "show_suggestions": True,
     "context_messages": "16",
     "memory_note": "Pamiętaj kontekst tej rozmowy; nie wymyślaj faktów spoza historii.",
+    "quota_guard": True,
+    "pinned_facts": "",
 }
 
 _ON = "Włączone"
@@ -78,9 +83,9 @@ _LANGUAGE_HINTS = {
 
 SUGGESTION_PROMPTS = (
     "Kim jesteś?",
-    "Jaka jest godzina?",
-    "Oblicz 17*24",
-    "Limity free tier",
+    "Co jest unikalne?",
+    "Czy to zużywa quota?",
+    "Paszport",
 )
 
 # Deep black + dark crimson (not Netflix-red, not purple AI defaults).
@@ -655,6 +660,38 @@ KV = r"""
                     foreground_color: C_TEXT
                     background_color: C_PANEL
                     hint_text: "Jak traktować kontekst historii…"
+                Label:
+                    text: "Pinezki faktów (tylko na telefonie → doklejane do promptu)"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                TextInput:
+                    id: pinned_facts
+                    size_hint_y: None
+                    height: dp(90)
+                    foreground_color: C_TEXT
+                    background_color: C_PANEL
+                    hint_text: "Np. Nazywam się …; uczę się …; preferuję …"
+                Label:
+                    text: "Strażnik quoty (ostrzeż gdy modele są na cooldown)"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Spinner:
+                    id: quota_guard
+                    text: "Włączone"
+                    values: ("Włączone", "Wyłączone")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: C_PANEL
+                    color: C_TEXT
                 Button:
                     text: "Przywróć domyślne ustawienia AI"
                     size_hint_y: None
@@ -774,9 +811,17 @@ class HistoryScreen(Screen):
 
 def load_json(path, default):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default.copy() if isinstance(default, dict) else list(default)
+    if isinstance(default, dict) and isinstance(data, dict):
+        # Merge so upgrades keep new AI knobs without wiping user values.
+        merged = default.copy()
+        merged.update(data)
+        return merged
+    return data if data is not None else (
+        default.copy() if isinstance(default, dict) else list(default)
+    )
 
 
 class NexusApp(App):
@@ -794,6 +839,21 @@ class NexusApp(App):
         self._stream_text = ""
         self._last_provenance = ""
         self._backend_awake = False
+        self._last_cooling = 0
+        self._request_started_at = 0.0
+        self._passports = load_json(PASSPORTS_FILE, [])
+        if not isinstance(self._passports, list):
+            self._passports = []
+        # Migrate pinned facts from dedicated file if settings key empty.
+        if not (self.settings.get("pinned_facts") or "").strip() and PINNED_FACTS_FILE.is_file():
+            try:
+                pinned = json.loads(PINNED_FACTS_FILE.read_text(encoding="utf-8"))
+                if isinstance(pinned, str):
+                    self.settings["pinned_facts"] = pinned[:2000]
+                elif isinstance(pinned, list):
+                    self.settings["pinned_facts"] = "\n".join(str(x) for x in pinned)[:2000]
+            except (OSError, ValueError):
+                pass
         self._ensure_active_conversation()
         # KV theme imports use __main__ for the APK entrypoint; rewrite when
         # this file is imported as a module (desktop/tests) so colors resolve.
@@ -806,6 +866,7 @@ class NexusApp(App):
         for screen in (self.splash, self.chat_screen, self.history_screen, self.settings_screen):
             self.sm.add_widget(screen)
         Clock.schedule_once(self._run_splash, 0.15)
+        Clock.schedule_once(self._restore_draft, 0.4)
         # Wake Render Free in the background while the user reads the splash.
         threading.Thread(target=self._wake_backend, daemon=True).start()
         return self.sm
@@ -829,9 +890,11 @@ class NexusApp(App):
                 except Exception:
                     cooling = None
                 if isinstance(cooling, int) and cooling > 0:
+                    self._last_cooling = cooling
                     msg = "Online · {} model(e) na cooldown".format(cooling)
                     link = "Połączenie: online (cooldown {})".format(cooling)
                 else:
+                    self._last_cooling = 0
                     msg = "Online · serwer gotowy"
                     link = "Połączenie: online"
                 Clock.schedule_once(
@@ -924,6 +987,60 @@ class NexusApp(App):
 
     def open_chat(self):
         self.sm.current = "chat"
+        self._restore_draft()
+
+    def _restore_draft(self, *_args):
+        try:
+            draft = DRAFT_FILE.read_text(encoding="utf-8")
+        except OSError:
+            return
+        field = self.chat_screen.ids.message_input
+        if draft and not (field.text or "").strip():
+            field.text = draft[:4000]
+
+    def _save_draft(self, text):
+        try:
+            if text.strip():
+                DRAFT_FILE.write_text(text[:4000], encoding="utf-8")
+            elif DRAFT_FILE.is_file():
+                DRAFT_FILE.unlink()
+        except OSError:
+            pass
+
+    def _record_passport(self, *, path, provenance, latency_ms, message_preview):
+        """Unique: local reply passport — audit trail no cloud AI stores on-device."""
+        entry = {
+            "ts": int(time.time()),
+            "path": path,
+            "provenance": provenance or "",
+            "latency_ms": int(latency_ms),
+            "preview": (message_preview or "")[:80],
+            "cooling": int(self._last_cooling or 0),
+        }
+        self._passports = ([entry] + list(self._passports))[:40]
+        try:
+            PASSPORTS_FILE.write_text(
+                json.dumps(self._passports, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+    def last_passport_text(self):
+        if not self._passports:
+            return "Brak paszportów odpowiedzi — wyślij dowolne pytanie."
+        lines = ["Ostatnie paszporty odpowiedzi (tylko na urządzeniu):"]
+        for item in self._passports[:5]:
+            lines.append(
+                "· {} | {} | {} ms | cooling={} | {}".format(
+                    time.strftime("%H:%M:%S", time.localtime(item.get("ts") or 0)),
+                    item.get("path") or "?",
+                    item.get("latency_ms") or 0,
+                    item.get("cooling") or 0,
+                    item.get("provenance") or item.get("preview") or "",
+                )
+            )
+        return "\n".join(lines)
 
     def open_history(self):
         container = self.history_screen.ids.conversation_list
@@ -1093,6 +1210,8 @@ class NexusApp(App):
         self._set_cancel_enabled(False)
         self._stream_bubble = None
         self._stream_text = ""
+        self._last_provenance = ""
+        self._request_started_at = 0.0
         self.chat_screen.status_text = "Anulowano"
 
     def _begin_stream_bubble(self):
@@ -1159,12 +1278,16 @@ class NexusApp(App):
         ids.memory_note.text = self.settings.get(
             "memory_note", DEFAULT_SETTINGS["memory_note"]
         )
+        ids.pinned_facts.text = self.settings.get("pinned_facts", "")
+        ids.quota_guard.text = self._bool_spinner(self.settings.get("quota_guard", True))
         ids.build_info.text = (
             "NEXUS AI v{} · pakiet app.nexusai\n"
-            "Local Instant Brain · hedged free models · stream + cancel\n"
+            "Local Instant Brain · pinezki · paszport odpowiedzi · strażnik quoty\n"
             "Preferencje AI zapisują się lokalnie (nie zmieniają sekretów serwera)."
         ).format(__version__)
         self.sm.current = "settings"
+        # Persist composer draft when leaving chat for settings.
+        self._save_draft(self.chat_screen.ids.message_input.text)
 
     def toggle_api_key_visibility(self):
         field = self.settings_screen.ids.api_key
@@ -1185,6 +1308,8 @@ class NexusApp(App):
             "show_suggestions",
             "context_messages",
             "memory_note",
+            "quota_guard",
+            "pinned_facts",
         ):
             self.settings[key] = DEFAULT_SETTINGS[key]
         self.persist()
@@ -1229,8 +1354,17 @@ class NexusApp(App):
             "show_suggestions": self._spinner_bool(ids.show_suggestions.text, True),
             "memory_note": ids.memory_note.text.strip()[:500]
             or DEFAULT_SETTINGS["memory_note"],
+            "pinned_facts": ids.pinned_facts.text.strip()[:2000],
+            "quota_guard": self._spinner_bool(ids.quota_guard.text, True),
         })
         self.persist()
+        try:
+            PINNED_FACTS_FILE.write_text(
+                json.dumps(self.settings.get("pinned_facts") or "", ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
         self.chat_screen.ids.header_title.text = name
         self.chat_screen.status_text = "Ustawienia zapisane"
         if stay:
@@ -1271,6 +1405,8 @@ class NexusApp(App):
                     except Exception:
                         payload = {}
                     cooling = payload.get("providers_cooling", 0)
+                    if isinstance(cooling, int):
+                        self._last_cooling = cooling
                     local = payload.get("local_instant_brain")
                     text = (
                         "Status: OK · engine={} · local_brain={} · cooling={}"
@@ -1392,7 +1528,96 @@ class NexusApp(App):
         if len(message) > 4000:
             self.popup("Wiadomość za długa", "Maksymalna długość wiadomości to 4000 znaków.")
             return
+
+        # Unique local commands that no cloud chat UI ships.
+        lower = message.lower().strip()
+        if lower in ("paszport", "paszporty", "passport"):
+            field.text = ""
+            self._save_draft("")
+            text = self.last_passport_text()
+            self.add_bubble(message, "user")
+            self.add_bubble(text, "assistant")
+            self.active.setdefault("messages", []).extend(
+                [
+                    {"role": "user", "content": message},
+                    {"role": "assistant", "content": text, "provenance": "via local:passport"},
+                ]
+            )
+            self.persist()
+            self.chat_screen.status_text = "Paszport lokalny"
+            return
+        if lower.startswith("pinezka ") or lower.startswith("pin "):
+            fact = message.split(" ", 1)[1].strip()
+            field.text = ""
+            self._save_draft("")
+            if fact:
+                existing = (self.settings.get("pinned_facts") or "").strip()
+                merged = (existing + "\n" + fact).strip() if existing else fact
+                self.settings["pinned_facts"] = merged[:2000]
+                self.persist()
+                reply = "Dodano pinezkę faktu (zostaje na telefonie):\n• {}".format(fact)
+            else:
+                reply = "Użycie: pinezka <fakt>"
+            self.add_bubble(message, "user")
+            self.add_bubble(reply, "assistant")
+            self.active.setdefault("messages", []).extend(
+                [
+                    {"role": "user", "content": message},
+                    {"role": "assistant", "content": reply, "provenance": "via local:pins"},
+                ]
+            )
+            self.persist()
+            return
+
+        # Unique quota guard: warn before burning free API when cooling is hot.
+        if (
+            self.settings.get("quota_guard", True)
+            and self._last_cooling > 0
+            and not getattr(self, "_quota_guard_bypass", False)
+        ):
+            self._pending_guard_message = message
+            self._confirm_quota_guard(self._last_cooling)
+            return
+
+        self._quota_guard_bypass = False
+        self._dispatch_message(message)
+
+    def _confirm_quota_guard(self, cooling):
+        content = BoxLayout(orientation="vertical", padding=12, spacing=10)
+        content.add_widget(
+            Label(
+                text=(
+                    "Strażnik quoty: {} model(e) na cooldown.\n"
+                    "To pytanie pójdzie w free API. Kontynuować?"
+                ).format(cooling),
+                color=C_TEXT,
+            )
+        )
+        actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
+        popup = Popup(title="Strażnik quoty", content=content, size_hint=(0.9, 0.34))
+        yes = Button(text="Wyślij mimo to", background_normal="", background_color=C_ACCENT)
+        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL)
+        actions.add_widget(yes)
+        actions.add_widget(no)
+        content.add_widget(actions)
+
+        def _go(*_a):
+            popup.dismiss()
+            self._quota_guard_bypass = True
+            pending = getattr(self, "_pending_guard_message", "") or ""
+            if pending:
+                self.chat_screen.ids.message_input.text = pending
+                self.send_message()
+
+        yes.bind(on_release=_go)
+        no.bind(on_release=popup.dismiss)
+        popup.open()
+
+    def _dispatch_message(self, message):
+        field = self.chat_screen.ids.message_input
         field.text = ""
+        self._save_draft("")
+        started = time.monotonic()
         self.active.setdefault("messages", []).append({"role": "user", "content": message})
         if self.active.get("title") in ("", "Nowa rozmowa"):
             self.active["title"] = message[:48]
@@ -1418,6 +1643,12 @@ class NexusApp(App):
             )
             self.active["updated_at"] = int(time.time())
             self.persist()
+            self._record_passport(
+                path="local_instant",
+                provenance=provenance,
+                latency_ms=(time.monotonic() - started) * 1000,
+                message_preview=message,
+            )
             self.chat_screen.status_text = "Local Instant Brain"
             self.chat_screen.ids.scroll.scroll_y = 0
             return
@@ -1428,6 +1659,7 @@ class NexusApp(App):
         self._stream_bubble = None
         self._stream_text = ""
         self._last_provenance = ""
+        self._request_started_at = time.monotonic()
         self._set_cancel_enabled(True)
         self.chat_screen.status_text = "NEXUS myśli..."
         threading.Thread(target=self._request_reply, args=(message,), daemon=True).start()
@@ -1461,6 +1693,9 @@ class NexusApp(App):
         memory = (self.settings.get("memory_note") or "").strip()
         if memory:
             parts.append(memory)
+        pins = (self.settings.get("pinned_facts") or "").strip()
+        if pins:
+            parts.append("Fakty przypięte przez użytkownika (traktuj jako prawdę użytkownika):\n" + pins)
         return "\n".join(parts)[:2000]
 
     def _chat_payload(self, message):
@@ -1470,12 +1705,14 @@ class NexusApp(App):
         for item in history:
             if not isinstance(item, dict):
                 continue
-            clean_history.append(
-                {
-                    "role": item.get("role"),
-                    "content": item.get("content"),
-                }
-            )
+            role = item.get("role")
+            content = item.get("content")
+            if role not in ("user", "assistant") or not isinstance(content, str):
+                continue
+            content = content.strip()
+            if not content:
+                continue
+            clean_history.append({"role": role, "content": content[:4000]})
         return {
             "message": message,
             "history": clean_history,
@@ -1698,9 +1935,19 @@ class NexusApp(App):
         )
         self.active["updated_at"] = int(time.time())
         self.persist()
+        latency = 0
+        if self._request_started_at:
+            latency = (time.monotonic() - self._request_started_at) * 1000
+        self._record_passport(
+            path="hedged" if "local" not in (self._last_provenance or "") else "local_server",
+            provenance=self._last_provenance or "",
+            latency_ms=latency,
+            message_preview=answer[:80],
+        )
         self._stream_bubble = None
         self._stream_text = ""
         self._last_provenance = ""
+        self._request_started_at = 0.0
         self.chat_screen.status_text = "Gotowy"
         self.chat_screen.ids.scroll.scroll_y = 0
 

@@ -13,10 +13,11 @@
 - **Local Instant Brain** (phone + server): time/date, safe math, identity, quota help, `nexus diag` — **zero free-quota**.
 - Phone client: stream + Stop cancel, wake-ahead `/health` on open, provenance footer (`via local:instant` / winning model).
 - Classic chat UX: Ponów / Kopiuj / Edytuj / Wyczyść, sugestie startowe, Historia z usuwaniem, Ustawienia w sekcjach + Testuj połączenie.
+- Unique on-device: pinezki faktów, paszport odpowiedzi, strażnik quoty, draft autosave; settings merge on upgrade.
 
 ## Packaging
 
-- Canonical client: `phone/` (`__version__=0.2.7`, package `app.nexusai`).
+- Canonical client: `phone/` (`__version__=0.2.8`, package `app.nexusai`).
 - ZIP artifact: `nexus_ai_phone_build.zip` (kept in sync via `scripts/sync_phone_zip.py`).
 - APK CI copies `phone/main.py` + `phone/local_brain.py` into the Buildozer tree.
 
@@ -28,7 +29,7 @@
 
 ## Next steps
 
-1. Merge phone restore (#42) + signature features PR; rebuild APK 0.2.7.
+1. Merge phone restore (#42) + signature features PR; rebuild APK 0.2.8.
 2. Render Blueprint + six-model / hedged secrets; confirm HTTPS `/health`.
 3. Set `NEXUS_BACKEND_HEALTH_URL`; suspend unused Free services (~750h cap).
 4. Put the HTTPS URL in Android settings (optional `NEXUS_API_KEY` if enabled).

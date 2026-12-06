@@ -44,9 +44,17 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(quota)
         self.assertIn("429", quota["answer"])
 
-        diag = try_local_answer("nexus diag", app_version="0.2.7")
+        diag = try_local_answer("nexus diag", app_version="0.2.8")
         self.assertIsNotNone(diag)
-        self.assertIn("0.2.7", diag["answer"])
+        self.assertIn("0.2.8", diag["answer"])
+
+        unique = try_local_answer("co jest unikalne")
+        self.assertIsNotNone(unique)
+        self.assertIn("Paszport", unique["answer"])
+
+        cost = try_local_answer("czy to zużywa quota")
+        self.assertIsNotNone(cost)
+        self.assertIn("0 quota", cost["answer"])
 
     def test_unsafe_math_falls_through(self):
         self.assertIsNone(try_local_answer("oblicz __import__('os').system('x')"))

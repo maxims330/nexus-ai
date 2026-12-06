@@ -50,6 +50,14 @@ _DIAG_RE = re.compile(
 _VERSION_RE = re.compile(
     r"(?is)^\s*(jaka\s+)?wersja(\s+nexus)?\s*[?.!]?\s*$"
 )
+_COST_RE = re.compile(
+    r"(?is)^\s*(czy\s+to\s+zu[zż]y(wa|je)\s+quota|ile\s+kosztuje|spali\s+limit|"
+    r"does\s+this\s+cost|will\s+this\s+use\s+quota)\b"
+)
+_UNIQUE_RE = re.compile(
+    r"(?is)^\s*(co\s+jest\s+unikalne|unikalne\s+funkcje|czego\s+nie\s+ma\s+chatgpt|"
+    r"what\s+makes\s+you\s+unique)\s*[?.!]?\s*$"
+)
 
 
 def _eval_ast(node: ast.AST) -> float:
@@ -150,9 +158,33 @@ def try_local_answer(
             "3) Po HTTP 429 model dostaje cooldown; następne pytanie bierze kogoś innego z puli.\n"
             "4) Krótki cache identycznych retry (~90s).\n"
             "5) Keep-warm pinga /health, żeby Render Free nie spał przy każdej wiadomości.\n"
+            "6) Strażnik quoty na telefonie ostrzega, gdy modele już chłodzą.\n"
             "Jeśli wszyscy są na limicie — poczekaj minutę; nie ma płatnego fallbacku."
         )
         return _result(answer, kind="quota")
+
+    if _COST_RE.search(text) and len(text) < 140:
+        answer = (
+            "Mapa kosztu (unikalne dla NEXUS):\n"
+            "• 0 quota: czas, data, math, limity, diag, paszport, pinezka …\n"
+            "• 1× free API (typowo): zwykłe pytanie → hedged primary\n"
+            "• +1 backup tylko gdy primary jest wolny\n"
+            "• Render Free cold start to czas, nie tokeny providera\n"
+            "Napisz pytanie normalnie albo „paszport”, żeby zobaczyć ostatnie trasy odpowiedzi."
+        )
+        return _result(answer, kind="cost_map")
+
+    if _UNIQUE_RE.match(text):
+        answer = (
+            "Czego zwykle nie ma ChatGPT / Gemini w jednej darmowej apce:\n"
+            "• Local Instant Brain (odpowiedzi bez API przy cold start / 429)\n"
+            "• Hedged free multi-model z cooldownem zamiast płatnego fallbacku\n"
+            "• Pinezki faktów tylko na urządzeniu\n"
+            "• Paszport odpowiedzi (lokalny audyt: ścieżka, latency, cooling)\n"
+            "• Strażnik quoty przed wysyłką gdy pool się pali\n"
+            "• Wake-ahead /health + keep-warm Render Free"
+        )
+        return _result(answer, kind="unique")
 
     if _TIME_RE.match(text) and len(text) < 80:
         now = _now_pl()
