@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.core import build_instructions, sanitize_history
+from ghost_intents import classify_ghost_intent
 from backend.security import (
     configured_api_key,
     enforce_api_key,
@@ -381,6 +382,35 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
     finally:
         if task is not None and not task.done():
             task.cancel()
+
+
+class GhostIntentRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+def require_ghost_hand_api_key_configured() -> None:
+    """Keep the reserved Ghost Hand surface closed until a server key exists."""
+    if not configured_api_key():
+        raise HTTPException(
+            status_code=503,
+            detail="Ghost Hand API jest zablokowane do czasu konfiguracji klucza serwera.",
+        )
+
+
+@app.post("/ghost/intent")
+def ghost_intent(
+    body: GhostIntentRequest,
+    _: None = Depends(enforce_rate_limit),
+    __: None = Depends(require_ghost_hand_api_key_configured),
+    ___: None = Depends(enforce_api_key),
+):
+    """Classify a NEXUS intent only; this endpoint never runs repairs or tools."""
+    intent = classify_ghost_intent(body.message)
+    return {
+        "intent": intent,
+        "execution_enabled": False,
+        "mode": "classification_only",
+    }
 
 
 @app.post("/chat", response_model=ChatResponse)
