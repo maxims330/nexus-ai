@@ -36,6 +36,14 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(bare)
         self.assertIn("3", bare["answer"])
 
+        polish_math = try_local_answer("ile jest 7+5?")
+        self.assertIsNotNone(polish_math)
+        self.assertIn("12", polish_math["answer"])
+
+        clock = try_local_answer("która godzina")
+        self.assertIsNotNone(clock)
+        self.assertEqual(clock["local_kind"], "time")
+
         identity = try_local_answer("kim jesteś", assistant_name="NEXUS")
         self.assertIsNotNone(identity)
         self.assertIn("Local Instant Brain", identity["answer"])

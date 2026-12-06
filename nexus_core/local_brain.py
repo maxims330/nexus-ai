@@ -30,11 +30,11 @@ _SAFE_UNARY = {
 }
 
 _MATH_PREFIX = re.compile(
-    r"(?is)^\s*(?:oblicz|policz|ile\s+to|calculate|compute|math)\s*[:\-]?\s*(.+)$"
+    r"(?is)^\s*(?:oblicz|policz|ile\s+(?:to|jest|wynosi)|calculate|compute|math)\s*[:\-]?\s*(.+)$"
 )
 _BARE_MATH = re.compile(r"^\s*[\d\(\)\.\s\+\-\*/%^]+[=?]?\s*$")
 _TIME_RE = re.compile(
-    r"(?is)^\s*(jaki\s+jest\s+)?(czas|godzina|data|dzie[nń]|day|date|time|clock)\b"
+    r"(?is)^\s*((jaki|jaka|kt[oó]ra)\s+(jest\s+)?)?(czas|godzina|data|dzie[nń]|day|date|time|clock)\b"
 )
 _IDENTITY_RE = re.compile(
     r"(?is)^\s*(kim\s+jeste[sś]|co\s+potrafisz|co\s+umiesz|who\s+are\s+you|"
