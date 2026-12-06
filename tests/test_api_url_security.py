@@ -14,6 +14,16 @@ NAMESPACE = {"urlsplit": urlsplit, "ValueError": ValueError, "_LOCAL_HTTP_HOSTS"
 exec(compile(ast.Module(body=[FUNCTION], type_ignores=[]), "phone/main.py", "exec"), NAMESPACE)
 validate = NAMESPACE["_validate_api_base"]
 
+# Extract the pure header policy without importing Kivy on the test runner.
+HEADER_FUNCTION = next(
+    node for node in TREE.body
+    if isinstance(node, ast.FunctionDef) and node.name == "_auth_headers_for_url"
+)
+HEADER_NAMESPACE = dict(NAMESPACE)
+exec(compile(ast.Module(body=[HEADER_FUNCTION], type_ignores=[]), "phone/main.py", "exec"), HEADER_NAMESPACE)
+headers_for_url = HEADER_NAMESPACE["_auth_headers_for_url"]
+
+
 
 class ApiUrlSecurityTests(unittest.TestCase):
     def test_public_https_is_allowed(self):
@@ -38,6 +48,22 @@ class ApiUrlSecurityTests(unittest.TestCase):
         for url in ("https://user:pass@example.com", "https:///missing-host", "http://example.com:99999"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 validate(url)
+
+
+    def test_api_key_is_never_added_to_cleartext_http(self):
+        for url in ("http://localhost:8000", "http://127.0.0.1:8000", "http://10.0.2.2:8000", "http://[::1]:8000"):
+            with self.subTest(url=url):
+                headers = headers_for_url(url, "secret-test-key")
+                self.assertNotIn("X-Nexus-Api-Key", headers)
+
+    def test_api_key_is_added_to_https(self):
+        headers = headers_for_url("https://api.example.com", "secret-test-key")
+        self.assertEqual(headers.get("X-Nexus-Api-Key"), "secret-test-key")
+
+    def test_rejected_url_fails_before_header_construction(self):
+        for url in ("http://api.example.com", "http://localhost.attacker.example"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                headers_for_url(url, "secret-test-key")
 
     def test_security_guard_is_applied_at_save_and_request_boundaries(self):
         self.assertIn("_validate_api_base(url)", SOURCE)
