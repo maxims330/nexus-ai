@@ -4,8 +4,10 @@
 
 - APK Android komunikuje się z backendem przez HTTPS.
 - Backend FastAPI działa na darmowej usłudze Render.
-- NEXUS CORE odpytuje równolegle dwa modele Groq i jeden Cloudflare Workers AI.
-- Jeden z odpowiadających modeli tworzy końcową syntezę.
+- NEXUS CORE trzyma pulę do sześciu darmowych modeli (3 Groq + 3 Cloudflare), ale na pytanie odpala krótki wyścig (`NEXUS_RACE_SIZE`, domyślnie 2).
+- Soft deadline + krótki grace po pierwszej odpowiedzi: bez czekania na najwolniejszy model.
+- Po HTTP 429 model dostaje cooldown, a kolejne pytanie idzie na innych z puli.
+- Synteza tylko gdy jest więcej niż jedna odpowiedź; przy jednej — szybka ścieżka.
 - Klucze API znajdują się wyłącznie w zmiennych środowiskowych backendu. Nie są umieszczane w APK ani repozytorium.
 
 ## Ważne ograniczenie darmowego hostingu
@@ -42,7 +44,7 @@ Te kroki wykonuje właściciel repozytorium w panelu Render. Sam commit `render.
 
 W panelu Render należy ustawić:
 
-`NEXUS_FREE_MODELS`:
+`NEXUS_FREE_MODELS` (6 darmowych modeli — skopiuj z `.env.example` albo użyj JSON poniżej; zamień `YOUR_ACCOUNT_ID`):
 
 ```json
 [
@@ -51,21 +53,48 @@ W panelu Render należy ustawić:
     "base_url": "https://api.groq.com/openai/v1",
     "api_key_env": "GROQ_API_KEY",
     "model": "openai/gpt-oss-120b",
-    "free_tier_only": true
+    "free_tier_only": true,
+    "timeout_seconds": 25
+  },
+  {
+    "name": "groq-oss-20b",
+    "base_url": "https://api.groq.com/openai/v1",
+    "api_key_env": "GROQ_API_KEY",
+    "model": "openai/gpt-oss-20b",
+    "free_tier_only": true,
+    "timeout_seconds": 20
   },
   {
     "name": "groq-qwen",
     "base_url": "https://api.groq.com/openai/v1",
     "api_key_env": "GROQ_API_KEY",
     "model": "qwen/qwen3.8-27b",
-    "free_tier_only": true
+    "free_tier_only": true,
+    "timeout_seconds": 25
   },
   {
     "name": "cloudflare-glm",
     "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
     "api_key_env": "CLOUDFLARE_API_TOKEN",
     "model": "@cf/zai-org/glm-4.7-flash",
-    "free_tier_only": true
+    "free_tier_only": true,
+    "timeout_seconds": 30
+  },
+  {
+    "name": "cloudflare-gemma",
+    "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+    "api_key_env": "CLOUDFLARE_API_TOKEN",
+    "model": "@cf/google/gemma-4-26b-a4b-it",
+    "free_tier_only": true,
+    "timeout_seconds": 30
+  },
+  {
+    "name": "cloudflare-nemotron",
+    "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+    "api_key_env": "CLOUDFLARE_API_TOKEN",
+    "model": "@cf/nvidia/nemotron-3-120b-a12b",
+    "free_tier_only": true,
+    "timeout_seconds": 35
   }
 ]
 ```
@@ -74,6 +103,13 @@ Dodatkowo:
 - `GROQ_API_KEY`: klucz z konta Groq pozostającego na Free Tier, bez metody płatności.
 - `CLOUDFLARE_API_TOKEN`: token Cloudflare z uprawnieniem Workers AI. Konto ma pozostać na Workers Free.
 - `NEXUS_JUDGE_PROVIDER`: `groq-oss-120b`.
+- `NEXUS_RACE_SIZE`: max modeli w hedged path (domyślnie `2` = primary + ewentualny backup).
+- `NEXUS_HEDGE_DELAY_SECONDS`: po tylu sekundach bez odpowiedzi startuje backup (domyślnie `1.2`).
+- `NEXUS_SOFT_DEADLINE_SECONDS`: maksymalny czas czekania (domyślnie `12`).
+- `NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS`: minimum odpowiedzi (domyślnie `1` = first wins).
+- `NEXUS_EXTRA_ANSWER_WAIT_SECONDS`: grace po pierwszej odpowiedzi (domyślnie `0`).
+- `NEXUS_PROVIDER_COOLDOWN_SECONDS`: cooldown po HTTP 429 (domyślnie `60`).
+- `NEXUS_ANSWER_CACHE_TTL_SECONDS`: cache identycznych pytań (domyślnie `90`).
 - `NEXUS_API_KEY` (opcjonalnie): gdy ustawiony, `/chat` wymaga nagłówka `X-Nexus-Api-Key` albo `Authorization: Bearer`. Puste = dostęp bez klucza, zgodny ze starszymi APK.
 - `NEXUS_RATE_LIMIT_PER_MINUTE`: limit żądań `/chat` na adres IP (domyślnie `30`).
 - `NEXUS_TRUST_PROXY`: w Blueprint ustawione na `true`, bo Render dopisuje adres klienta na końcu `X-Forwarded-For`. Lokalnie zostaw puste.
@@ -86,4 +122,4 @@ Render poda adres HTTPS usługi. Ten adres trzeba wpisać w aplikacji NEXUS w Us
 
 ## Limity i koszty
 
-Każde pytanie wysyła po jednym żądaniu do każdego z trzech modeli, a potem jedno żądanie syntezy. To zużywa darmowe limity. Po wyczerpaniu limitu NEXUS ma zwrócić błąd lub odpowiedź częściową, nigdy płatny fallback. Darmowe limity i dostępność modeli mogą się zmieniać.
+Każde pytanie wysyła zwykle `NEXUS_RACE_SIZE` żądań (domyślnie 2), czasem syntezę, a przy totalnej porażce falę zapasową. To zużywa limity wolniej niż odpalanie całej szóstki naraz. Po wyczerpaniu limitu u wszystkich modeli NEXUS zwraca błąd — nigdy płatny fallback. Darmowe limity i dostępność modeli mogą się zmieniać.
