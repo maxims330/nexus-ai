@@ -21,7 +21,7 @@
 
 ## Packaging
 
-- Canonical client: `phone/` (`__version__=0.3.2`, package `app.nexusai`).
+- Canonical client: `phone/` (`__version__=0.3.3`, package `app.nexusai`).
 - ZIP artifact: `nexus_ai_phone_build.zip` (kept in sync via `scripts/sync_phone_zip.py`).
 - APK CI copies `phone/main.py` + `phone/local_brain.py` into the Buildozer tree.
 
@@ -33,7 +33,7 @@
 
 ## Next steps
 
-1. Rebuild APK 0.3.2 from main (#43 + Nexus Noir merged).
+1. Rebuild APK 0.3.3 from main (Noir + Ari runtime fixes).
 2. Render: refresh `NEXUS_FREE_MODELS` (include OpenRouter entries if key set); confirm Cloudflare Account ID; confirm HTTPS `/health`.
 3. Set `NEXUS_BACKEND_HEALTH_URL`; suspend unused Free services (~750h cap).
-4. Put the HTTPS URL in Android settings (optional `NEXUS_API_KEY` if enabled).
+4. Default client URL is already the Render HTTPS backend (optional `NEXUS_API_KEY` if enabled).

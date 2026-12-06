@@ -1,4 +1,4 @@
-__version__ = "0.3.2"
+__version__ = "0.3.3"
 
 import json
 import os
@@ -13,6 +13,7 @@ from kivy.animation import Animation
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
 from kivy.core.text import LabelBase
+from kivy.core.window import Window
 from kivy.graphics import Color, Ellipse, Line, RoundedRectangle
 from kivy.metrics import dp, sp
 from kivy.lang import Builder
@@ -61,12 +62,18 @@ CHAT_TIMEOUT_SECONDS = 210
 HISTORY_SEND_LIMIT = 16
 HEALTH_WAKE_TIMEOUT_SECONDS = 8
 
+_PRODUCTION_API_URL = "https://nexus-ai-backend-4z66.onrender.com"
+_LEGACY_EMULATOR_URLS = (
+    "http://10.0.2.2:8000",
+    "http://10.0.3.2:8000",
+)
+
 DEFAULT_SETTINGS = {
     "assistant_name": "NEXUS",
     "personality": "Przyjazny i konkretny",
     "custom_instructions": "",
-    # Emulator: 10.0.2.2 (allowed by network_security_config). Production: HTTPS Render URL.
-    "api_url": "http://10.0.2.2:8000",
+    # Production HTTPS backend. Emulator loopback still allowed if set manually.
+    "api_url": _PRODUCTION_API_URL,
     "api_key": "",
     "active_conversation_id": "",
     # Typical AI-chat preferences (applied client-side; no backend schema break).
@@ -88,7 +95,8 @@ DEFAULT_SETTINGS = {
     "font_size": "Normalny",
     "speech_form": "Na Ty",
     "speech_pace": "Naturalna",
-    "emoji_style": "Oszczędnie",
+    # Inter has no emoji glyphs on APK — default off so replies don't render as boxes.
+    "emoji_style": "Bez emoji",
 }
 
 _ON = "Włączone"
@@ -830,7 +838,7 @@ KV = r"""
                     text: "Emoji w odpowiedziach"
                 Spinner:
                     id: emoji_style
-                    text: "Oszczędnie"
+                    text: "Bez emoji"
                     values: ("Bez emoji", "Oszczędnie", "Swobodnie")
                     size_hint_y: None
                     height: dp(42)
@@ -838,7 +846,7 @@ KV = r"""
                     background_color: app.c_panel_hi
                     color: app.c_text
                 Label:
-                    text: "Kolory zmieniają się od razu. Styl mowy dokleja się do instrukcji AI."
+                    text: "Motyw i akcent zmieniają się od razu. Styl mowy dokleja się do instrukcji AI."
                     size_hint_y: None
                     height: dp(36)
                     color: app.c_muted
@@ -881,7 +889,7 @@ KV = r"""
                     background_color: app.c_panel_hi
                     color: app.c_text
                 FieldLabel:
-                    text: "Dokładność AI (wiele modeli → synteza)"
+                    text: "Dokładność AI (wiele modeli -> synteza)"
                 Spinner:
                     id: answer_quality
                     text: "Dokładny"
@@ -945,7 +953,7 @@ KV = r"""
                     background_color: app.c_panel_hi
                     hint_text: "Jak traktować kontekst historii…"
                 FieldLabel:
-                    text: "Pinezki faktów (tylko na telefonie → doklejane do promptu)"
+                    text: "Pinezki faktów (tylko na telefonie -> doklejane do promptu)"
                 TextInput:
                     id: pinned_facts
                     size_hint_y: None
@@ -1209,9 +1217,15 @@ class NexusApp(App):
     mono_font = StringProperty("Roboto")
 
     def build(self):
+        # Keep composer above the soft keyboard on Android.
+        try:
+            Window.softinput_mode = "below_target"
+        except Exception:
+            pass
         if _register_fonts():
             self.mono_font = "Mono"
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
+        self._normalize_settings()
         self._migrate_appearance()
         self.apply_theme(
             self.settings.get("theme", DEFAULT_THEME),
@@ -1343,10 +1357,7 @@ class NexusApp(App):
         active = self.settings.get("active_conversation_id") or ""
         found = next((c for c in self.conversations if c.get("id") == active), None)
         if found is None:
-            found = self._create_conversation(title="Nowa rozmowa", persist=False)
-            self.conversations.insert(0, found)
-            self.settings["active_conversation_id"] = found["id"]
-            self.persist()
+            found = self._create_conversation(title="Nowa rozmowa", persist=True)
         self.active = found
 
     def _create_conversation(self, title="Nowa rozmowa", persist=True):
@@ -1360,7 +1371,10 @@ class NexusApp(App):
         if persist:
             self.conversations.insert(0, item)
             self.settings["active_conversation_id"] = item["id"]
+            # Bind before persist() so the trim/copy rebind keeps this conversation.
+            self.active = item
             self.persist()
+            return self.active
         return item
 
     def persist(self):
@@ -1368,6 +1382,11 @@ class NexusApp(App):
             json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         # Cap stored conversations and messages.
+        active_id = ""
+        try:
+            active_id = (self.active or {}).get("id") or ""
+        except Exception:
+            active_id = self.settings.get("active_conversation_id") or ""
         trimmed = []
         for conv in self.conversations[:40]:
             if not isinstance(conv, dict):
@@ -1386,6 +1405,13 @@ class NexusApp(App):
                 "messages": messages,
             })
         self.conversations = trimmed
+        # Rebuild copies break identity: rebind self.active to the matching dict
+        # or later saves write into a detached object and history is lost.
+        if active_id:
+            rebound = next((c for c in self.conversations if c.get("id") == active_id), None)
+            if rebound is not None:
+                self.active = rebound
+                self.settings["active_conversation_id"] = active_id
         CONVERSATIONS_FILE.write_text(
             json.dumps(self.conversations, ensure_ascii=False, indent=2), encoding="utf-8"
         )
@@ -1513,7 +1539,7 @@ class NexusApp(App):
                 font_size="13sp",
             )
             del_btn.bind(
-                on_release=lambda _btn, conversation_id=cid: self.delete_conversation(
+                on_release=lambda _btn, conversation_id=cid: self.confirm_delete_conversation(
                     conversation_id
                 )
             )
@@ -1521,6 +1547,38 @@ class NexusApp(App):
             row.add_widget(del_btn)
             container.add_widget(row)
         self.sm.current = "history"
+
+    def confirm_delete_conversation(self, conversation_id):
+        title = next(
+            (
+                (c.get("title") or "Rozmowa")
+                for c in self.conversations
+                if c.get("id") == conversation_id
+            ),
+            "Rozmowa",
+        )
+        content = BoxLayout(orientation="vertical", padding=12, spacing=12)
+        content.add_widget(
+            Label(
+                text="Usunąć rozmowę „{}”?".format(str(title)[:42]),
+                color=C_TEXT,
+            )
+        )
+        actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
+        popup = Popup(title="Potwierdź", content=content, size_hint=(0.88, 0.32))
+        yes = Button(text="Usuń", background_normal="", background_color=C_ACCENT)
+        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL)
+        actions.add_widget(yes)
+        actions.add_widget(no)
+        content.add_widget(actions)
+
+        def _go(*_a):
+            popup.dismiss()
+            self.delete_conversation(conversation_id)
+
+        yes.bind(on_release=_go)
+        no.bind(on_release=popup.dismiss)
+        popup.open()
 
     def delete_conversation(self, conversation_id):
         self.conversations = [
@@ -1534,10 +1592,19 @@ class NexusApp(App):
                 self.active = self._create_conversation(title="Nowa rozmowa", persist=False)
                 self.conversations.insert(0, self.active)
                 self.settings["active_conversation_id"] = self.active["id"]
+            self._clear_composer()
             self.render_history()
         self.persist()
         self.open_history()
         self.chat_screen.status_text = "Usunięto rozmowę"
+
+    def _clear_composer(self):
+        """Drop lingering edit/draft text when changing conversations."""
+        try:
+            self.chat_screen.ids.message_input.text = ""
+        except Exception:
+            pass
+        self._save_draft("")
 
     def switch_conversation(self, conversation_id):
         found = next((c for c in self.conversations if c.get("id") == conversation_id), None)
@@ -1546,12 +1613,14 @@ class NexusApp(App):
         self.active = found
         self.settings["active_conversation_id"] = conversation_id
         self.persist()
+        self._clear_composer()
         self.open_chat()
         self.render_history()
         self.chat_screen.status_text = "Przełączono rozmowę"
 
     def new_conversation(self):
         self.active = self._create_conversation(title="Nowa rozmowa")
+        self._clear_composer()
         self.open_chat()
         self.render_history()
         self.chat_screen.status_text = "Nowa rozmowa"
@@ -1644,6 +1713,12 @@ class NexusApp(App):
             )
             self.active["updated_at"] = int(time.time())
             self.persist()
+        elif self._stream_bubble is not None:
+            # Nothing arrived yet — drop the placeholder "…" bubble.
+            try:
+                self.chat_screen.ids.messages.remove_widget(self._stream_bubble)
+            except Exception:
+                pass
         self.request_in_progress = False
         self._set_cancel_enabled(False)
         self._stream_bubble = None
@@ -1687,9 +1762,58 @@ class NexusApp(App):
     def _bool_spinner(flag):
         return _ON if flag else _OFF
 
+    def _normalize_settings(self):
+        """Coerce persisted settings so Spinner.text always gets a str from values."""
+        s = self.settings if isinstance(self.settings, dict) else {}
+        if not isinstance(self.settings, dict):
+            self.settings = DEFAULT_SETTINGS.copy()
+            s = self.settings
+
+        def _pick(key, allowed, default):
+            value = s.get(key, default)
+            if not isinstance(value, str) or value not in allowed:
+                s[key] = default
+            else:
+                s[key] = value
+
+        for key in ("assistant_name", "personality", "custom_instructions", "api_key",
+                    "memory_note", "pinned_facts", "active_conversation_id"):
+            value = s.get(key, DEFAULT_SETTINGS.get(key, ""))
+            s[key] = str(value) if value is not None else DEFAULT_SETTINGS.get(key, "")
+
+        url = str(s.get("api_url") or "").strip().rstrip("/")
+        if not url or url in _LEGACY_EMULATOR_URLS:
+            url = _PRODUCTION_API_URL
+        s["api_url"] = url
+
+        _pick("language", _LANGUAGE_HINTS, DEFAULT_SETTINGS["language"])
+        _pick("response_length", _LENGTH_HINTS, DEFAULT_SETTINGS["response_length"])
+        _pick("creativity", _CREATIVITY_HINTS, DEFAULT_SETTINGS["creativity"])
+        _pick("answer_quality", _QUALITY_API, DEFAULT_SETTINGS["answer_quality"])
+        _pick("font_size", _FONT_SIZES, DEFAULT_SETTINGS["font_size"])
+        _pick("speech_form", _SPEECH_FORM_HINTS, DEFAULT_SETTINGS["speech_form"])
+        _pick("speech_pace", _SPEECH_PACE_HINTS, DEFAULT_SETTINGS["speech_pace"])
+        _pick("emoji_style", _EMOJI_HINTS, DEFAULT_SETTINGS["emoji_style"])
+        _pick(
+            "context_messages",
+            ("8", "12", "16", "20"),
+            DEFAULT_SETTINGS["context_messages"],
+        )
+        if s.get("theme") not in THEME_PRESETS:
+            s["theme"] = DEFAULT_THEME
+        if s.get("accent") not in ACCENTS:
+            s["accent"] = DEFAULT_ACCENT
+        for key in ("streaming_enabled", "show_provenance", "show_suggestions", "quota_guard"):
+            value = s.get(key, DEFAULT_SETTINGS[key])
+            if isinstance(value, str):
+                s[key] = self._spinner_bool(value, DEFAULT_SETTINGS[key])
+            else:
+                s[key] = bool(value)
+        self.settings = s
+
     def _migrate_appearance(self):
         """One-time move from the old Crimson default to Nexus Noir (opt-out: pick a theme)."""
-        if "ui_rev" in self.settings:
+        if "ui_rev" in self.settings and int(self.settings.get("ui_rev") or 0) >= 3:
             return
         if self.settings.get("theme") == "Crimson Night":
             self.settings["theme"] = DEFAULT_THEME
@@ -1697,7 +1821,11 @@ class NexusApp(App):
             self.settings["theme"] = DEFAULT_THEME
         if self.settings.get("accent") not in ACCENTS:
             self.settings["accent"] = DEFAULT_ACCENT
-        self.settings["ui_rev"] = 2
+        # Ensure Noir is default for upgrades that never picked a theme explicitly.
+        if int(self.settings.get("ui_rev") or 0) < 3:
+            if self.settings.get("theme") not in THEME_PRESETS:
+                self.settings["theme"] = DEFAULT_THEME
+        self.settings["ui_rev"] = 3
 
     def apply_theme(self, theme_name, accent_id=None, persist=True):
         """Apply a named color theme + accent live (KV binds to App ListProperties)."""
@@ -1757,34 +1885,39 @@ class NexusApp(App):
             )
 
     def open_settings(self):
+        self._normalize_settings()
         ids = self.settings_screen.ids
-        ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
-        ids.personality.text = self.settings.get("personality", DEFAULT_SETTINGS["personality"])
-        ids.custom_instructions.text = self.settings.get("custom_instructions", "")
-        ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
-        ids.api_key.text = self.settings.get("api_key", "")
+        ids.assistant_name.text = str(self.settings.get("assistant_name", "NEXUS"))
+        ids.personality.text = str(
+            self.settings.get("personality", DEFAULT_SETTINGS["personality"])
+        )
+        ids.custom_instructions.text = str(self.settings.get("custom_instructions", ""))
+        ids.api_url.text = str(self.settings.get("api_url", DEFAULT_SETTINGS["api_url"]))
+        ids.api_key.text = str(self.settings.get("api_key", ""))
         ids.api_key.password = True
         ids.toggle_key_btn.text = "Pokaż"
         self._render_appearance_pickers()
-        ids.chat_font_size.text = self.settings.get(
-            "font_size", DEFAULT_SETTINGS["font_size"]
+        ids.chat_font_size.text = str(
+            self.settings.get("font_size", DEFAULT_SETTINGS["font_size"])
         )
-        ids.speech_form.text = self.settings.get(
-            "speech_form", DEFAULT_SETTINGS["speech_form"]
+        ids.speech_form.text = str(
+            self.settings.get("speech_form", DEFAULT_SETTINGS["speech_form"])
         )
-        ids.speech_pace.text = self.settings.get(
-            "speech_pace", DEFAULT_SETTINGS["speech_pace"]
+        ids.speech_pace.text = str(
+            self.settings.get("speech_pace", DEFAULT_SETTINGS["speech_pace"])
         )
-        ids.emoji_style.text = self.settings.get(
-            "emoji_style", DEFAULT_SETTINGS["emoji_style"]
+        ids.emoji_style.text = str(
+            self.settings.get("emoji_style", DEFAULT_SETTINGS["emoji_style"])
         )
-        ids.language.text = self.settings.get("language", DEFAULT_SETTINGS["language"])
-        ids.response_length.text = self.settings.get(
-            "response_length", DEFAULT_SETTINGS["response_length"]
+        ids.language.text = str(self.settings.get("language", DEFAULT_SETTINGS["language"]))
+        ids.response_length.text = str(
+            self.settings.get("response_length", DEFAULT_SETTINGS["response_length"])
         )
-        ids.creativity.text = self.settings.get("creativity", DEFAULT_SETTINGS["creativity"])
-        ids.answer_quality.text = self.settings.get(
-            "answer_quality", DEFAULT_SETTINGS["answer_quality"]
+        ids.creativity.text = str(
+            self.settings.get("creativity", DEFAULT_SETTINGS["creativity"])
+        )
+        ids.answer_quality.text = str(
+            self.settings.get("answer_quality", DEFAULT_SETTINGS["answer_quality"])
         )
         ids.context_messages.text = str(
             self.settings.get("context_messages", DEFAULT_SETTINGS["context_messages"])
@@ -2497,7 +2630,8 @@ class NexusApp(App):
                 raise ValueError(detail)
 
         try:
-            for raw_line in response.iter_lines(decode_unicode=True):
+            # Small chunks so SSE deltas paint as they arrive (default 512 bursts).
+            for raw_line in response.iter_lines(decode_unicode=True, chunk_size=1):
                 if self._cancel_event.is_set():
                     return None
                 if raw_line is None:

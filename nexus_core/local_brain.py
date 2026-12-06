@@ -33,8 +33,10 @@ _MATH_PREFIX = re.compile(
     r"(?is)^\s*(?:oblicz|policz|ile\s+(?:to|jest|wynosi)|calculate|compute|math)\s*[:\-]?\s*(.+)$"
 )
 _BARE_MATH = re.compile(r"^\s*[\d\(\)\.\s\+\-\*/%^]+[=?]?\s*$")
+# Match clock/date: "która godzina", "jaka data", "jaki dziś dzień", "jaki mamy dzień".
 _TIME_RE = re.compile(
-    r"(?is)^\s*((jaki|jaka|kt[oó]ra)\s+(jest\s+)?)?(czas|godzina|data|dzie[nń]|day|date|time|clock)\b"
+    r"(?is)^\s*((jaki|jaka|kt[oó]ra)\s+((jest|mamy|dzi[sś])\s+)*)?"
+    r"(czas|godzina|data|dzie[nń]|day|date|time|clock)\b"
 )
 _IDENTITY_RE = re.compile(
     r"(?is)^\s*(kim\s+jeste[sś]|co\s+potrafisz|co\s+umiesz|who\s+are\s+you|"
@@ -57,6 +59,30 @@ _COST_RE = re.compile(
 _UNIQUE_RE = re.compile(
     r"(?is)^\s*(co\s+jest\s+unikalne|unikalne\s+funkcje|czego\s+nie\s+ma\s+chatgpt|"
     r"what\s+makes\s+you\s+unique)\s*[?.!]?\s*$"
+)
+
+_DAYS_PL = (
+    "poniedziałek",
+    "wtorek",
+    "środa",
+    "czwartek",
+    "piątek",
+    "sobota",
+    "niedziela",
+)
+_MONTHS_PL = (
+    "stycznia",
+    "lutego",
+    "marca",
+    "kwietnia",
+    "maja",
+    "czerwca",
+    "lipca",
+    "sierpnia",
+    "września",
+    "października",
+    "listopada",
+    "grudnia",
 )
 
 
@@ -93,10 +119,21 @@ def _safe_math(expression: str) -> Optional[str]:
 
 
 def _now_pl() -> datetime:
+    """Poland wall-clock; fall back to device local tz when tzdata is missing (APK)."""
     try:
         return datetime.now(ZoneInfo("Europe/Warsaw"))
     except Exception:
+        pass
+    try:
+        return datetime.now().astimezone()
+    except Exception:
         return datetime.now(timezone.utc)
+
+
+def _format_date_pl(now: datetime) -> str:
+    day = _DAYS_PL[now.weekday()]
+    month = _MONTHS_PL[now.month - 1]
+    return "{}, {} {} {}".format(day, now.day, month, now.year)
 
 
 def _result(answer: str, *, kind: str) -> Dict[str, Any]:
@@ -135,7 +172,7 @@ def try_local_answer(
             "Diagnostyka lokalna {} (bez API):\n"
             "• wersja klienta/kontekst: {}\n"
             "• czas PL: {}\n"
-            "• tryb: Local Instant Brain → dopiero potem hedged free models\n"
+            "• tryb: Local Instant Brain -> dopiero potem hedged free models\n"
             "• limity: HTTP 429 chłodzi model ~60s; keep-warm budzi Render Free\n"
             "Komendy lokalne: czas, data, oblicz 2+2, kim jesteś, limity, nexus diag."
         ).format(name, ver, now.strftime("%Y-%m-%d %H:%M:%S %Z"))
@@ -167,7 +204,7 @@ def try_local_answer(
         answer = (
             "Mapa kosztu (unikalne dla NEXUS):\n"
             "• 0 quota: czas, data, math, limity, diag, paszport, pinezka …\n"
-            "• 1× free API (typowo): zwykłe pytanie → hedged primary\n"
+            "• 1× free API (typowo): zwykłe pytanie -> hedged primary\n"
             "• +1 backup tylko gdy primary jest wolny\n"
             "• Render Free cold start to czas, nie tokeny providera\n"
             "Napisz pytanie normalnie albo „paszport”, żeby zobaczyć ostatnie trasy odpowiedzi."
@@ -190,7 +227,7 @@ def try_local_answer(
         now = _now_pl()
         lower = text.lower()
         if "dat" in lower or "dzie" in lower or "day" in lower or "date" in lower:
-            answer = "Dziś jest {} (Europe/Warsaw).".format(now.strftime("%A, %Y-%m-%d"))
+            answer = "Dziś jest {} (Europe/Warsaw).".format(_format_date_pl(now))
             return _result(answer, kind="date")
         answer = "Jest {} (Europe/Warsaw).".format(now.strftime("%H:%M:%S"))
         return _result(answer, kind="time")
