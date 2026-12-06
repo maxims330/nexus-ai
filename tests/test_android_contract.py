@@ -55,13 +55,22 @@ class AndroidClientContractTests(unittest.TestCase):
     def test_client_can_send_optional_backend_api_key_header(self):
         self.assertIn("X-Nexus-Api-Key", self.main_source)
         self.assertIn('"api_key"', self.main_source)
-        self.assertIn('__version__ = "0.2.1"', self.main_source)
+        self.assertIn('__version__ = "0.2.4"', self.main_source)
+
+    def test_client_prefers_sse_stream_with_chat_fallback(self):
+        source = self.main_source
+        self.assertIn("/chat/stream", source)
+        self.assertIn("_request_stream", source)
+        self.assertIn("cancel_generation", source)
+        self.assertIn("_append_stream_delta", source)
 
     def test_zip_does_not_embed_openai_backend_or_bytecode(self):
         self.assertFalse(any(name.endswith("backend/app.py") for name in self.zip_names))
         self.assertFalse(any("__pycache__" in name or name.endswith(".pyc") for name in self.zip_names))
         self.assertNotIn("OPENAI_API_KEY", self.zip_text)
         self.assertNotIn("gpt-5-mini", self.zip_text)
+        self.assertFalse(any(name.startswith("backend/") for name in self.zip_names))
+        self.assertFalse(any(name.startswith("nexus_core/") for name in self.zip_names))
 
 
 if __name__ == "__main__":

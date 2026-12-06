@@ -1,4 +1,3 @@
-
 name: Build NEXUS AI APK
 
 concurrency:
@@ -11,15 +10,19 @@ on:
     branches:
       - main
     paths:
+      - "phone/**"
       - "nexus_ai_phone_build.zip"
       - "buildozer.spec"
       - "android/**"
+      - "scripts/sync_phone_zip.py"
       - ".github/workflows/build-apk.yml"
   pull_request:
     paths:
+      - "phone/**"
       - "nexus_ai_phone_build.zip"
       - "buildozer.spec"
       - "android/**"
+      - "scripts/sync_phone_zip.py"
       - ".github/workflows/build-apk.yml"
 
 jobs:
@@ -34,11 +37,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          # Host Python for Buildozer. 3.11 matches the backend and the APK
-          # build that succeeded with build-tools 35 pinned. The failure on
-          # 19bcd235 was the RC build-tools package (Aidl not found). That run
-          # and the last green APK both used Python 3.14.2, so the interpreter
-          # was not the failing line.
+          # Host Python for Buildozer; keep aligned with previously successful APK builds.
           python-version: "3.11"
 
       - name: Set up Java 17
@@ -62,17 +61,14 @@ jobs:
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
-          # Buildozer picks the highest build-tools directory and stringifies
-          # RC versions without the hyphen (38.0.0-rc1 -> 38.0.0rc1). Keep only
-          # the stable directory so aidl resolves to a real path.
+          # Keep only stable 35.0.0 so Buildozer cannot pick an RC aidl path.
           if [ -d "$SDK_ROOT/build-tools" ]; then
             find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d ! -name '35.0.0' -exec rm -rf {} +
           fi
           test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
           "$SDK_ROOT/build-tools/35.0.0/aidl" || test "$?" -eq 1
 
-          # Buildozer 1.6.0 still probes ~/.buildozer/.../android-sdk by default
-          # and expects sdkmanager at the legacy tools/bin path.
+          # Buildozer 1.6.0 still probes ~/.buildozer/.../android-sdk by default.
           BUILDOZER_SDK="$HOME/.buildozer/android/platform/android-sdk"
           mkdir -p "$(dirname "$BUILDOZER_SDK")"
           ln -sfn "$SDK_ROOT" "$BUILDOZER_SDK"
@@ -83,44 +79,44 @@ jobs:
           test ! -e "$BUILDOZER_SDK/build-tools/38.0.0-rc1"
           echo "Buildozer SDK path: $BUILDOZER_SDK -> $(readlink -f "$BUILDOZER_SDK")"
 
-      - name: Find and extract NEXUS AI ZIP
+      - name: Prepare canonical phone client for Buildozer
         run: |
           set -euo pipefail
-          ZIP_FILE="nexus_ai_phone_build.zip"
-          test -f "$ZIP_FILE"
-          python - <<'PY'
-          import zipfile
-          with zipfile.ZipFile("nexus_ai_phone_build.zip") as archive:
-              for info in archive.infolist():
-                  name = info.filename
-                  parts = name.split("/")
-                  if name.startswith("/") or ".." in parts:
-                      raise SystemExit("Niebezpieczna ścieżka w ZIP: " + name)
-                  if "__pycache__" in parts or name.endswith((".pyc", ".pyo")):
-                      raise SystemExit("ZIP zawiera bytecode: " + name)
-          PY
-
-          mkdir _nexus_source
-          unzip -q "$ZIP_FILE" -d _nexus_source
-
-          mapfile -t MAINS < <(find _nexus_source -type f -name "main.py" | sort)
-          if [ "${#MAINS[@]}" -ne 1 ]; then
-            echo "Oczekiwano dokładnie jednego main.py, jest ${#MAINS[@]}"
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "${MAINS[0]}")
-          # Preserve root buildozer.spec / android/ / backend / nexus_core.
-          cp -an "$PROJECT_DIR"/. .
-          test -f main.py
+          test -f phone/main.py
+          test -f phone/assets/nexus_icon.png
+          test -f phone/assets/nexus_presplash.png
           test -f buildozer.spec
+          test -f android/res/xml/network_security_config.xml
+
+          # Fail the build if the packaging ZIP drifted from phone/.
+          python3 scripts/sync_phone_zip.py --check
+
+          # Install client at repo root for Buildozer source.dir= .
+          # Never use no-clobber copy here — it can keep a stale main.py forever.
+          cp -f phone/main.py ./main.py
+          mkdir -p assets
+          cp -f phone/assets/nexus_icon.png assets/nexus_icon.png
+          cp -f phone/assets/nexus_presplash.png assets/nexus_presplash.png
+
+          # Prove which commit/source fed the APK.
+          {
+            echo "git_sha=$(git rev-parse HEAD)"
+            echo "main_sha256=$(sha256sum main.py | awk '{print $1}')"
+            echo "icon_sha256=$(sha256sum phone/assets/nexus_icon.png | awk '{print $1}')"
+            grep -E '^__version__' main.py
+            grep -E '^package\.(name|domain)|^version |^icon\.filename|^presplash\.filename' buildozer.spec
+          } | tee nexus_build_identity.txt
+
           grep -q 'android.skip_update = True' buildozer.spec
-          grep -q 'package.domain = app.nexusai' buildozer.spec
-          if grep -q 'OPENAI_API_KEY' main.py; then
-            echo "main.py nie może odwoływać się do OPENAI_API_KEY"
-            exit 1
-          fi
+          grep -q "package.domain = app.nexusai" buildozer.spec
+          grep -q "version = 0.2.4" buildozer.spec
+          grep -q '__version__ = "0.2.4"' main.py
+          grep -q '/chat/stream' main.py
+          grep -q 'cancel_generation' main.py
           python -m py_compile main.py
+
+          # Keep extract leftovers out of the APK payload.
+          rm -rf _nexus_source
 
       - name: Install Android build dependencies
         run: |
@@ -164,7 +160,9 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
+          echo "$BADGING" | grep -E "versionName='0\.2\.4'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
+          # Structural smoke checks (not a device emulator run).
           python - <<'PY'
           import io, tarfile, zipfile
           from pathlib import Path
@@ -172,20 +170,32 @@ jobs:
           with zipfile.ZipFile(apk) as zf:
               names = zf.namelist()
               assert "AndroidManifest.xml" in names
+              assert any(n.endswith("ic_launcher.png") or n.endswith("icon.png") for n in names)
+              assert any("presplash" in n for n in names)
               private = zf.read("assets/private.tar")
           with tarfile.open(fileobj=io.BytesIO(private), mode="r:*") as tar:
               members = [m.name for m in tar.getmembers()]
-          leaked = [n for n in members if n.startswith(("backend/", "nexus_core/", "tests/"))]
+              main_members = [m for m in tar.getmembers() if m.name.endswith("main.pyc") and m.isfile()]
+              assert main_members, members
+              data = tar.extractfile(main_members[0]).read()
+          leaked = [n for n in members if n.startswith(("backend/", "nexus_core/", "tests/", "_nexus_source/"))]
           assert not leaked, leaked
-          joined = "\n".join(members)
-          assert "OPENAI_API_KEY" not in joined
+          text = data.decode("latin1", errors="ignore")
+          for needle in ("0.2.4", "/chat/stream", "cancel_generation", "SplashScreen", "conversations.json"):
+              assert needle in text, needle
+          identity = Path("nexus_build_identity.txt").read_text(encoding="utf-8")
+          assert "git_sha=" in identity
+          assert "main_sha256=" in identity
           print("APK structural smoke checks passed")
+          print(identity)
           PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: nexus-ai-debug-apk
-          path: bin/*.apk
+          path: |
+            bin/*.apk
+            nexus_build_identity.txt
           if-no-files-found: error
           retention-days: 7

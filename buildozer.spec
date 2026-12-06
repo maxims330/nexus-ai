@@ -1,11 +1,13 @@
 [app]
 title = NEXUS AI
+# Keep app.nexusai from the hardened main/#34 packaging identity.
 package.name = nexusai
 package.domain = app.nexusai
 source.dir = .
-source.include_exts = py,kv,png,jpg,json
-source.exclude_dirs = backend,nexus_core,tests,.github,.buildozer,.venv,android
-version = 0.2.1
+source.include_exts = py,kv,png,jpg,json,xml
+source.include_patterns = android/res/*,phone/assets/*
+source.exclude_dirs = backend,nexus_core,nexus_ghost,tests,.github,.buildozer,.venv,scripts,_nexus_source
+version = 0.2.4
 requirements = python3,kivy==2.3.1,requests,charset-normalizer==3.4.4
 orientation = portrait
 fullscreen = 0
@@ -17,8 +19,12 @@ android.accept_sdk_license = True
 # Buildozer 1.6 stringifies 38.0.0-rc1 as 38.0.0rc1, which sdkmanager rejects.
 # CI preinstalls build-tools;35.0.0 and this flag skips that RC upgrade.
 android.skip_update = True
-# Emulator and LAN use http://. Production Render URLs must be https://.
+icon.filename = %(source.dir)s/phone/assets/nexus_icon.png
+presplash.filename = %(source.dir)s/phone/assets/nexus_presplash.png
+android.presplash_color = #08080A
+# Emulator HTTP only via network_security_config (not global cleartext).
 android.extra_manifest_application_arguments = %(source.dir)s/android/extra_manifest_application_arguments.txt
+android.add_resources = %(source.dir)s/android/res
 
 p4a.branch = develop
 
