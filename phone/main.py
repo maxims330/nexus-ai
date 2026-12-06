@@ -57,6 +57,18 @@ def _validate_api_base(url):
     return True
 
 
+def _auth_headers_for_url(url, api_key, accept=None):
+    """Never put the API key on cleartext HTTP, including local emulator URLs."""
+    _validate_api_base(url)
+    headers = {}
+    if accept:
+        headers["Accept"] = accept
+    key = (api_key or "").strip()
+    if key and urlsplit(url.strip()).scheme.lower() == "https":
+        headers["X-Nexus-Api-Key"] = key
+    return headers
+
+
 try:
     from local_brain import try_local_answer
 except ImportError:  # pragma: no cover - repo layout vs APK flat layout
@@ -2410,9 +2422,11 @@ class NexusApp(App):
         key = ids.api_key.text.strip()
 
         def _run():
-            headers = {}
-            if key:
-                headers["X-Nexus-Api-Key"] = key
+            try:
+                headers = _auth_headers_for_url(url, key)
+            except ValueError as exc:
+                self.settings_screen.connection_status = "Status: {}".format(exc)
+                return
             try:
                 response = requests.get(
                     url + "/health",
@@ -2718,11 +2732,10 @@ class NexusApp(App):
         threading.Thread(target=self._request_reply, args=(message,), daemon=True).start()
 
     def _auth_headers(self):
-        headers = {"Accept": "text/event-stream"}
-        api_key = (self.settings.get("api_key") or "").strip()
-        if api_key:
-            headers["X-Nexus-Api-Key"] = api_key
-        return headers
+        base = (self.settings.get("api_url") or "").rstrip("/")
+        return _auth_headers_for_url(
+            base, self.settings.get("api_key"), accept="text/event-stream"
+        )
 
     def _context_limit(self):
         try:
