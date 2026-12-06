@@ -385,6 +385,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nexus-ai-emulator-logcat
-          path: emu_logcat.txt
+          path: |
+            emu_logcat.txt
+            nexus-emulator-screen.png
+            nexus-window.xml
+            activity_state.txt
+            window_state.txt
           if-no-files-found: ignore
           retention-days: 7
