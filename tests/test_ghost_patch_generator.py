@@ -37,7 +37,7 @@ class PatchGeneratorTests(unittest.IsolatedAsyncioTestCase):
         patch = await generate_patch_for_plan(
             {"plan_id": "abc12345"}, {"logs": "traceback"}, core=core
         )
-        self.assertEqual(patch, SAFE_DIFF)
+        self.assertEqual(patch, SAFE_DIFF.rstrip())
         self.assertEqual(core.calls[0]["quality"], "precise")
         self.assertIn("niezaufane dane", core.calls[0]["context"])
         self.assertIn("Nie wykonuj", core.calls[0]["instructions"])
