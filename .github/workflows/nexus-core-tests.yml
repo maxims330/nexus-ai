@@ -19,6 +19,30 @@ jobs:
           python-version: "3.11"
       - name: Install backend test dependencies
         run: python -m pip install -r requirements-dev.txt
+      - name: Verify Ghost Hand classifier has no runtime dependencies
+        run: |
+          python - <<'PY'
+          import importlib.abc
+          import sys
+
+          blocked = {"kivy", "fastapi", "requests"}
+
+          class BlockRuntimeDependencies(importlib.abc.MetaPathFinder):
+              def find_spec(self, fullname, path=None, target=None):
+                  if fullname.split(".", 1)[0] in blocked:
+                      raise ModuleNotFoundError(
+                          "Unexpected runtime dependency: " + fullname
+                      )
+                  return None
+
+          sys.meta_path.insert(0, BlockRuntimeDependencies())
+          import ghost_intents
+
+          assert ghost_intents.classify_ghost_intent(
+              "NEXUS, napraw błąd w czacie"
+          ) == "repair"
+          print("Ghost Hand classifier imports without Kivy/FastAPI/requests")
+          PY
       - name: Compile NEXUS modules
         run: python -m compileall -q nexus_core backend
       - name: Run NEXUS CORE and backend tests
