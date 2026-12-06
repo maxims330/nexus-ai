@@ -1,0 +1,114 @@
+"""Local Instant Brain — zero-quota answers shared by phone + backend."""
+import hashlib
+import os
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend.app import app, get_nexus_core
+from backend.security import _RATE_EVENTS
+from nexus_core.local_brain import try_local_answer
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class FakeNexusCore:
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
+        return {
+            "answer": "SHOULD_NOT_CALL_PROVIDER",
+            "models_used": ["groq"],
+            "model_answers": [],
+            "synthesis_model": None,
+            "errors": [],
+        }
+
+
+class LocalBrainUnitTests(unittest.TestCase):
+    def test_math_and_time_and_identity(self):
+        math = try_local_answer("oblicz 2+2*3")
+        self.assertIsNotNone(math)
+        self.assertIn("8", math["answer"])
+        self.assertEqual(math["models_used"], ["local:instant"])
+
+        bare = try_local_answer("12/4")
+        self.assertIsNotNone(bare)
+        self.assertIn("3", bare["answer"])
+
+        polish_math = try_local_answer("ile jest 7+5?")
+        self.assertIsNotNone(polish_math)
+        self.assertIn("12", polish_math["answer"])
+
+        clock = try_local_answer("która godzina")
+        self.assertIsNotNone(clock)
+        self.assertEqual(clock["local_kind"], "time")
+
+        identity = try_local_answer("kim jesteś", assistant_name="NEXUS")
+        self.assertIsNotNone(identity)
+        self.assertIn("Local Instant Brain", identity["answer"])
+
+        quota = try_local_answer("dlaczego wolno / limity")
+        self.assertIsNotNone(quota)
+        self.assertIn("429", quota["answer"])
+
+        diag = try_local_answer("nexus diag", app_version="0.3.2")
+        self.assertIsNotNone(diag)
+        self.assertIn("0.3.2", diag["answer"])
+
+        unique = try_local_answer("co jest unikalne")
+        self.assertIsNotNone(unique)
+        self.assertIn("Paszport", unique["answer"])
+
+        cost = try_local_answer("czy to zużywa quota")
+        self.assertIsNotNone(cost)
+        self.assertIn("0 quota", cost["answer"])
+
+    def test_unsafe_math_falls_through(self):
+        self.assertIsNone(try_local_answer("oblicz __import__('os').system('x')"))
+        self.assertIsNone(try_local_answer("napisz wiersz o morzu"))
+
+    def test_phone_and_core_modules_stay_identical(self):
+        core = (ROOT / "nexus_core" / "local_brain.py").read_bytes()
+        phone = (ROOT / "phone" / "local_brain.py").read_bytes()
+        self.assertEqual(hashlib.sha256(core).hexdigest(), hashlib.sha256(phone).hexdigest())
+
+
+class LocalBrainApiTests(unittest.TestCase):
+    def setUp(self):
+        get_nexus_core.cache_clear()
+        _RATE_EVENTS.clear()
+        self._env = patch.dict(
+            os.environ,
+            {"NEXUS_API_KEY": "", "NEXUS_RATE_LIMIT_PER_MINUTE": "30"},
+            clear=False,
+        )
+        self._env.start()
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        self._env.stop()
+        get_nexus_core.cache_clear()
+        _RATE_EVENTS.clear()
+
+    def test_chat_serves_local_math_without_provider(self):
+        with patch("backend.app.get_nexus_core", return_value=FakeNexusCore()):
+            response = self.client.post("/chat", json={"message": "oblicz 7*8"})
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn("56", payload["reply"])
+        self.assertEqual(payload["models_used"], ["local:instant"])
+        self.assertEqual(payload["mode"], "local_instant")
+        self.assertNotIn("SHOULD_NOT_CALL_PROVIDER", payload["reply"])
+
+    def test_health_and_capabilities_advertise_local_brain(self):
+        health = self.client.get("/health").json()
+        caps = self.client.get("/capabilities").json()
+        self.assertTrue(health["local_instant_brain"])
+        self.assertIn("providers_cooling", health)
+        self.assertTrue(caps["local_instant_brain"])
+        self.assertTrue(caps["provenance"])
+
+
+if __name__ == "__main__":
+    unittest.main()
