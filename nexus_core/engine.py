@@ -299,7 +299,12 @@ class NexusCore:
 
     @classmethod
     def from_env(cls) -> "NexusCore":
-        """Load NEXUS_FREE_MODELS JSON; secrets are read from named env vars."""
+        """Load NEXUS_FREE_MODELS JSON; secrets are read from named env vars.
+
+        Invalid or incomplete providers (empty key, placeholder Cloudflare account,
+        unknown model id) are skipped so a half-finished Render config cannot brick
+        the healthy free models that already work.
+        """
         raw = os.environ.get("NEXUS_FREE_MODELS", "[]")
         try:
             entries = json.loads(raw)
@@ -311,27 +316,39 @@ class NexusCore:
         providers: List[ProviderConfig] = []
         for item in entries:
             if not isinstance(item, dict):
-                raise ValueError("Each model configuration must be an object")
+                continue
             key_name = item.get("api_key_env", "")
             if not isinstance(key_name, str) or not key_name.strip():
-                raise ValueError("Each provider needs an api_key_env name")
+                continue
             raw_timeout = item.get("timeout_seconds", 25)
             if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, int):
-                raise ValueError("Provider timeout_seconds must be an integer")
+                continue
             api_key = os.environ.get(key_name.strip(), "")
             if not isinstance(api_key, str):
                 api_key = ""
-            providers.append(ProviderConfig(
+            candidate = ProviderConfig(
                 name=str(item.get("name", "")),
                 base_url=str(item.get("base_url", "")).strip().rstrip("/"),
                 api_key=api_key,
                 model=str(item.get("model", "")),
                 free_tier_only=item.get("free_tier_only") is True,
                 timeout_seconds=raw_timeout,
-            ))
+            )
+            try:
+                candidate.validate()
+            except ValueError:
+                # Soft-skip: keep Groq (etc.) alive when Cloudflare account ID
+                # is still YOUR_ACCOUNT_ID or a key env is empty.
+                continue
+            providers.append(candidate)
+
+        judge = os.environ.get("NEXUS_JUDGE_PROVIDER") or None
+        if judge and judge not in {p.name for p in providers}:
+            judge = None
+
         return cls(
             providers,
-            judge_provider=os.environ.get("NEXUS_JUDGE_PROVIDER") or None,
+            judge_provider=judge,
             soft_deadline_seconds=_env_int(
                 "NEXUS_SOFT_DEADLINE_SECONDS", 12, minimum=1, maximum=_MAX_TIMEOUT_SECONDS
             ),
