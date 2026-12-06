@@ -44,9 +44,9 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(quota)
         self.assertIn("429", quota["answer"])
 
-        diag = try_local_answer("nexus diag", app_version="0.2.5")
+        diag = try_local_answer("nexus diag", app_version="0.2.6")
         self.assertIsNotNone(diag)
-        self.assertIn("0.2.5", diag["answer"])
+        self.assertIn("0.2.6", diag["answer"])
 
     def test_unsafe_math_falls_through(self):
         self.assertIsNone(try_local_answer("oblicz __import__('os').system('x')"))

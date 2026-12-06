@@ -1,4 +1,4 @@
-__version__ = "0.2.5"
+__version__ = "0.2.6"
 
 import json
 import os
@@ -11,6 +11,7 @@ import requests
 from kivy.app import App
 from kivy.animation import Animation
 from kivy.clock import Clock
+from kivy.core.clipboard import Clipboard
 from kivy.graphics import Color, Ellipse, RoundedRectangle
 from kivy.lang import Builder
 from kivy.properties import NumericProperty, StringProperty
@@ -44,7 +45,15 @@ DEFAULT_SETTINGS = {
     "api_url": "http://10.0.2.2:8000",
     "api_key": "",
     "active_conversation_id": "",
+    "show_suggestions": True,
 }
+
+SUGGESTION_PROMPTS = (
+    "Kim jesteś?",
+    "Jaka jest godzina?",
+    "Oblicz 17*24",
+    "Limity free tier",
+)
 
 # Deep black + dark crimson (not Netflix-red, not purple AI defaults).
 C_BG = (0.02, 0.02, 0.03, 1)
@@ -111,7 +120,7 @@ KV = r"""
             opacity: 0
         Label:
             id: tagline
-            text: "Osobisty asystent AI"
+            text: "Darmowy asystent multi-model"
             color: C_MUTED
             size_hint_y: None
             height: dp(28)
@@ -129,6 +138,7 @@ KV = r"""
 <ChatScreen>:
     name: "chat"
     status_text: "Gotowy"
+    link_text: "Połączenie: sprawdzanie…"
     canvas.before:
         Color:
             rgba: C_BG
@@ -138,45 +148,58 @@ KV = r"""
     BoxLayout:
         orientation: "vertical"
         padding: dp(12)
-        spacing: dp(8)
+        spacing: dp(6)
         BoxLayout:
             size_hint_y: None
-            height: dp(48)
-            spacing: dp(8)
-            Label:
-                text: "NEXUS"
-                bold: True
-                color: C_TEXT
-                halign: "left"
-                text_size: self.size
-                valign: "middle"
+            height: dp(52)
+            spacing: dp(6)
+            BoxLayout:
+                orientation: "vertical"
+                Label:
+                    id: header_title
+                    text: "NEXUS"
+                    bold: True
+                    color: C_TEXT
+                    halign: "left"
+                    text_size: self.size
+                    valign: "bottom"
+                    font_size: "20sp"
+                Label:
+                    text: root.link_text
+                    color: C_MUTED
+                    halign: "left"
+                    text_size: self.size
+                    valign: "top"
+                    font_size: "11sp"
             Button:
                 text: "Nowa"
                 size_hint_x: None
-                width: dp(72)
+                width: dp(64)
                 background_normal: ""
                 background_color: C_PANEL
                 on_release: app.new_conversation()
             Button:
                 text: "Historia"
                 size_hint_x: None
-                width: dp(84)
+                width: dp(78)
                 background_normal: ""
                 background_color: C_PANEL
                 on_release: app.open_history()
             Button:
                 text: "Ustawienia"
                 size_hint_x: None
-                width: dp(96)
+                width: dp(92)
                 background_normal: ""
                 background_color: C_PANEL
                 on_release: app.open_settings()
         Label:
             text: root.status_text
             size_hint_y: None
-            height: dp(22)
+            height: dp(20)
             color: C_MUTED
             font_size: "12sp"
+            halign: "left"
+            text_size: self.size
         ScrollView:
             id: scroll
             do_scroll_x: False
@@ -190,11 +213,39 @@ KV = r"""
                 padding: dp(4)
         BoxLayout:
             size_hint_y: None
+            height: dp(36)
+            spacing: dp(6)
+            Button:
+                text: "Ponów"
+                background_normal: ""
+                background_color: C_PANEL
+                font_size: "12sp"
+                on_release: app.regenerate_last()
+            Button:
+                text: "Kopiuj"
+                background_normal: ""
+                background_color: C_PANEL
+                font_size: "12sp"
+                on_release: app.copy_last_answer()
+            Button:
+                text: "Edytuj"
+                background_normal: ""
+                background_color: C_PANEL
+                font_size: "12sp"
+                on_release: app.edit_last_user()
+            Button:
+                text: "Wyczyść"
+                background_normal: ""
+                background_color: C_PANEL
+                font_size: "12sp"
+                on_release: app.confirm_clear_history()
+        BoxLayout:
+            size_hint_y: None
             height: dp(52)
             spacing: dp(8)
             TextInput:
                 id: message_input
-                hint_text: "Napisz do NEXUS..."
+                hint_text: "Napisz wiadomość…"
                 multiline: False
                 foreground_color: C_TEXT
                 cursor_color: C_ACCENT
@@ -204,7 +255,7 @@ KV = r"""
                 id: cancel_btn
                 text: "Stop"
                 size_hint_x: None
-                width: dp(72)
+                width: dp(68)
                 background_normal: ""
                 background_color: C_PANEL
                 color: C_MUTED
@@ -214,7 +265,7 @@ KV = r"""
             Button:
                 text: "Wyślij"
                 size_hint_x: None
-                width: dp(92)
+                width: dp(88)
                 background_normal: ""
                 background_color: C_ACCENT
                 on_release: app.send_message()
@@ -255,6 +306,7 @@ KV = r"""
 
 <SettingsScreen>:
     name: "settings"
+    connection_status: "Status połączenia: nie sprawdzono"
     canvas.before:
         Color:
             rgba: C_BG
@@ -263,113 +315,221 @@ KV = r"""
             size: self.size
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14)
+        padding: dp(12)
         spacing: dp(8)
-        Label:
-            text: "Ustawienia NEXUS"
-            size_hint_y: None
-            height: dp(36)
-            bold: True
-            color: C_TEXT
-        Label:
-            id: build_info
-            text: ""
-            size_hint_y: None
-            height: dp(22)
-            color: C_MUTED
-            font_size: "12sp"
-        Label:
-            text: "Imię asystenta"
-            size_hint_y: None
-            height: dp(20)
-            color: C_MUTED
-            halign: "left"
-            text_size: self.size
-        TextInput:
-            id: assistant_name
-            multiline: False
-            size_hint_y: None
-            height: dp(42)
-            foreground_color: C_TEXT
-            background_color: C_PANEL
-        Label:
-            text: "Osobowość"
-            size_hint_y: None
-            height: dp(20)
-            color: C_MUTED
-            halign: "left"
-            text_size: self.size
-        Spinner:
-            id: personality
-            text: "Przyjazny i konkretny"
-            values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
-            size_hint_y: None
-            height: dp(42)
-            background_normal: ""
-            background_color: C_PANEL
-            color: C_TEXT
-        Label:
-            text: "Własne instrukcje"
-            size_hint_y: None
-            height: dp(20)
-            color: C_MUTED
-        TextInput:
-            id: custom_instructions
-            size_hint_y: 0.22
-            foreground_color: C_TEXT
-            background_color: C_PANEL
-        Label:
-            text: "Adres backendu (HTTPS w produkcji)"
-            size_hint_y: None
-            height: dp(20)
-            color: C_MUTED
-        TextInput:
-            id: api_url
-            multiline: False
-            size_hint_y: None
-            height: dp(42)
-            foreground_color: C_TEXT
-            background_color: C_PANEL
-        Label:
-            text: "Opcjonalny klucz dostępu (NEXUS_API_KEY)"
-            size_hint_y: None
-            height: dp(20)
-            color: C_MUTED
-        TextInput:
-            id: api_key
-            multiline: False
-            password: True
-            size_hint_y: None
-            height: dp(42)
-            foreground_color: C_TEXT
-            background_color: C_PANEL
-        Label:
-            text: "Klucze Groq/Cloudflare tylko na serwerze."
-            size_hint_y: None
-            height: dp(28)
-            color: C_MUTED
-            font_size: "11sp"
         BoxLayout:
             size_hint_y: None
-            height: dp(48)
-            spacing: dp(8)
+            height: dp(44)
+            Label:
+                text: "Ustawienia"
+                bold: True
+                color: C_TEXT
+                font_size: "20sp"
+                halign: "left"
+                text_size: self.size
+                valign: "middle"
             Button:
-                text: "Zapisz"
-                background_normal: ""
-                background_color: C_ACCENT
-                on_release: app.save_settings()
-            Button:
-                text: "Czat"
+                text: "Wróć"
+                size_hint_x: None
+                width: dp(80)
                 background_normal: ""
                 background_color: C_PANEL
                 on_release: app.open_chat()
-        Button:
-            text: "Wyczyść aktywną rozmowę"
-            size_hint_y: None
-            height: dp(44)
-            background_normal: ""
-            background_color: (0.25, 0.08, 0.10, 1)
-            on_release: app.confirm_clear_history()
+        ScrollView:
+            do_scroll_x: False
+            bar_width: dp(3)
+            BoxLayout:
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                spacing: dp(8)
+                padding: dp(2), dp(4)
+                Label:
+                    text: "POŁĄCZENIE"
+                    size_hint_y: None
+                    height: dp(22)
+                    bold: True
+                    color: C_ACCENT
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Label:
+                    text: "Adres serwera (HTTPS w produkcji)"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                TextInput:
+                    id: api_url
+                    multiline: False
+                    size_hint_y: None
+                    height: dp(42)
+                    foreground_color: C_TEXT
+                    background_color: C_PANEL
+                    hint_text: "https://twoj-serwis.onrender.com"
+                Label:
+                    text: "Klucz dostępu (opcjonalnie, NEXUS_API_KEY)"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                TextInput:
+                    id: api_key
+                    multiline: False
+                    password: True
+                    size_hint_y: None
+                    height: dp(42)
+                    foreground_color: C_TEXT
+                    background_color: C_PANEL
+                    hint_text: "Pozostaw puste, jeśli serwer jest otwarty"
+                Label:
+                    id: connection_status
+                    text: root.connection_status
+                    size_hint_y: None
+                    height: dp(36)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                    valign: "middle"
+                BoxLayout:
+                    size_hint_y: None
+                    height: dp(44)
+                    spacing: dp(8)
+                    Button:
+                        text: "Testuj połączenie"
+                        background_normal: ""
+                        background_color: C_PANEL
+                        on_release: app.test_connection()
+                    Button:
+                        text: "Zapisz połączenie"
+                        background_normal: ""
+                        background_color: C_ACCENT
+                        on_release: app.save_settings(stay=True)
+                Label:
+                    text: "Klucze Groq / Cloudflare zostają wyłącznie na serwerze — nigdy w APK."
+                    size_hint_y: None
+                    height: dp(36)
+                    color: C_MUTED
+                    font_size: "11sp"
+                    halign: "left"
+                    text_size: self.size
+                Label:
+                    text: "ASYSTENT"
+                    size_hint_y: None
+                    height: dp(22)
+                    bold: True
+                    color: C_ACCENT
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Label:
+                    text: "Imię"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                TextInput:
+                    id: assistant_name
+                    multiline: False
+                    size_hint_y: None
+                    height: dp(42)
+                    foreground_color: C_TEXT
+                    background_color: C_PANEL
+                Label:
+                    text: "Styl odpowiedzi"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Spinner:
+                    id: personality
+                    text: "Przyjazny i konkretny"
+                    values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: C_PANEL
+                    color: C_TEXT
+                Label:
+                    text: "Własne instrukcje (system)"
+                    size_hint_y: None
+                    height: dp(18)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                TextInput:
+                    id: custom_instructions
+                    size_hint_y: None
+                    height: dp(110)
+                    foreground_color: C_TEXT
+                    background_color: C_PANEL
+                    hint_text: "Np. odpowiadaj po polsku, unikaj lania wody…"
+                Label:
+                    text: "ROZMOWY"
+                    size_hint_y: None
+                    height: dp(22)
+                    bold: True
+                    color: C_ACCENT
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Button:
+                    text: "Wyczyść aktywną rozmowę"
+                    size_hint_y: None
+                    height: dp(44)
+                    background_normal: ""
+                    background_color: (0.22, 0.07, 0.09, 1)
+                    on_release: app.confirm_clear_history()
+                Button:
+                    text: "Usuń wszystkie rozmowy"
+                    size_hint_y: None
+                    height: dp(44)
+                    background_normal: ""
+                    background_color: (0.28, 0.06, 0.08, 1)
+                    on_release: app.confirm_delete_all_conversations()
+                Label:
+                    text: "O APLIKACJI"
+                    size_hint_y: None
+                    height: dp(22)
+                    bold: True
+                    color: C_ACCENT
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                Label:
+                    id: build_info
+                    text: ""
+                    size_hint_y: None
+                    height: dp(72)
+                    color: C_MUTED
+                    font_size: "12sp"
+                    halign: "left"
+                    text_size: self.size
+                    valign: "top"
+                BoxLayout:
+                    size_hint_y: None
+                    height: dp(48)
+                    spacing: dp(8)
+                    Button:
+                        text: "Zapisz wszystko"
+                        background_normal: ""
+                        background_color: C_ACCENT
+                        on_release: app.save_settings()
+                    Button:
+                        text: "Do czatu"
+                        background_normal: ""
+                        background_color: C_PANEL
+                        on_release: app.open_chat()
 """
 
 
@@ -413,13 +573,14 @@ class SplashScreen(Screen):
 
 class ChatScreen(Screen):
     status_text = StringProperty("Gotowy")
-
-
-class HistoryScreen(Screen):
-    pass
+    link_text = StringProperty("Połączenie: sprawdzanie…")
 
 
 class SettingsScreen(Screen):
+    connection_status = StringProperty("Status połączenia: nie sprawdzono")
+
+
+class HistoryScreen(Screen):
     pass
 
 
@@ -480,21 +641,30 @@ class NexusApp(App):
                 except Exception:
                     cooling = None
                 if isinstance(cooling, int) and cooling > 0:
-                    msg = "Backend OK · {} model(e) na cooldown".format(cooling)
+                    msg = "Online · {} model(e) na cooldown".format(cooling)
+                    link = "Połączenie: online (cooldown {})".format(cooling)
                 else:
-                    msg = "Backend rozgrzany"
+                    msg = "Online · serwer gotowy"
+                    link = "Połączenie: online"
                 Clock.schedule_once(
-                    lambda _dt, text=msg: setattr(self.chat_screen, "status_text", text),
+                    lambda _dt, s=msg, l=link: self._set_connection_ui(s, l),
                     0,
                 )
         except requests.RequestException:
             Clock.schedule_once(
-                lambda _dt: setattr(
-                    self.chat_screen,
-                    "status_text",
-                    "Backend śpi / offline — Local Brain działa offline",
+                lambda _dt: self._set_connection_ui(
+                    "Offline / cold start — Local Brain działa lokalnie",
+                    "Połączenie: offline",
                 ),
                 0,
+            )
+
+    def _set_connection_ui(self, status, link):
+        self.chat_screen.status_text = status
+        self.chat_screen.link_text = link
+        if hasattr(self, "settings_screen"):
+            self.settings_screen.connection_status = "Status połączenia: {}".format(
+                link.replace("Połączenie: ", "")
             )
 
     def _ensure_active_conversation(self):
@@ -570,21 +740,66 @@ class NexusApp(App):
     def open_history(self):
         container = self.history_screen.ids.conversation_list
         container.clear_widgets()
+        if not self.conversations:
+            container.add_widget(
+                Label(
+                    text="Brak zapisanych rozmów.",
+                    color=C_MUTED,
+                    size_hint_y=None,
+                    height="40dp",
+                )
+            )
         for conv in self.conversations:
             title = conv.get("title") or "Rozmowa"
             count = len(conv.get("messages") or [])
-            btn = Button(
-                text="{} ({})".format(title, count),
-                size_hint_y=None,
-                height="44dp",
+            row = BoxLayout(size_hint_y=None, height="48dp", spacing=6)
+            open_btn = Button(
+                text="{} · {} wiad.".format(title[:42], count),
                 background_normal="",
                 background_color=C_PANEL,
                 color=C_TEXT,
+                halign="left",
             )
             cid = conv.get("id")
-            btn.bind(on_release=lambda _btn, conversation_id=cid: self.switch_conversation(conversation_id))
-            container.add_widget(btn)
+            open_btn.bind(
+                on_release=lambda _btn, conversation_id=cid: self.switch_conversation(
+                    conversation_id
+                )
+            )
+            del_btn = Button(
+                text="Usuń",
+                size_hint_x=None,
+                width="72dp",
+                background_normal="",
+                background_color=(0.22, 0.07, 0.09, 1),
+                color=C_TEXT,
+            )
+            del_btn.bind(
+                on_release=lambda _btn, conversation_id=cid: self.delete_conversation(
+                    conversation_id
+                )
+            )
+            row.add_widget(open_btn)
+            row.add_widget(del_btn)
+            container.add_widget(row)
         self.sm.current = "history"
+
+    def delete_conversation(self, conversation_id):
+        self.conversations = [
+            c for c in self.conversations if c.get("id") != conversation_id
+        ]
+        if self.active.get("id") == conversation_id:
+            if self.conversations:
+                self.active = self.conversations[0]
+                self.settings["active_conversation_id"] = self.active["id"]
+            else:
+                self.active = self._create_conversation(title="Nowa rozmowa", persist=False)
+                self.conversations.insert(0, self.active)
+                self.settings["active_conversation_id"] = self.active["id"]
+            self.render_history()
+        self.persist()
+        self.open_history()
+        self.chat_screen.status_text = "Usunięto rozmowę"
 
     def switch_conversation(self, conversation_id):
         found = next((c for c in self.conversations if c.get("id") == conversation_id), None)
@@ -606,18 +821,52 @@ class NexusApp(App):
     def render_history(self):
         container = self.chat_screen.ids.messages
         container.clear_widgets()
+        name = self.settings.get("assistant_name", "NEXUS")
+        title = self.chat_screen.ids.get("header_title")
+        if title is not None:
+            title.text = name
         messages = self.active.get("messages") or []
         if not messages:
             self.add_bubble(
-                "Cześć, jestem {}. W czym mogę pomóc?".format(
-                    self.settings.get("assistant_name", "NEXUS")
+                "Cześć — jestem {}, Twój darmowy asystent AI.\n\n"
+                "Pytaj o cokolwiek. Lokalne komendy (czas, math, limity, diag) "
+                "działają od razu bez quota. Resztę ogarnia hedged free models.\n\n"
+                "· Ponów · Kopiuj · Edytuj · Stop — jak w klasycznym czacie AI.".format(
+                    name
                 ),
                 "assistant",
             )
+            if self.settings.get("show_suggestions", True):
+                self._add_suggestion_row()
         else:
             for item in messages[-100:]:
-                self.add_bubble(item["content"], item["role"])
+                content = item.get("content") or ""
+                role = item.get("role") or "assistant"
+                provenance = (item.get("provenance") or "").strip()
+                if role == "assistant" and provenance and provenance not in content:
+                    content = "{}\n\n· {}".format(content, provenance)
+                self.add_bubble(content, role)
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
+
+    def _add_suggestion_row(self):
+        row = BoxLayout(size_hint_y=None, height="40dp", spacing=6)
+        for prompt in SUGGESTION_PROMPTS:
+            btn = Button(
+                text=prompt,
+                background_normal="",
+                background_color=C_PANEL,
+                color=C_TEXT,
+                font_size="11sp",
+            )
+            btn.bind(on_release=lambda _b, p=prompt: self._use_suggestion(p))
+            row.add_widget(btn)
+        self.chat_screen.ids.messages.add_widget(row)
+
+    def _use_suggestion(self, prompt):
+        if self.request_in_progress:
+            return
+        self.chat_screen.ids.message_input.text = prompt
+        self.send_message()
 
     def add_bubble(self, text, role):
         bubble = ChatBubble(text=text, role=role, size_hint_x=0.94)
@@ -683,10 +932,14 @@ class NexusApp(App):
         ids.custom_instructions.text = self.settings.get("custom_instructions", "")
         ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
         ids.api_key.text = self.settings.get("api_key", "")
-        ids.build_info.text = "Wersja aplikacji {} · pakiet z buildu APK".format(__version__)
+        ids.build_info.text = (
+            "NEXUS AI v{} · pakiet app.nexusai\n"
+            "Local Instant Brain · hedged free models · stream + cancel\n"
+            "Ustawienia zapisują się lokalnie na urządzeniu."
+        ).format(__version__)
         self.sm.current = "settings"
 
-    def save_settings(self):
+    def save_settings(self, stay=False):
         ids = self.settings_screen.ids
         name = ids.assistant_name.text.strip()[:32] or "NEXUS"
         url = ids.api_url.text.strip().rstrip("/")
@@ -708,8 +961,155 @@ class NexusApp(App):
             "api_key": ids.api_key.text.strip()[:256],
         })
         self.persist()
-        self.open_chat()
+        self.chat_screen.ids.header_title.text = name
         self.chat_screen.status_text = "Ustawienia zapisane"
+        if stay:
+            self.settings_screen.connection_status = "Zapisano. Możesz teraz przetestować połączenie."
+            threading.Thread(target=self._wake_backend, daemon=True).start()
+            return
+        self.open_chat()
+        self.render_history()
+
+    def test_connection(self):
+        """Classic AI-app: verify server before chatting."""
+        ids = self.settings_screen.ids
+        url = ids.api_url.text.strip().rstrip("/")
+        if not url.startswith(("http://", "https://")):
+            self.settings_screen.connection_status = "Status: nieprawidłowy adres URL"
+            return
+        self.settings_screen.connection_status = "Status: sprawdzam…"
+        key = ids.api_key.text.strip()
+
+        def _run():
+            headers = {}
+            if key:
+                headers["X-Nexus-Api-Key"] = key
+            try:
+                response = requests.get(
+                    url + "/health",
+                    headers=headers,
+                    timeout=HEALTH_WAKE_TIMEOUT_SECONDS,
+                    allow_redirects=False,
+                )
+                if response.status_code >= 400:
+                    text = "Status: HTTP {} — sprawdź URL / klucz".format(response.status_code)
+                    link = "Połączenie: błąd {}".format(response.status_code)
+                else:
+                    payload = {}
+                    try:
+                        payload = response.json()
+                    except Exception:
+                        payload = {}
+                    cooling = payload.get("providers_cooling", 0)
+                    local = payload.get("local_instant_brain")
+                    text = (
+                        "Status: OK · engine={} · local_brain={} · cooling={}"
+                    ).format(
+                        payload.get("engine", "?"),
+                        "tak" if local else "nie",
+                        cooling,
+                    )
+                    link = "Połączenie: online"
+                    self._backend_awake = True
+            except requests.RequestException as exc:
+                text = "Status: brak odpowiedzi ({})".format(type(exc).__name__)
+                link = "Połączenie: offline"
+            Clock.schedule_once(
+                lambda _dt, t=text, l=link: self._apply_test_connection(t, l),
+                0,
+            )
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _apply_test_connection(self, status_text, link):
+        self.settings_screen.connection_status = status_text
+        self.chat_screen.link_text = link
+        self.chat_screen.status_text = status_text
+
+    def regenerate_last(self):
+        """Classic regenerate: drop last assistant turn and resend last user message."""
+        if self.request_in_progress:
+            self.chat_screen.status_text = "Poczekaj na bieżącą odpowiedź."
+            return
+        messages = self.active.setdefault("messages", [])
+        if not messages:
+            self.chat_screen.status_text = "Brak wiadomości do ponowienia."
+            return
+        while messages and messages[-1].get("role") == "assistant":
+            messages.pop()
+        if not messages or messages[-1].get("role") != "user":
+            self.chat_screen.status_text = "Brak pytania użytkownika do ponowienia."
+            self.persist()
+            self.render_history()
+            return
+        last_user = (messages[-1].get("content") or "").strip()
+        messages.pop()
+        self.persist()
+        self.render_history()
+        if not last_user:
+            return
+        self.chat_screen.ids.message_input.text = last_user
+        self.send_message()
+
+    def copy_last_answer(self):
+        messages = self.active.get("messages") or []
+        for item in reversed(messages):
+            if item.get("role") == "assistant" and (item.get("content") or "").strip():
+                Clipboard.copy(item["content"].strip())
+                self.chat_screen.status_text = "Skopiowano ostatnią odpowiedź"
+                return
+        # Fall back to visible stream bubble text
+        if (self._stream_text or "").strip():
+            Clipboard.copy(self._stream_text.strip())
+            self.chat_screen.status_text = "Skopiowano odpowiedź"
+            return
+        self.chat_screen.status_text = "Brak odpowiedzi do skopiowania"
+
+    def edit_last_user(self):
+        """Put last user message back into the composer; drop that turn."""
+        if self.request_in_progress:
+            self.chat_screen.status_text = "Poczekaj na bieżącą odpowiedź."
+            return
+        messages = self.active.setdefault("messages", [])
+        while messages and messages[-1].get("role") == "assistant":
+            messages.pop()
+        if not messages or messages[-1].get("role") != "user":
+            self.chat_screen.status_text = "Brak wiadomości do edycji."
+            return
+        last_user = (messages[-1].get("content") or "").strip()
+        messages.pop()
+        self.persist()
+        self.render_history()
+        self.chat_screen.ids.message_input.text = last_user
+        self.chat_screen.ids.message_input.focus = True
+        self.chat_screen.status_text = "Edytujesz ostatnie pytanie — wyślij ponownie"
+
+    def confirm_delete_all_conversations(self):
+        content = BoxLayout(orientation="vertical", padding=12, spacing=12)
+        content.add_widget(
+            Label(text="Usunąć WSZYSTKIE rozmowy z urządzenia?", color=C_TEXT)
+        )
+        actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
+        popup = Popup(title="Potwierdź", content=content, size_hint=(0.88, 0.32))
+        yes = Button(text="Usuń wszystko", background_normal="", background_color=C_ACCENT)
+        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL)
+        actions.add_widget(yes)
+        actions.add_widget(no)
+        content.add_widget(actions)
+        yes.bind(on_release=lambda *_: self._delete_all_conversations(popup))
+        no.bind(on_release=popup.dismiss)
+        popup.open()
+
+    def _delete_all_conversations(self, popup):
+        self.conversations = []
+        self.active = self._create_conversation(title="Nowa rozmowa", persist=False)
+        self.conversations.insert(0, self.active)
+        self.settings["active_conversation_id"] = self.active["id"]
+        self.persist()
+        popup.dismiss()
+        self.open_chat()
+        self.render_history()
+        self.chat_screen.status_text = "Wyczyszczono historię"
 
     def send_message(self):
         field = self.chat_screen.ids.message_input
