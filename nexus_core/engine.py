@@ -255,7 +255,7 @@ class NexusCore:
         self,
         providers: Iterable[ProviderConfig],
         judge_provider: Optional[str] = None,
-        max_tokens: int = 700,
+        max_tokens: int = 4096,
         soft_deadline_seconds: int = 12,
         min_answers_before_synthesis: int = 1,
         race_size: int = 2,
@@ -266,6 +266,8 @@ class NexusCore:
     ) -> None:
         self.providers = list(providers)
         self.judge_provider = judge_provider
+        if max_tokens < 256 or max_tokens > 8192:
+            raise ValueError("max_tokens must be between 256 and 8192")
         self.max_tokens = max_tokens
         if soft_deadline_seconds < 1 or soft_deadline_seconds > _MAX_TIMEOUT_SECONDS:
             raise ValueError(
@@ -353,6 +355,9 @@ class NexusCore:
         return cls(
             providers,
             judge_provider=judge,
+            # 700 cut long answers mid-word. 2048 can still clip a ~1500-word
+            # essay. 4096 leaves headroom for Cloudflare reasoning tokens.
+            max_tokens=_env_int("NEXUS_MAX_TOKENS", 4096, minimum=256, maximum=8192),
             soft_deadline_seconds=_env_int(
                 "NEXUS_SOFT_DEADLINE_SECONDS", 12, minimum=1, maximum=_MAX_TIMEOUT_SECONDS
             ),

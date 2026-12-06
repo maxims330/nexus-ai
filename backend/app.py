@@ -177,7 +177,7 @@ def _model_answers(raw) -> list[dict]:
         model = item.get("model")
         answer = item.get("answer")
         if isinstance(model, str) and isinstance(answer, str) and model and answer.strip():
-            answers.append({"model": model[:64], "answer": answer[:8000]})
+            answers.append({"model": model[:64], "answer": answer[:48000]})
     return answers
 
 
