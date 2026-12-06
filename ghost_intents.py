@@ -34,6 +34,7 @@ _REPAIR_COMMAND_RE = re.compile(
     r"(?i)(?:^|[.!?,;:]\s*)(?:(?:proszę|prosze)\s+)?"
     r"(?:napraw(?:ić|ic)?|usuń\s+błąd|usun\s+blad|"
     r"fix(?:\s+the)?\s+(?:bug|error))\b"
+    r"|^\s*nexus(?:[-_ ]?ai)?[,;:]?\s+(?:(?:proszę|prosze)\s+)?napraw(?:ić|ic)?\b"
     r"|\bchcę\s+żebyś\s+napraw(?:ił|iła|ić)\b"
     r"|\bchce\s+zebys\s+napraw(?:il|ila|ic)\b"
 )
