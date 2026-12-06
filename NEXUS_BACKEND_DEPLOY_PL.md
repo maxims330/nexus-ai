@@ -104,10 +104,10 @@ W panelu Render należy ustawić:
     "timeout_seconds": 30
   },
   {
-    "name": "cloudflare-nemotron",
+    "name": "cloudflare-mistral",
     "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
     "api_key_env": "CLOUDFLARE_API_TOKEN",
-    "model": "@cf/nvidia/nemotron-3-120b-a12b",
+    "model": "@cf/mistralai/mistral-small-3.1-24b-instruct",
     "free_tier_only": true,
     "timeout_seconds": 35
   }
