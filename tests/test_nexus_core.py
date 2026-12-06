@@ -130,6 +130,68 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(result["errors"][-1]["model"], "nexus-synthesis")
         self.assertEqual(result["errors"][-1]["fallback_model"], "one")
 
+    def test_soft_deadline_skips_slow_models_and_still_synthesizes(self):
+        import time as time_mod
+
+        core = NexusCore(
+            [self.provider("fast"), self.provider("slow")],
+            soft_deadline_seconds=1,
+            min_answers_before_synthesis=1,
+        )
+
+        def fake_chat(provider, messages, max_tokens):
+            if "modułem syntezy" in messages[0]["content"].lower():
+                return "Synteza z szybkich"
+            if provider.name == "slow":
+                time_mod.sleep(3)
+                return "Za późno"
+            return "Szybka odpowiedź"
+
+        core._chat_completion = fake_chat
+        started = time_mod.monotonic()
+        result = asyncio.run(core.answer("Pytanie testowe"))
+        elapsed = time_mod.monotonic() - started
+        self.assertEqual(result["answer"], "Synteza z szybkich")
+        self.assertEqual(result["models_used"], ["fast"])
+        self.assertGreaterEqual(result["soft_deadline_skipped"], 1)
+        self.assertTrue(
+            any("soft-deadline skip" in item["error"] for item in result["errors"])
+        )
+        self.assertLess(elapsed, 2.5)
+
+    def test_accepts_all_six_verified_free_model_ids(self):
+        providers = [
+            ProviderConfig(
+                "groq-oss-120b", "https://api.groq.com/openai/v1", "k",
+                "openai/gpt-oss-120b",
+            ),
+            ProviderConfig(
+                "groq-oss-20b", "https://api.groq.com/openai/v1", "k",
+                "openai/gpt-oss-20b",
+            ),
+            ProviderConfig(
+                "groq-qwen", "https://api.groq.com/openai/v1", "k",
+                "qwen/qwen3.8-27b",
+            ),
+            ProviderConfig(
+                "cloudflare-glm",
+                "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1",
+                "k", "@cf/zai-org/glm-4.7-flash",
+            ),
+            ProviderConfig(
+                "cloudflare-gemma",
+                "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1",
+                "k", "@cf/google/gemma-4-26b-a4b-it",
+            ),
+            ProviderConfig(
+                "cloudflare-nemotron",
+                "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1",
+                "k", "@cf/nvidia/nemotron-3-120b-a12b",
+            ),
+        ]
+        core = NexusCore(providers, judge_provider="groq-oss-120b")
+        self.assertEqual(len(core.providers), 6)
+
     def test_synthesis_fallback_uses_judge_not_the_longest_answer(self):
         core = NexusCore(
             [self.provider("one"), self.provider("two")],

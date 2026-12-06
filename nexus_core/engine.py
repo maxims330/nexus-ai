@@ -10,6 +10,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
@@ -46,6 +47,10 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_RejectRedirects)
+# Dedicated pool so soft-deadline skips are not held by asyncio.run / loop shutdown
+# waiting on default to_thread workers. Abandoned calls may still finish in the
+# background and count against free quotas; we only stop waiting on them.
+_PROVIDER_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="nexus-provider")
 
 
 def _open(request: urllib.request.Request, timeout: int):
@@ -115,6 +120,21 @@ class NexusCoreError(RuntimeError):
     pass
 
 
+def _env_int(name: str, default: int, *, minimum: int, maximum: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or str(raw).strip() == "":
+        return default
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError("{} must be an integer".format(name)) from exc
+    if value < minimum or value > maximum:
+        raise ValueError(
+            "{} must be between {} and {}".format(name, minimum, maximum)
+        )
+    return value
+
+
 class NexusCore:
     """Ask configured free-tier models in parallel, then synthesize one answer."""
 
@@ -123,10 +143,22 @@ class NexusCore:
         providers: Iterable[ProviderConfig],
         judge_provider: Optional[str] = None,
         max_tokens: int = 1200,
+        soft_deadline_seconds: int = 20,
+        min_answers_before_synthesis: int = 2,
     ) -> None:
         self.providers = list(providers)
         self.judge_provider = judge_provider
         self.max_tokens = max_tokens
+        if soft_deadline_seconds < 1 or soft_deadline_seconds > _MAX_TIMEOUT_SECONDS:
+            raise ValueError(
+                "soft_deadline_seconds must be between 1 and {}".format(
+                    _MAX_TIMEOUT_SECONDS
+                )
+            )
+        if min_answers_before_synthesis < 1:
+            raise ValueError("min_answers_before_synthesis must be at least 1")
+        self.soft_deadline_seconds = soft_deadline_seconds
+        self.min_answers_before_synthesis = min_answers_before_synthesis
         if not self.providers:
             raise ValueError("Configure at least one free model")
         if len({p.name for p in self.providers}) != len(self.providers):
@@ -171,7 +203,78 @@ class NexusCore:
         return cls(
             providers,
             judge_provider=os.environ.get("NEXUS_JUDGE_PROVIDER") or None,
+            soft_deadline_seconds=_env_int(
+                "NEXUS_SOFT_DEADLINE_SECONDS", 20, minimum=1, maximum=_MAX_TIMEOUT_SECONDS
+            ),
+            min_answers_before_synthesis=_env_int(
+                "NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS", 2, minimum=1, maximum=32
+            ),
         )
+
+    async def _collect_parallel_answers(
+        self,
+        messages: List[Dict[str, str]],
+    ) -> tuple[List[Dict[str, str]], List[Dict[str, str]]]:
+        """Run providers in parallel; stop early after soft deadline once enough answered.
+
+        Free-tier models vary wildly in latency. Waiting for every model (especially
+        large Cloudflare ones) makes chat feel broken. We synthesize with whoever
+        finished in time and mark the rest as soft-deadline timeouts.
+        """
+        return await asyncio.to_thread(self._collect_parallel_answers_sync, messages)
+
+    def _collect_parallel_answers_sync(
+        self,
+        messages: List[Dict[str, str]],
+    ) -> tuple[List[Dict[str, str]], List[Dict[str, str]]]:
+        answers: List[Dict[str, str]] = []
+        errors: List[Dict[str, str]] = []
+        future_map: Dict[Future, Any] = {
+            _PROVIDER_POOL.submit(
+                self._chat_completion, provider, messages, self.max_tokens
+            ): provider
+            for provider in self.providers
+        }
+        pending = set(future_map)
+        deadline = time.monotonic() + self.soft_deadline_seconds
+        min_ready = min(self.min_answers_before_synthesis, len(self.providers))
+
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 and answers:
+                break
+            wait_timeout = remaining if remaining > 0 else 0.05
+            done, pending = wait(
+                pending,
+                timeout=wait_timeout,
+                return_when=FIRST_COMPLETED,
+            )
+            if not done:
+                if answers:
+                    break
+                # Nobody answered yet; keep waiting until hard provider timeouts fire.
+                continue
+            for future in done:
+                provider = future_map[future]
+                try:
+                    result = future.result()
+                except Exception as exc:
+                    errors.append({"model": provider.name, "error": str(exc)})
+                    continue
+                answers.append({"model": provider.name, "answer": result})
+            if len(answers) >= min_ready and time.monotonic() >= deadline:
+                break
+
+        for future in pending:
+            provider = future_map[future]
+            # Do not cancel(): urllib calls are not interruptible and cancel() can
+            # leave futures in a bad state. Stop waiting; the worker may still finish.
+            errors.append({
+                "model": provider.name,
+                "error": "{} soft-deadline skip".format(provider.name),
+            })
+
+        return answers, errors
 
     @staticmethod
     def _chat_completion(provider: ProviderConfig, messages: List[Dict[str, str]],
@@ -275,19 +378,7 @@ class NexusCore:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ]
-        tasks = [
-            asyncio.to_thread(self._chat_completion, provider, messages, self.max_tokens)
-            for provider in self.providers
-        ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        answers: List[Dict[str, str]] = []
-        errors: List[Dict[str, str]] = []
-        for provider, result in zip(self.providers, results):
-            if isinstance(result, Exception):
-                errors.append({"model": provider.name, "error": str(result)})
-            else:
-                answers.append({"model": provider.name, "answer": result})
+        answers, errors = await self._collect_parallel_answers(messages)
 
         if not answers:
             summary = "; ".join(item["model"] + ": " + item["error"] for item in errors)
@@ -344,14 +435,21 @@ class NexusCore:
                 "fallback_model": fallback["model"],
             })
 
+        skipped = sum(
+            1 for item in errors if "soft-deadline skip" in item.get("error", "")
+        )
         return {
             "answer": final_answer,
             "models_used": [item["model"] for item in answers],
             "model_answers": answers,
             "synthesis_model": synthesis_model,
             "errors": errors,
+            "soft_deadline_seconds": self.soft_deadline_seconds,
+            "soft_deadline_skipped": skipped,
             "free_tier_notice": (
                 "Działa wyłącznie na skonfigurowanych darmowych planach/modelach. "
-                "Limity dostawców nadal obowiązują."
+                "Limity dostawców nadal obowiązują. "
+                "Synteza może ruszyć przed odpowiedzią najwolniejszych modeli "
+                "(soft deadline {}s).".format(self.soft_deadline_seconds)
             ),
         }

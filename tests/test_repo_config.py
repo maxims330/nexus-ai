@@ -35,6 +35,8 @@ class RepoConfigTests(unittest.TestCase):
             "GROQ_API_KEY",
             "CLOUDFLARE_API_TOKEN",
             "NEXUS_JUDGE_PROVIDER",
+            "NEXUS_SOFT_DEADLINE_SECONDS",
+            "NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS",
             "NEXUS_API_KEY",
             "NEXUS_RATE_LIMIT_PER_MINUTE",
             "NEXUS_TRUST_PROXY",
@@ -45,6 +47,8 @@ class RepoConfigTests(unittest.TestCase):
         for key in (
             "NEXUS_FREE_MODELS",
             "NEXUS_JUDGE_PROVIDER",
+            "NEXUS_SOFT_DEADLINE_SECONDS",
+            "NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS",
             "GROQ_API_KEY",
             "CLOUDFLARE_API_TOKEN",
             "NEXUS_API_KEY",
@@ -52,6 +56,8 @@ class RepoConfigTests(unittest.TestCase):
             "NEXUS_TRUST_PROXY",
         ):
             self.assertRegex(example, re.compile(r"^{}=".format(key), re.M))
+        self.assertIn("groq-oss-20b", example)
+        self.assertIn("cloudflare-nemotron", example)
         self.assertNotIn("OPENAI_API_KEY", example)
 
     def test_stale_root_files_are_gone_and_readme_exists(self):

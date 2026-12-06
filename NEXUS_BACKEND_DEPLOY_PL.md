@@ -4,7 +4,8 @@
 
 - APK Android komunikuje się z backendem przez HTTPS.
 - Backend FastAPI działa na darmowej usłudze Render.
-- NEXUS CORE odpytuje równolegle dwa modele Groq i jeden Cloudflare Workers AI.
+- NEXUS CORE odpytuje równolegle do sześciu darmowych modeli (3 Groq + 3 Cloudflare Workers AI).
+- Soft deadline pozwala zacząć syntezę z szybszymi odpowiedziami, zamiast czekać na najwolniejszy model.
 - Jeden z odpowiadających modeli tworzy końcową syntezę.
 - Klucze API znajdują się wyłącznie w zmiennych środowiskowych backendu. Nie są umieszczane w APK ani repozytorium.
 
@@ -42,7 +43,7 @@ Te kroki wykonuje właściciel repozytorium w panelu Render. Sam commit `render.
 
 W panelu Render należy ustawić:
 
-`NEXUS_FREE_MODELS`:
+`NEXUS_FREE_MODELS` (6 darmowych modeli — skopiuj z `.env.example` albo użyj JSON poniżej; zamień `YOUR_ACCOUNT_ID`):
 
 ```json
 [
@@ -51,21 +52,48 @@ W panelu Render należy ustawić:
     "base_url": "https://api.groq.com/openai/v1",
     "api_key_env": "GROQ_API_KEY",
     "model": "openai/gpt-oss-120b",
-    "free_tier_only": true
+    "free_tier_only": true,
+    "timeout_seconds": 25
+  },
+  {
+    "name": "groq-oss-20b",
+    "base_url": "https://api.groq.com/openai/v1",
+    "api_key_env": "GROQ_API_KEY",
+    "model": "openai/gpt-oss-20b",
+    "free_tier_only": true,
+    "timeout_seconds": 20
   },
   {
     "name": "groq-qwen",
     "base_url": "https://api.groq.com/openai/v1",
     "api_key_env": "GROQ_API_KEY",
     "model": "qwen/qwen3.8-27b",
-    "free_tier_only": true
+    "free_tier_only": true,
+    "timeout_seconds": 25
   },
   {
     "name": "cloudflare-glm",
     "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
     "api_key_env": "CLOUDFLARE_API_TOKEN",
     "model": "@cf/zai-org/glm-4.7-flash",
-    "free_tier_only": true
+    "free_tier_only": true,
+    "timeout_seconds": 30
+  },
+  {
+    "name": "cloudflare-gemma",
+    "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+    "api_key_env": "CLOUDFLARE_API_TOKEN",
+    "model": "@cf/google/gemma-4-26b-a4b-it",
+    "free_tier_only": true,
+    "timeout_seconds": 30
+  },
+  {
+    "name": "cloudflare-nemotron",
+    "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+    "api_key_env": "CLOUDFLARE_API_TOKEN",
+    "model": "@cf/nvidia/nemotron-3-120b-a12b",
+    "free_tier_only": true,
+    "timeout_seconds": 35
   }
 ]
 ```
@@ -74,6 +102,8 @@ Dodatkowo:
 - `GROQ_API_KEY`: klucz z konta Groq pozostającego na Free Tier, bez metody płatności.
 - `CLOUDFLARE_API_TOKEN`: token Cloudflare z uprawnieniem Workers AI. Konto ma pozostać na Workers Free.
 - `NEXUS_JUDGE_PROVIDER`: `groq-oss-120b`.
+- `NEXUS_SOFT_DEADLINE_SECONDS`: po tylu sekundach synteza może ruszyć bez czekania na najwolniejsze modele (domyślnie `20`).
+- `NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS`: minimalna liczba odpowiedzi przed early-synthesis (domyślnie `2`).
 - `NEXUS_API_KEY` (opcjonalnie): gdy ustawiony, `/chat` wymaga nagłówka `X-Nexus-Api-Key` albo `Authorization: Bearer`. Puste = dostęp bez klucza, zgodny ze starszymi APK.
 - `NEXUS_RATE_LIMIT_PER_MINUTE`: limit żądań `/chat` na adres IP (domyślnie `30`).
 - `NEXUS_TRUST_PROXY`: w Blueprint ustawione na `true`, bo Render dopisuje adres klienta na końcu `X-Forwarded-For`. Lokalnie zostaw puste.
@@ -86,4 +116,4 @@ Render poda adres HTTPS usługi. Ten adres trzeba wpisać w aplikacji NEXUS w Us
 
 ## Limity i koszty
 
-Każde pytanie wysyła po jednym żądaniu do każdego z trzech modeli, a potem jedno żądanie syntezy. To zużywa darmowe limity. Po wyczerpaniu limitu NEXUS ma zwrócić błąd lub odpowiedź częściową, nigdy płatny fallback. Darmowe limity i dostępność modeli mogą się zmieniać.
+Każde pytanie wysyła po jednym żądaniu do każdego skonfigurowanego modelu (domyślnie 6), a potem jedno żądanie syntezy. To zużywa darmowe limity szybciej niż wariant 3-modelowy. Soft deadline ogranicza czas oczekiwania, ale nie zmniejsza liczby odpalonych żądań. Po wyczerpaniu limitu NEXUS ma zwrócić błąd lub odpowiedź częściową, nigdy płatny fallback. Darmowe limity i dostępność modeli mogą się zmieniać.

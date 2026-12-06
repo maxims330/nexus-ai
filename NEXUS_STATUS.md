@@ -17,20 +17,25 @@
 
 ## Current free provider configuration
 
+Default deploy template uses **six** free models in parallel:
+
 - Groq Free: GPT-OSS 120B, GPT-OSS 20B, Qwen 3.8 27B.
 - Cloudflare Workers AI Free: GLM 4.7 Flash, Gemma 4 26B A4B IT, Nemotron 3 120B A12B.
+- Soft deadline (`NEXUS_SOFT_DEADLINE_SECONDS`, default 20s) starts synthesis once enough answers arrive, so one slow free model does not stall the chat.
 - OpenRouter is optional and accepts only `:free` model IDs or `openrouter/free`.
 
-No paid fallback is implemented. Free quotas and provider model availability can change.
+No paid fallback is implemented. Free quotas and provider model availability can change. Six models burn quota faster than three.
 
 ## Not on main
 
 - Ghost Hand and the alternate phone UIs live on other branches. They are separate integrations.
 - `render.yaml` only describes a free Render service. It does not deploy anything by itself.
 - CI checks the APK package structure. It does not boot an emulator.
+- `/chat/stream` is still missing on the hardened backend (phone client falls back to classic `/chat`).
 
 ## Next steps
 
 1. Confirm the APK workflow produces `bin/*.apk` with build-tools 35.0.0 pinned.
-2. Create the Render Blueprint from `render.yaml`, set the secrets, and check HTTPS `/health`.
+2. Create the Render Blueprint from `render.yaml`, set the six-model secrets, and check HTTPS `/health`.
 3. Put that HTTPS URL in the Android app settings. Add the optional access key only if `NEXUS_API_KEY` is set.
+4. Port `/chat/stream` so progressive bubbles on the phone have a real server.
