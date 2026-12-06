@@ -65,7 +65,7 @@ class PatchGeneratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("unsafe", reason)
 
     async def test_rejects_binary_nul(self):
-        valid, reason = validate_unified_diff("diff --git a/backend/x.py b/backend/x.py\\n\\x00")
+        valid, reason = validate_unified_diff("diff --git a/backend/x.py b/backend/x.py\n\x00")
         self.assertFalse(valid)
         self.assertEqual(reason, "binary content")
 
