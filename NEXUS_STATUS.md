@@ -8,6 +8,15 @@
 - The API can return the final answer plus model-by-model results and synthesis metadata.
 - Provider validation restricts requests to HTTPS and approved free model IDs.
 - Provider keys are read from backend environment variables only.
+- Provider calls retry once on transient HTTP/network failures.
+- Provider error snippets returned to clients are redacted before leaving the API.
+- Optional backend access key via `NEXUS_API_KEY` + APK settings field (`X-Nexus-Api-Key`).
+- Per-IP `/chat` rate limit via `NEXUS_RATE_LIMIT_PER_MINUTE` (default 30).
+- `/health` reports readiness (`models_configured`, `auth_required`) without secrets.
+- `/capabilities` honestly reports that Ghost Hand is not on this mainline.
+- Android client (`nexus_ai_phone_build.zip`) posts `/chat` and reads `reply`; in-flight send is guarded.
+- Render Blueprint (`render.yaml`) is prepared; secrets stay out of the repository.
+- Application id uses `app.nexusai.nexusai` (replacing placeholder `org.example.nexusai`).
 
 ## Current free provider configuration
 
@@ -17,9 +26,16 @@
 
 No paid fallback is implemented. Free quotas and provider model availability can change.
 
+## Not on main (yet)
+
+- Ghost Hand / AutoRepair exists on feature branches only (`feature/nexus-models-ghost-hand` and related). Merging it is a separate integration project, not a drop-in fix.
+- Richer modular UI (`nexus_ui`) exists on feature branches; main ships the ZIP Kivy client.
+- Live Render HTTPS deploy is intentionally manual (Blueprint Sync + secrets in Dashboard).
+- Full Android emulator install/launch smoke is not part of this CI; CI verifies APK package structure and permissions.
+
 ## Next steps
 
-1. Verify the Android app starts in an emulator and on the target phone. APK builds are serialized so only the newest build remains active.
-2. Deploy the FastAPI backend using `render.yaml` or another free host.
-3. Add Groq and Cloudflare credentials as backend environment variables, never in the APK or repository.
-4. Set the deployed HTTPS backend URL in the Android app settings.
+1. Confirm APK CI produces `bin/*.apk` after the pinned Android SDK / `android.skip_update` fix.
+2. Create Render Blueprint from `render.yaml`, set secrets (optionally `NEXUS_API_KEY`), verify HTTPS `/health`.
+3. Set the deployed HTTPS backend URL (and optional access key) in the Android app settings.
+4. Plan a dedicated PR to port Ghost Hand from feature branches once APK + backend on main are green.

@@ -1,0 +1,37 @@
+import json
+import os
+import unittest
+from unittest.mock import patch
+
+from nexus_core.engine import NexusCore
+
+
+class NexusFromEnvTests(unittest.TestCase):
+    def test_from_env_loads_named_api_keys(self):
+        models = [
+            {
+                "name": "groq-oss-20b",
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key_env": "GROQ_API_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+            }
+        ]
+        env = {
+            "NEXUS_FREE_MODELS": json.dumps(models),
+            "GROQ_API_KEY": "test-key",
+            "NEXUS_JUDGE_PROVIDER": "groq-oss-20b",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            core = NexusCore.from_env()
+        self.assertEqual(core.providers[0].api_key, "test-key")
+        self.assertEqual(core.judge_provider, "groq-oss-20b")
+
+    def test_from_env_rejects_invalid_json(self):
+        with patch.dict(os.environ, {"NEXUS_FREE_MODELS": "{bad"}, clear=False):
+            with self.assertRaises(ValueError):
+                NexusCore.from_env()
+
+
+if __name__ == "__main__":
+    unittest.main()

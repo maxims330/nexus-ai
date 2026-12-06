@@ -10,6 +10,17 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "nexus_ai_phone_build.zip"
+      - "buildozer.spec"
+      - "android/**"
+      - ".github/workflows/build-apk.yml"
+  pull_request:
+    paths:
+      - "nexus_ai_phone_build.zip"
+      - "buildozer.spec"
+      - "android/**"
+      - ".github/workflows/build-apk.yml"
 
 jobs:
   build:
@@ -23,7 +34,8 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.14.2"
+          # Host Python for Buildozer; keep aligned with previously successful APK builds.
+          python-version: "3.11"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -31,27 +43,57 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install pinned stable Android SDK packages
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:?ANDROID_HOME is not set}"
+          SDKMANAGER="$(command -v sdkmanager)"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+          test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
+          "$SDK_ROOT/build-tools/35.0.0/aidl" || test "$?" -eq 1
+
+          # Buildozer 1.6.0 still probes ~/.buildozer/.../android-sdk by default.
+          BUILDOZER_SDK="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$(dirname "$BUILDOZER_SDK")"
+          ln -sfn "$SDK_ROOT" "$BUILDOZER_SDK"
+          # Buildozer 1.6.0 expects sdkmanager at the legacy tools/bin path.
+          mkdir -p "$BUILDOZER_SDK/tools/bin"
+          ln -sfn "$SDKMANAGER" "$BUILDOZER_SDK/tools/bin/sdkmanager"
+          test -x "$BUILDOZER_SDK/tools/bin/sdkmanager"
+          test -x "$BUILDOZER_SDK/build-tools/35.0.0/aidl"
+          echo "Buildozer SDK path: $BUILDOZER_SDK -> $(readlink -f "$BUILDOZER_SDK")"
+
       - name: Find and extract NEXUS AI ZIP
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Nie znaleziono pliku ZIP!"
-            exit 1
-          fi
+          set -euo pipefail
+          ZIP_FILE="nexus_ai_phone_build.zip"
+          test -f "$ZIP_FILE"
 
           mkdir _nexus_source
           unzip -q "$ZIP_FILE" -d _nexus_source
 
           MAIN_FILE=$(find _nexus_source -type f -name "main.py" | head -n 1)
-
           if [ -z "$MAIN_FILE" ]; then
             echo "Nie znaleziono main.py w ZIP!"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$MAIN_FILE")
+          # Preserve root buildozer.spec / android/ / backend / nexus_core.
           cp -an "$PROJECT_DIR"/. .
+          test -f main.py
+          test -f buildozer.spec
+          grep -q 'android.skip_update = True' buildozer.spec
+          python -m py_compile main.py
 
       - name: Install Android build dependencies
         run: |
@@ -76,9 +118,41 @@ jobs:
         run: |
           . .venv/bin/activate
           java -version
+          export ANDROIDSDK="$ANDROID_HOME"
+          export ANDROID_HOME="$ANDROID_HOME"
           buildozer android debug
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
+
+      - name: Verify APK artifact
+        run: |
+          set -euo pipefail
+          APK="$(find bin -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          test -s "$APK"
+          ls -lh "$APK"
+          SDK_ROOT="${ANDROID_HOME:?}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt -perm -u+x | sort -V | tail -n 1)"
+          test -n "$AAPT"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | head -n 5
+          echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
+          echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
+          # Structural smoke checks (not a device emulator run).
+          python - <<'PY'
+          import io, tarfile, zipfile
+          from pathlib import Path
+          apk = next(Path("bin").glob("*.apk"))
+          with zipfile.ZipFile(apk) as zf:
+              names = zf.namelist()
+              assert "AndroidManifest.xml" in names
+              private = zf.read("assets/private.tar")
+          with tarfile.open(fileobj=io.BytesIO(private), mode="r:*") as tar:
+              members = [m.name for m in tar.getmembers()]
+          leaked = [n for n in members if n.startswith(("backend/", "nexus_core/", "tests/"))]
+          assert not leaked, leaked
+          print("APK structural smoke checks passed")
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

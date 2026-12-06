@@ -1,0 +1,57 @@
+"""Contract checks against the Android client packaged in the phone ZIP."""
+import unittest
+import zipfile
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ZIP_PATH = ROOT / "nexus_ai_phone_build.zip"
+
+
+class AndroidClientContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not ZIP_PATH.is_file():
+            raise unittest.SkipTest("nexus_ai_phone_build.zip missing")
+        with zipfile.ZipFile(ZIP_PATH) as archive:
+            names = archive.namelist()
+            main_names = [name for name in names if name.endswith("main.py")]
+            if not main_names:
+                raise unittest.SkipTest("main.py missing from phone ZIP")
+            cls.main_source = archive.read(main_names[0]).decode("utf-8")
+            cls.zip_names = names
+
+    def test_client_posts_chat_and_reads_reply(self):
+        source = self.main_source
+        self.assertIn('requests.post(', source)
+        self.assertIn('"/chat"', source)
+        self.assertIn('.get("reply"', source)
+        for field in (
+            '"message"',
+            '"history"',
+            '"assistant_name"',
+            '"personality"',
+            '"custom_instructions"',
+        ):
+            self.assertIn(field, source)
+
+    def test_client_guards_inflight_requests_and_uses_extended_timeout(self):
+        self.assertIn("request_in_progress", self.main_source)
+        self.assertIn("CHAT_TIMEOUT_SECONDS = 120", self.main_source)
+
+    def test_client_can_send_optional_backend_api_key_header(self):
+        self.assertIn("X-Nexus-Api-Key", self.main_source)
+        self.assertIn('"api_key"', self.main_source)
+
+    def test_zip_does_not_embed_openai_backend(self):
+        openai_files = [
+            name for name in self.zip_names
+            if name.endswith("backend/app.py")
+        ]
+        self.assertEqual(openai_files, [])
+        # No compiled leftovers from the old OpenAI backend.
+        self.assertFalse(any("__pycache__" in name for name in self.zip_names))
+
+
+if __name__ == "__main__":
+    unittest.main()

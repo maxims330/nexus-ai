@@ -1,0 +1,71 @@
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend.app import app, get_nexus_core, sanitize_provider_errors
+
+
+class FakeNexusCore:
+    async def answer(self, question, *, context="", instructions=""):
+        return {
+            "answer": "Odpowiedź kontraktowa",
+            "models_used": ["groq"],
+            "model_answers": [{"model": "groq", "answer": "Odpowiedź kontraktowa"}],
+            "synthesis_model": "groq",
+            "errors": [{"model": "cloudflare", "error": "Bearer gsk_secret_value HTTP 429"}],
+        }
+
+
+class ApiContractTests(unittest.TestCase):
+    def setUp(self):
+        get_nexus_core.cache_clear()
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        get_nexus_core.cache_clear()
+
+    def test_health_endpoint(self):
+        response = self.client.get("/health")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn(payload["status"], ("ok", "degraded"))
+        self.assertEqual(payload["service"], "nexus-ai")
+        self.assertIn("models_configured", payload)
+        self.assertFalse(payload["ghost_hand"])
+
+    def test_chat_contract_matches_android_client(self):
+        with patch("backend.app.get_nexus_core", return_value=FakeNexusCore()):
+            response = self.client.post(
+                "/chat",
+                json={
+                    "message": "Cześć",
+                    "history": [{"role": "user", "content": "Cześć"}],
+                    "assistant_name": "NEXUS",
+                    "personality": "Przyjazny i konkretny",
+                    "custom_instructions": "",
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn("reply", payload)
+        self.assertEqual(payload["reply"], "Odpowiedź kontraktowa")
+        self.assertTrue(payload["errors"])
+        self.assertNotIn("gsk_secret_value", payload["errors"][0]["error"])
+
+    def test_chat_without_configuration_returns_503(self):
+        with patch("backend.app.get_nexus_core", side_effect=ValueError("missing")):
+            response = self.client.post("/chat", json={"message": "ping"})
+        self.assertEqual(response.status_code, 503)
+
+    def test_sanitize_provider_errors_redacts_secrets(self):
+        cleaned = sanitize_provider_errors(
+            [{"model": "groq", "error": "Authorization Bearer gsk_abc123 failed"}]
+        )
+        self.assertEqual(cleaned[0]["model"], "groq")
+        self.assertIn("[REDACTED]", cleaned[0]["error"])
+        self.assertNotIn("gsk_abc123", cleaned[0]["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
