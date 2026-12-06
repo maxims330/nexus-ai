@@ -1,9 +1,12 @@
-__version__ = "0.3.3"
+__version__ = "0.3.4"
 
 import json
 import os
+import sys
+import tempfile
 import threading
 import time
+import traceback
 import uuid
 from pathlib import Path
 
@@ -13,7 +16,8 @@ from kivy.animation import Animation
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
 from kivy.core.text import LabelBase
-from kivy.core.window import Window
+# Do NOT import kivy.core.window at module level — on Android/SDL2 that can
+# crash the bootstrap before the activity Window exists (0.3.3 launch crash).
 from kivy.graphics import Color, Ellipse, Line, RoundedRectangle
 from kivy.metrics import dp, sp
 from kivy.lang import Builder
@@ -36,6 +40,7 @@ try:
         DEFAULT_ACCENT,
         DEFAULT_THEME,
         NOIR_PRESETS,
+        canonicalize_theme,
         on_accent_color,
         with_accent,
     )
@@ -45,17 +50,55 @@ except ImportError:  # pragma: no cover - repo layout vs APK flat layout
         DEFAULT_ACCENT,
         DEFAULT_THEME,
         NOIR_PRESETS,
+        canonicalize_theme,
         on_accent_color,
         with_accent,
     )
 
-APP_DIR = Path(os.environ.get("NEXUS_DATA_DIR", str(Path.home() / ".nexus_ai")))
-APP_DIR.mkdir(parents=True, exist_ok=True)
+try:
+    from text_format import format_chat_text
+except Exception:  # pragma: no cover - regex/import failure must not brick APK
+    def format_chat_text(text):
+        return text or ""
+
+
+def _resolve_app_dir():
+    """Writable data dir; never raise during import (Android storage quirks)."""
+    candidates = []
+    env = (os.environ.get("NEXUS_DATA_DIR") or "").strip()
+    if env:
+        candidates.append(Path(env))
+    try:
+        from android.storage import app_storage_path  # type: ignore
+
+        candidates.append(Path(app_storage_path()))
+    except Exception:
+        pass
+    try:
+        candidates.append(Path.home() / ".nexus_ai")
+    except Exception:
+        pass
+    candidates.append(Path(tempfile.gettempdir()) / "nexus_ai")
+    candidates.append(Path("."))
+    for path in candidates:
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            probe = path / ".nexus_write_probe"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            return path
+        except Exception:
+            continue
+    return Path(".")
+
+
+APP_DIR = _resolve_app_dir()
 SETTINGS_FILE = APP_DIR / "settings.json"
 CONVERSATIONS_FILE = APP_DIR / "conversations.json"
 PINNED_FACTS_FILE = APP_DIR / "pinned_facts.json"
 DRAFT_FILE = APP_DIR / "draft.txt"
 PASSPORTS_FILE = APP_DIR / "reply_passports.json"
+CRASH_LOG_FILE = APP_DIR / "last_crash.txt"
 
 # Render Free cold start (~60s) + hedged free models + one soft retry budget.
 CHAT_TIMEOUT_SECONDS = 210
@@ -146,21 +189,6 @@ _FONT_SIZES = {
 # Named color themes — applied live via App ListProperty bindings in KV.
 THEME_PRESETS = {
     **NOIR_PRESETS,
-    "Crimson Night": {
-        "c_bg": (0.015, 0.015, 0.02, 1),
-        "c_bg_top": (0.04, 0.02, 0.03, 1),
-        "c_panel": (0.09, 0.06, 0.07, 1),
-        "c_panel_hi": (0.12, 0.08, 0.09, 1),
-        "c_assist": (0.16, 0.05, 0.07, 1),
-        "c_user": (0.11, 0.11, 0.13, 1),
-        "c_accent": (0.78, 0.1, 0.16, 1),
-        "c_accent_dim": (0.45, 0.08, 0.12, 1),
-        "c_text": (0.96, 0.94, 0.94, 1),
-        "c_muted": (0.58, 0.5, 0.52, 1),
-        "c_line": (0.2, 0.12, 0.14, 1),
-        "mark": (0.72, 0.08, 0.14, 1),
-        "mark_core": (0.85, 0.12, 0.18, 1),
-    },
     "Ember": {
         "c_bg": (0.04, 0.02, 0.01, 1),
         "c_bg_top": (0.08, 0.04, 0.02, 1),
@@ -348,7 +376,8 @@ KV = r"""
 <ChatBubble>:
     size_hint_y: None
     size_hint_x: 0.88
-    height: self.texture_size[1] + dp(24)
+    markup: True
+    height: max(self.texture_size[1] + dp(24), dp(36))
     text_size: self.width - dp(28), None
     padding: dp(14), dp(12)
     halign: "left"
@@ -437,7 +466,7 @@ KV = r"""
         spacing: dp(8)
         BoxLayout:
             size_hint_y: None
-            height: dp(56)
+            height: dp(64)
             spacing: dp(8)
             BoxLayout:
                 orientation: "vertical"
@@ -451,7 +480,10 @@ KV = r"""
                     text_size: self.size
                     valign: "bottom"
                     font_size: "22sp"
+                    shorten: True
+                    shorten_from: "right"
                 Label:
+                    id: header_link
                     text: root.link_text
                     font_name: app.mono_font
                     color: app.c_muted
@@ -459,6 +491,8 @@ KV = r"""
                     text_size: self.size
                     valign: "top"
                     font_size: "11sp"
+                    shorten: True
+                    shorten_from: "right"
             GhostButton:
                 text: "Nowa"
                 size_hint_x: None
@@ -723,7 +757,7 @@ KV = r"""
                     id: models_status
                     text: "Modele AI: nie sprawdzono (Testuj połączenie)"
                     size_hint_y: None
-                    height: dp(48)
+                    height: dp(88)
                     color: app.c_muted
                     font_size: "12sp"
                     halign: "left"
@@ -781,204 +815,17 @@ KV = r"""
                     hint_text: "Np. unikaj lania wody, używaj list…"
                 SectionLabel:
                     text: "PERSONALIZACJA"
-                FieldLabel:
-                    text: "Motyw kolorów"
-                ScrollView:
-                    size_hint_y: None
-                    height: dp(116)
-                    do_scroll_y: False
-                    bar_width: 0
-                    BoxLayout:
-                        id: theme_cards
-                        size_hint_x: None
-                        width: self.minimum_width
-                        spacing: dp(8)
-                FieldLabel:
-                    text: "Kolor akcentu"
-                BoxLayout:
-                    id: accent_row
-                    size_hint_y: None
-                    height: dp(44)
-                    spacing: dp(12)
-                    padding: dp(4), dp(6)
-                FieldLabel:
-                    text: "Rozmiar tekstu czatu"
-                Spinner:
-                    id: chat_font_size
-                    text: "Normalny"
-                    values: ("Normalny", "Duży")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Forma zwracania"
-                Spinner:
-                    id: speech_form
-                    text: "Na Ty"
-                    values: ("Na Ty", "Pan/Pani", "Luźna")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Tempo / rytm mowy"
-                Spinner:
-                    id: speech_pace
-                    text: "Naturalna"
-                    values: ("Spokojna", "Naturalna", "Dynamiczna")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Emoji w odpowiedziach"
-                Spinner:
-                    id: emoji_style
-                    text: "Bez emoji"
-                    values: ("Bez emoji", "Oszczędnie", "Swobodnie")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
                 Label:
-                    text: "Motyw i akcent zmieniają się od razu. Styl mowy dokleja się do instrukcji AI."
+                    text: "Motyw, mowa i tryb modelu — ekran z zakładkami Wygląd / Czat / Model."
                     size_hint_y: None
-                    height: dp(36)
+                    height: dp(40)
                     color: app.c_muted
                     font_size: "11sp"
                     halign: "left"
                     text_size: self.size
-                SectionLabel:
-                    text: "ODPOWIEDZI AI"
-                FieldLabel:
-                    text: "Język"
-                Spinner:
-                    id: language
-                    text: "Polski"
-                    values: ("Polski", "English", "Auto")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Długość odpowiedzi"
-                Spinner:
-                    id: response_length
-                    text: "Normalna"
-                    values: ("Krótka", "Normalna", "Szczegółowa")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Kreatywność"
-                Spinner:
-                    id: creativity
-                    text: "Zbalansowana"
-                    values: ("Precyzyjna", "Zbalansowana", "Kreatywna")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Dokładność AI (wiele modeli -> synteza)"
-                Spinner:
-                    id: answer_quality
-                    text: "Dokładny"
-                    values: ("Szybki", "Dokładny")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Kontekst historii (ile wiadomości wysłać)"
-                Spinner:
-                    id: context_messages
-                    text: "16"
-                    values: ("8", "12", "16", "20")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Streaming na żywo"
-                Spinner:
-                    id: streaming_enabled
-                    text: "Włączone"
-                    values: ("Włączone", "Wyłączone")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Pokazuj źródło odpowiedzi (via model / local)"
-                Spinner:
-                    id: show_provenance
-                    text: "Włączone"
-                    values: ("Włączone", "Wyłączone")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Podpowiedzi na starcie czatu"
-                Spinner:
-                    id: show_suggestions
-                    text: "Włączone"
-                    values: ("Włączone", "Wyłączone")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Pamięć rozmowy (doklejana do instrukcji)"
-                TextInput:
-                    id: memory_note
-                    size_hint_y: None
-                    height: dp(72)
-                    foreground_color: app.c_text
-                    background_color: app.c_panel_hi
-                    hint_text: "Jak traktować kontekst historii…"
-                FieldLabel:
-                    text: "Pinezki faktów (tylko na telefonie -> doklejane do promptu)"
-                TextInput:
-                    id: pinned_facts
-                    size_hint_y: None
-                    height: dp(90)
-                    foreground_color: app.c_text
-                    background_color: app.c_panel_hi
-                    hint_text: "Np. Nazywam się …; uczę się …; preferuję …"
-                FieldLabel:
-                    text: "Strażnik quoty (ostrzeż gdy modele są na cooldown)"
-                Spinner:
-                    id: quota_guard
-                    text: "Włączone"
-                    values: ("Włączone", "Wyłączone")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                Button:
-                    text: "Przywróć domyślne ustawienia AI"
-                    size_hint_y: None
-                    height: dp(44)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    on_release: app.reset_ai_defaults()
+                AccentButton:
+                    text: "Otwórz personalizację"
+                    on_release: app.open_personalize()
                 SectionLabel:
                     text: "ROZMOWY"
                 Button:
@@ -1018,11 +865,350 @@ KV = r"""
                         text: "Do czatu"
                         height: dp(44)
                         on_release: app.open_chat()
+
+<PersonalizeScreen>:
+    name: "personalize"
+    canvas.before:
+        Color:
+            rgba: app.c_bg
+        Rectangle:
+            pos: self.pos
+            size: self.size
+    BoxLayout:
+        orientation: "vertical"
+        padding: dp(12)
+        spacing: dp(8)
+        BoxLayout:
+            size_hint_y: None
+            height: dp(48)
+            spacing: dp(8)
+            Label:
+                text: "Personalizacja"
+                bold: True
+                color: app.c_text
+                font_size: "20sp"
+                halign: "left"
+                valign: "middle"
+                text_size: self.size
+            GhostButton:
+                text: "Wróć"
+                size_hint_x: None
+                width: dp(72)
+                on_release: app.open_settings()
+        BoxLayout:
+            orientation: "vertical"
+            size_hint_y: None
+            height: dp(118)
+            padding: dp(10), dp(8)
+            spacing: dp(6)
+            canvas.before:
+                Color:
+                    rgba: app.c_panel
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(16)]
+            Label:
+                text: "Podgląd na żywo"
+                color: app.c_muted
+                font_size: "11sp"
+                size_hint_y: None
+                height: dp(16)
+                halign: "left"
+                text_size: self.size
+            ChatBubble:
+                text: "Która godzina?"
+                role: "user"
+                size_hint_y: None
+                height: dp(36)
+            ChatBubble:
+                text: "Local Instant Brain odpowiada od razu, bez quota."
+                role: "assistant"
+                size_hint_y: None
+                height: dp(40)
+        BoxLayout:
+            size_hint_y: None
+            height: dp(40)
+            padding: dp(3)
+            spacing: dp(2)
+            canvas.before:
+                Color:
+                    rgba: app.c_panel_hi
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(14)]
+            Button:
+                id: tab_look
+                text: "Wygląd"
+                background_normal: ""
+                background_down: ""
+                background_color: app.c_accent
+                color: app.c_on_accent
+                font_size: "14sp"
+                on_release: app.show_personalize_section("look")
+            Button:
+                id: tab_chat
+                text: "Czat"
+                background_normal: ""
+                background_down: ""
+                background_color: 0, 0, 0, 0
+                color: app.c_muted
+                font_size: "14sp"
+                on_release: app.show_personalize_section("chat")
+            Button:
+                id: tab_model
+                text: "Model"
+                background_normal: ""
+                background_down: ""
+                background_color: 0, 0, 0, 0
+                color: app.c_muted
+                font_size: "14sp"
+                on_release: app.show_personalize_section("model")
+        ScrollView:
+            do_scroll_x: False
+            bar_width: dp(3)
+            BoxLayout:
+                id: personalize_body
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                spacing: dp(8)
+                padding: 0, dp(2), 0, dp(16)
+                BoxLayout:
+                    id: section_look
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(8)
+                    FieldLabel:
+                        text: "Motyw kolorów"
+                    ScrollView:
+                        size_hint_y: None
+                        height: dp(116)
+                        do_scroll_y: False
+                        bar_width: 0
+                        BoxLayout:
+                            id: theme_cards
+                            size_hint_x: None
+                            width: self.minimum_width
+                            spacing: dp(8)
+                    FieldLabel:
+                        text: "Kolor akcentu"
+                    BoxLayout:
+                        id: accent_row
+                        size_hint_y: None
+                        height: dp(44)
+                        spacing: dp(12)
+                        padding: dp(4), dp(6)
+                    FieldLabel:
+                        text: "Rozmiar tekstu czatu"
+                    Spinner:
+                        id: chat_font_size
+                        text: "Normalny"
+                        values: ("Normalny", "Duży")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    Label:
+                        text: "Motyw i akcent zmieniają się od razu."
+                        size_hint_y: None
+                        height: dp(28)
+                        color: app.c_muted
+                        font_size: "11sp"
+                        halign: "left"
+                        text_size: self.size
+                BoxLayout:
+                    id: section_chat
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(8)
+                    opacity: 0
+                    disabled: True
+                    FieldLabel:
+                        text: "Forma zwracania"
+                    Spinner:
+                        id: speech_form
+                        text: "Na Ty"
+                        values: ("Na Ty", "Pan/Pani", "Luźna")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Tempo / rytm mowy"
+                    Spinner:
+                        id: speech_pace
+                        text: "Naturalna"
+                        values: ("Spokojna", "Naturalna", "Dynamiczna")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Emoji w odpowiedziach (Inter nie rysuje emoji — lepiej Bez emoji)"
+                    Spinner:
+                        id: emoji_style
+                        text: "Bez emoji"
+                        values: ("Bez emoji", "Oszczędnie", "Swobodnie")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Język"
+                    Spinner:
+                        id: language
+                        text: "Polski"
+                        values: ("Polski", "English", "Auto")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Długość odpowiedzi"
+                    Spinner:
+                        id: response_length
+                        text: "Normalna"
+                        values: ("Krótka", "Normalna", "Szczegółowa")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Kreatywność"
+                    Spinner:
+                        id: creativity
+                        text: "Zbalansowana"
+                        values: ("Precyzyjna", "Zbalansowana", "Kreatywna")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Pamięć rozmowy"
+                    TextInput:
+                        id: memory_note
+                        size_hint_y: None
+                        height: dp(72)
+                        foreground_color: app.c_text
+                        background_color: app.c_panel_hi
+                    FieldLabel:
+                        text: "Pinezki faktów"
+                    TextInput:
+                        id: pinned_facts
+                        size_hint_y: None
+                        height: dp(90)
+                        foreground_color: app.c_text
+                        background_color: app.c_panel_hi
+                BoxLayout:
+                    id: section_model
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(8)
+                    opacity: 0
+                    disabled: True
+                    FieldLabel:
+                        text: "Dokładność AI (wiele modeli -> synteza)"
+                    Spinner:
+                        id: answer_quality
+                        text: "Dokładny"
+                        values: ("Szybki", "Dokładny")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Kontekst historii"
+                    Spinner:
+                        id: context_messages
+                        text: "16"
+                        values: ("8", "12", "16", "20")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Streaming na żywo"
+                    Spinner:
+                        id: streaming_enabled
+                        text: "Włączone"
+                        values: ("Włączone", "Wyłączone")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Pokazuj źródło odpowiedzi"
+                    Spinner:
+                        id: show_provenance
+                        text: "Włączone"
+                        values: ("Włączone", "Wyłączone")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Podpowiedzi na starcie"
+                    Spinner:
+                        id: show_suggestions
+                        text: "Włączone"
+                        values: ("Włączone", "Wyłączone")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Strażnik quoty"
+                    Spinner:
+                        id: quota_guard
+                        text: "Włączone"
+                        values: ("Włączone", "Wyłączone")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    Button:
+                        text: "Przywróć domyślne ustawienia AI"
+                        size_hint_y: None
+                        height: dp(44)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                        on_release: app.reset_ai_defaults()
+        BoxLayout:
+            size_hint_y: None
+            height: dp(48)
+            spacing: dp(8)
+            AccentButton:
+                text: "Zapisz"
+                on_release: app.save_settings()
+            GhostButton:
+                text: "Do czatu"
+                height: dp(44)
+                on_release: app.open_chat()
 """
 
 
 class ChatBubble(Label):
     role = StringProperty("assistant")
+    markup = True
 
 
 class ThemeCard(BoxLayout):
@@ -1180,6 +1366,10 @@ class SettingsScreen(Screen):
     connection_status = StringProperty("Status połączenia: nie sprawdzono")
 
 
+class PersonalizeScreen(Screen):
+    pass
+
+
 class HistoryScreen(Screen):
     pass
 
@@ -1217,11 +1407,64 @@ class NexusApp(App):
     mono_font = StringProperty("Roboto")
 
     def build(self):
-        # Keep composer above the soft keyboard on Android.
         try:
+            return self._build_ui()
+        except Exception:
+            return self._build_crash_screen(traceback.format_exc())
+
+    def on_start(self):
+        # Soft keyboard: only after the Android Window exists (never at import).
+        try:
+            from kivy.core.window import Window
+
             Window.softinput_mode = "below_target"
         except Exception:
-            pass
+            try:
+                from kivy.core.window import Window
+
+                Window.softinput_mode = "pan"
+            except Exception:
+                pass
+
+    def _build_crash_screen(self, detail):
+        _write_crash_log(detail)
+        root = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+        root.add_widget(
+            Label(
+                text="NEXUS nie mógł się uruchomić",
+                bold=True,
+                color=(0.98, 0.96, 0.96, 1),
+                size_hint_y=None,
+                height=dp(36),
+            )
+        )
+        root.add_widget(
+            Label(
+                text=(
+                    "Zapisano raport w:\n{}\n\n"
+                    "Wróć do poprzedniego APK albo wyślij ten plik do wsparcia."
+                ).format(CRASH_LOG_FILE),
+                color=(0.85, 0.8, 0.85, 1),
+                halign="left",
+                valign="top",
+            )
+        )
+        # Keep last lines of traceback visible for field debugging.
+        tail = "\n".join((detail or "").strip().splitlines()[-12:])
+        crash_label = Label(
+            text=tail or "(brak traceback)",
+            color=(0.75, 0.55, 0.55, 1),
+            font_size="11sp",
+            halign="left",
+            valign="top",
+        )
+        crash_label.bind(
+            size=lambda widget, _sz: setattr(widget, "text_size", (widget.width, None))
+        )
+        root.add_widget(crash_label)
+        return root
+
+    def _build_ui(self):
         if _register_fonts():
             self.mono_font = "Mono"
         self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
@@ -1268,7 +1511,15 @@ class NexusApp(App):
         self.chat_screen = ChatScreen()
         self.history_screen = HistoryScreen()
         self.settings_screen = SettingsScreen()
-        for screen in (self.splash, self.chat_screen, self.history_screen, self.settings_screen):
+        self.personalize_screen = PersonalizeScreen()
+        self._personalize_section = "look"
+        for screen in (
+            self.splash,
+            self.chat_screen,
+            self.history_screen,
+            self.settings_screen,
+            self.personalize_screen,
+        ):
             self.sm.add_widget(screen)
         # Splash mark exists now — sync its canvas to the saved theme.
         self.apply_theme(
@@ -1310,7 +1561,7 @@ class NexusApp(App):
                 if isinstance(cooling, int) and cooling > 0:
                     self._last_cooling = cooling
                     msg = "Online · {} model(e) na cooldown".format(cooling)
-                    link = "Połączenie: online (cooldown {})".format(cooling)
+                    link = "online · cooldown {}".format(cooling)
                 else:
                     self._last_cooling = 0
                     if isinstance(models, list) and models:
@@ -1320,11 +1571,12 @@ class NexusApp(App):
                         )
                     else:
                         msg = "Online · serwer gotowy"
-                    link = "Połączenie: online"
+                    link = "online"
                 models_line = None
                 if isinstance(models, list) and models:
-                    models_line = "Modele AI: {}{}".format(
-                        ", ".join(str(m) for m in models[:8]),
+                    models_line = "Modele AI ({}): {}{}".format(
+                        len(models),
+                        ", ".join(str(m) for m in models),
                         " · gotowe" if models_ready else " · ustaw klucze w Render",
                     )
                 Clock.schedule_once(
@@ -1335,7 +1587,7 @@ class NexusApp(App):
             Clock.schedule_once(
                 lambda _dt: self._set_connection_ui(
                     "Offline / cold start — Local Brain działa lokalnie",
-                    "Połączenie: offline",
+                    "offline",
                 ),
                 0,
             )
@@ -1344,9 +1596,8 @@ class NexusApp(App):
         self.chat_screen.status_text = status
         self.chat_screen.link_text = link
         if hasattr(self, "settings_screen"):
-            self.settings_screen.connection_status = "Status połączenia: {}".format(
-                link.replace("Połączenie: ", "")
-            )
+            pretty = link.replace("Połączenie: ", "")
+            self.settings_screen.connection_status = "Status połączenia: {}".format(pretty)
             if models_line and hasattr(self.settings_screen, "ids"):
                 try:
                     self.settings_screen.ids.models_status.text = models_line
@@ -1434,7 +1685,7 @@ class NexusApp(App):
         # Real phones cannot reach the Android-emulator loopback default.
         url = (self.settings.get("api_url") or "").strip()
         if any(h in url for h in ("10.0.2.2", "10.0.3.2", "127.0.0.1", "localhost")):
-            self.chat_screen.link_text = "Ustaw HTTPS backendu w Ustawieniach (nie emulator)"
+            self.chat_screen.link_text = "ustaw HTTPS w Ustawieniach"
             if not self._backend_awake:
                 self.chat_screen.status_text = (
                     "Local Brain OK lokalnie · ustaw adres serwera HTTPS"
@@ -1514,13 +1765,21 @@ class NexusApp(App):
             count = len(conv.get("messages") or [])
             row = BoxLayout(size_hint_y=None, height="52dp", spacing=8)
             open_btn = Button(
-                text="{} · {} wiad.".format(title[:42], count),
+                text="{} · {} wiad.".format(title[:36], count),
                 background_normal="",
                 background_down="",
                 background_color=C_PANEL_HI,
                 color=C_TEXT,
                 halign="left",
+                valign="middle",
                 font_size="14sp",
+                shorten=True,
+                text_size=(None, None),
+            )
+            open_btn.bind(
+                size=lambda btn, _sz: setattr(
+                    btn, "text_size", (btn.width - dp(12), btn.height)
+                )
             )
             cid = conv.get("id")
             open_btn.bind(
@@ -1565,12 +1824,12 @@ class NexusApp(App):
             )
         )
         actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-        popup = Popup(title="Potwierdź", content=content, size_hint=(0.88, 0.32))
-        yes = Button(text="Usuń", background_normal="", background_color=C_ACCENT)
-        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL)
+        yes = Button(text="Usuń", background_normal="", background_color=C_ACCENT, color=C_TEXT)
+        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL_HI, color=C_TEXT)
         actions.add_widget(yes)
         actions.add_widget(no)
         content.add_widget(actions)
+        popup = self._noir_popup("Potwierdź", content, size_hint=(0.88, 0.32))
 
         def _go(*_a):
             popup.dismiss()
@@ -1686,7 +1945,7 @@ class NexusApp(App):
         self.send_message()
 
     def add_bubble(self, text, role):
-        bubble = ChatBubble(text=text, role=role)
+        bubble = ChatBubble(text=format_chat_text(text), role=role)
         self.chat_screen.ids.messages.add_widget(bubble)
         return bubble
 
@@ -1739,7 +1998,7 @@ class NexusApp(App):
         bubble = self._stream_bubble
         if bubble is None:
             return
-        bubble.text = self._stream_text
+        bubble.text = format_chat_text(self._stream_text)
         self.chat_screen.ids.scroll.scroll_y = 0
 
     def _replace_stream_bubble(self, text):
@@ -1748,7 +2007,7 @@ class NexusApp(App):
         if bubble is None:
             self._stream_bubble = self.add_bubble(text, "assistant")
         else:
-            bubble.text = text
+            bubble.text = format_chat_text(text)
 
     @staticmethod
     def _spinner_bool(value, default=True):
@@ -1799,8 +2058,8 @@ class NexusApp(App):
             ("8", "12", "16", "20"),
             DEFAULT_SETTINGS["context_messages"],
         )
-        if s.get("theme") not in THEME_PRESETS:
-            s["theme"] = DEFAULT_THEME
+        theme = canonicalize_theme(s.get("theme", DEFAULT_THEME))
+        s["theme"] = theme if theme in THEME_PRESETS else DEFAULT_THEME
         if s.get("accent") not in ACCENTS:
             s["accent"] = DEFAULT_ACCENT
         for key in ("streaming_enabled", "show_provenance", "show_suggestions", "quota_guard"):
@@ -1812,23 +2071,22 @@ class NexusApp(App):
         self.settings = s
 
     def _migrate_appearance(self):
-        """One-time move from the old Crimson default to Nexus Noir (opt-out: pick a theme)."""
-        if "ui_rev" in self.settings and int(self.settings.get("ui_rev") or 0) >= 3:
-            return
-        if self.settings.get("theme") == "Crimson Night":
-            self.settings["theme"] = DEFAULT_THEME
-        if self.settings.get("theme") not in THEME_PRESETS:
-            self.settings["theme"] = DEFAULT_THEME
+        """Restore Noir defaults + map legacy Crimson Night → Karmazyn."""
+        theme = canonicalize_theme(self.settings.get("theme", DEFAULT_THEME))
+        if theme not in THEME_PRESETS:
+            theme = DEFAULT_THEME
+        self.settings["theme"] = theme
         if self.settings.get("accent") not in ACCENTS:
             self.settings["accent"] = DEFAULT_ACCENT
-        # Ensure Noir is default for upgrades that never picked a theme explicitly.
-        if int(self.settings.get("ui_rev") or 0) < 3:
-            if self.settings.get("theme") not in THEME_PRESETS:
+        if int(self.settings.get("ui_rev") or 0) < 4:
+            # Fresh Noir personalize tabs + Jasny/Piasek/Karmazyn catalog.
+            if theme not in THEME_PRESETS:
                 self.settings["theme"] = DEFAULT_THEME
-        self.settings["ui_rev"] = 3
+            self.settings["ui_rev"] = 4
 
     def apply_theme(self, theme_name, accent_id=None, persist=True):
         """Apply a named color theme + accent live (KV binds to App ListProperties)."""
+        theme_name = canonicalize_theme(theme_name)
         if theme_name not in THEME_PRESETS:
             theme_name = DEFAULT_THEME
         if accent_id is None:
@@ -1858,9 +2116,15 @@ class NexusApp(App):
         self.persist()
         self._render_appearance_pickers()
 
+    def _prefs_ids(self):
+        """Personalize screen holds Wygląd / Czat / Model controls."""
+        return self.personalize_screen.ids
+
     def _render_appearance_pickers(self):
-        ids = self.settings_screen.ids
-        current = self.settings.get("theme", DEFAULT_THEME)
+        ids = self._prefs_ids()
+        current = canonicalize_theme(self.settings.get("theme", DEFAULT_THEME))
+        if current not in THEME_PRESETS:
+            current = DEFAULT_THEME
         accent = self.settings.get("accent", DEFAULT_ACCENT)
         ids.theme_cards.clear_widgets()
         for name in THEME_NAMES:
@@ -1884,18 +2148,35 @@ class NexusApp(App):
                 )
             )
 
-    def open_settings(self):
+    def open_personalize(self):
+        self._fill_personalize_fields()
+        self.show_personalize_section(getattr(self, "_personalize_section", "look"))
+        self.sm.current = "personalize"
+
+    def show_personalize_section(self, section):
+        self._personalize_section = section
+        ids = self._prefs_ids()
+        for name in ("look", "chat", "model"):
+            box = ids["section_{}".format(name)]
+            active = name == section
+            box.opacity = 1 if active else 0
+            box.disabled = not active
+            # Collapse inactive sections so scroll height stays honest.
+            if active:
+                box.height = box.minimum_height
+                box.size_hint_y = None
+            else:
+                box.height = 0
+                box.size_hint_y = None
+        for name, btn_id in (("look", "tab_look"), ("chat", "tab_chat"), ("model", "tab_model")):
+            btn = ids[btn_id]
+            active = name == section
+            btn.background_color = list(self.c_accent) if active else (0, 0, 0, 0)
+            btn.color = list(self.c_on_accent) if active else list(self.c_muted)
+
+    def _fill_personalize_fields(self):
         self._normalize_settings()
-        ids = self.settings_screen.ids
-        ids.assistant_name.text = str(self.settings.get("assistant_name", "NEXUS"))
-        ids.personality.text = str(
-            self.settings.get("personality", DEFAULT_SETTINGS["personality"])
-        )
-        ids.custom_instructions.text = str(self.settings.get("custom_instructions", ""))
-        ids.api_url.text = str(self.settings.get("api_url", DEFAULT_SETTINGS["api_url"]))
-        ids.api_key.text = str(self.settings.get("api_key", ""))
-        ids.api_key.password = True
-        ids.toggle_key_btn.text = "Pokaż"
+        ids = self._prefs_ids()
         self._render_appearance_pickers()
         ids.chat_font_size.text = str(
             self.settings.get("font_size", DEFAULT_SETTINGS["font_size"])
@@ -1936,6 +2217,19 @@ class NexusApp(App):
         )
         ids.pinned_facts.text = self.settings.get("pinned_facts", "")
         ids.quota_guard.text = self._bool_spinner(self.settings.get("quota_guard", True))
+
+    def open_settings(self):
+        self._normalize_settings()
+        ids = self.settings_screen.ids
+        ids.assistant_name.text = str(self.settings.get("assistant_name", "NEXUS"))
+        ids.personality.text = str(
+            self.settings.get("personality", DEFAULT_SETTINGS["personality"])
+        )
+        ids.custom_instructions.text = str(self.settings.get("custom_instructions", ""))
+        ids.api_url.text = str(self.settings.get("api_url", DEFAULT_SETTINGS["api_url"]))
+        ids.api_key.text = str(self.settings.get("api_key", ""))
+        ids.api_key.password = True
+        ids.toggle_key_btn.text = "Pokaż"
         ids.build_info.text = (
             "NEXUS AI v{} · pakiet app.nexusai\n"
             "Local Instant Brain · pinezki · paszport · personalizacja motywów/mowy\n"
@@ -1978,13 +2272,20 @@ class NexusApp(App):
         self.apply_theme(self.settings["theme"], self.settings["accent"], persist=False)
         self.bubble_font = _FONT_SIZES.get(self.settings["font_size"], "15sp")
         self.persist()
-        self.open_settings()
+        self.open_personalize()
         self.settings_screen.connection_status = "Przywrócono domyślne preferencje AI."
 
     def save_settings(self, stay=False):
-        ids = self.settings_screen.ids
-        name = ids.assistant_name.text.strip()[:32] or "NEXUS"
-        url = ids.api_url.text.strip().rstrip("/")
+        sid = self.settings_screen.ids
+        # Prefs may be unread if user never opened Personalize — fill from settings then.
+        try:
+            pid = self._prefs_ids()
+            _ = pid.chat_font_size.text
+        except Exception:
+            self._fill_personalize_fields()
+            pid = self._prefs_ids()
+        name = sid.assistant_name.text.strip()[:32] or "NEXUS"
+        url = sid.api_url.text.strip().rstrip("/")
         if not url.startswith(("http://", "https://")):
             self.popup("Nieprawidłowy adres", "Adres serwera musi zaczynać się od http:// lub https://.")
             return
@@ -1995,57 +2296,57 @@ class NexusApp(App):
                 "Uwaga HTTP",
                 "Produkcja wymaga HTTPS. Cleartext jest dozwolony tylko dla emulatora/localhost.",
             )
-        context = ids.context_messages.text.strip()
+        context = pid.context_messages.text.strip()
         if context not in ("8", "12", "16", "20"):
             context = "16"
-        theme = self.settings.get("theme", DEFAULT_THEME)
+        theme = canonicalize_theme(self.settings.get("theme", DEFAULT_THEME))
         if theme not in THEME_PRESETS:
             theme = DEFAULT_THEME
         accent = self.settings.get("accent", DEFAULT_ACCENT)
         if accent not in ACCENTS:
             accent = DEFAULT_ACCENT
         font_size = (
-            ids.chat_font_size.text
-            if ids.chat_font_size.text in _FONT_SIZES
+            pid.chat_font_size.text
+            if pid.chat_font_size.text in _FONT_SIZES
             else "Normalny"
         )
         speech_form = (
-            ids.speech_form.text if ids.speech_form.text in _SPEECH_FORM_HINTS else "Na Ty"
+            pid.speech_form.text if pid.speech_form.text in _SPEECH_FORM_HINTS else "Na Ty"
         )
         speech_pace = (
-            ids.speech_pace.text if ids.speech_pace.text in _SPEECH_PACE_HINTS else "Naturalna"
+            pid.speech_pace.text if pid.speech_pace.text in _SPEECH_PACE_HINTS else "Naturalna"
         )
         emoji_style = (
-            ids.emoji_style.text if ids.emoji_style.text in _EMOJI_HINTS else "Oszczędnie"
+            pid.emoji_style.text if pid.emoji_style.text in _EMOJI_HINTS else "Bez emoji"
         )
         self.settings.update({
             "assistant_name": name,
-            "personality": ids.personality.text,
-            "custom_instructions": ids.custom_instructions.text.strip()[:2000],
+            "personality": sid.personality.text,
+            "custom_instructions": sid.custom_instructions.text.strip()[:2000],
             "api_url": url,
-            "api_key": ids.api_key.text.strip()[:256],
-            "language": ids.language.text if ids.language.text in _LANGUAGE_HINTS else "Polski",
+            "api_key": sid.api_key.text.strip()[:256],
+            "language": pid.language.text if pid.language.text in _LANGUAGE_HINTS else "Polski",
             "response_length": (
-                ids.response_length.text
-                if ids.response_length.text in _LENGTH_HINTS
+                pid.response_length.text
+                if pid.response_length.text in _LENGTH_HINTS
                 else "Normalna"
             ),
             "creativity": (
-                ids.creativity.text if ids.creativity.text in _CREATIVITY_HINTS else "Zbalansowana"
+                pid.creativity.text if pid.creativity.text in _CREATIVITY_HINTS else "Zbalansowana"
             ),
             "answer_quality": (
-                ids.answer_quality.text
-                if ids.answer_quality.text in _QUALITY_API
+                pid.answer_quality.text
+                if pid.answer_quality.text in _QUALITY_API
                 else "Dokładny"
             ),
             "context_messages": context,
-            "streaming_enabled": self._spinner_bool(ids.streaming_enabled.text, True),
-            "show_provenance": self._spinner_bool(ids.show_provenance.text, True),
-            "show_suggestions": self._spinner_bool(ids.show_suggestions.text, True),
-            "memory_note": ids.memory_note.text.strip()[:500]
+            "streaming_enabled": self._spinner_bool(pid.streaming_enabled.text, True),
+            "show_provenance": self._spinner_bool(pid.show_provenance.text, True),
+            "show_suggestions": self._spinner_bool(pid.show_suggestions.text, True),
+            "memory_note": pid.memory_note.text.strip()[:500]
             or DEFAULT_SETTINGS["memory_note"],
-            "pinned_facts": ids.pinned_facts.text.strip()[:2000],
-            "quota_guard": self._spinner_bool(ids.quota_guard.text, True),
+            "pinned_facts": pid.pinned_facts.text.strip()[:2000],
+            "quota_guard": self._spinner_bool(pid.quota_guard.text, True),
             "theme": theme,
             "accent": accent,
             "font_size": font_size,
@@ -2096,7 +2397,7 @@ class NexusApp(App):
                 models_line = "Modele AI: nie sprawdzono"
                 if response.status_code >= 400:
                     text = "Status: HTTP {} — sprawdź URL / klucz".format(response.status_code)
-                    link = "Połączenie: błąd {}".format(response.status_code)
+                    link = "błąd {}".format(response.status_code)
                     models_line = "Modele AI: błąd HTTP {}".format(response.status_code)
                 else:
                     payload = {}
@@ -2122,8 +2423,9 @@ class NexusApp(App):
                         models_count,
                     )
                     if isinstance(models, list) and models:
-                        models_line = "Modele AI: {}{}".format(
-                            ", ".join(str(m) for m in models[:8]),
+                        models_line = "Modele AI ({}): {}{}".format(
+                            len(models),
+                            ", ".join(str(m) for m in models),
                             " · gotowe" if models_ready else " · brak kluczy (Render secrets)",
                         )
                     elif payload.get("config_error"):
@@ -2134,11 +2436,11 @@ class NexusApp(App):
                         models_line = "Modele AI: brak NEXUS_FREE_MODELS na serwerze"
                     if missing and not models_ready:
                         models_line += " · brakuje: {}".format(", ".join(missing[:4]))
-                    link = "Połączenie: online"
+                    link = "online"
                     self._backend_awake = True
             except requests.RequestException as exc:
                 text = "Status: brak odpowiedzi ({})".format(type(exc).__name__)
-                link = "Połączenie: offline"
+                link = "offline"
                 models_line = "Modele AI: serwer nieosiągalny"
             Clock.schedule_once(
                 lambda _dt, t=text, l=link, m=models_line: self._apply_test_connection(t, l, m),
@@ -2221,12 +2523,12 @@ class NexusApp(App):
             Label(text="Usunąć WSZYSTKIE rozmowy z urządzenia?", color=C_TEXT)
         )
         actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-        popup = Popup(title="Potwierdź", content=content, size_hint=(0.88, 0.32))
-        yes = Button(text="Usuń wszystko", background_normal="", background_color=C_ACCENT)
-        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL)
+        yes = Button(text="Usuń wszystko", background_normal="", background_color=C_ACCENT, color=C_TEXT)
+        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL_HI, color=C_TEXT)
         actions.add_widget(yes)
         actions.add_widget(no)
         content.add_widget(actions)
+        popup = self._noir_popup("Potwierdź", content, size_hint=(0.88, 0.32))
         yes.bind(on_release=lambda *_: self._delete_all_conversations(popup))
         no.bind(on_release=popup.dismiss)
         popup.open()
@@ -2319,12 +2621,12 @@ class NexusApp(App):
             )
         )
         actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-        popup = Popup(title="Strażnik quoty", content=content, size_hint=(0.9, 0.34))
-        yes = Button(text="Wyślij mimo to", background_normal="", background_color=C_ACCENT)
-        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL)
+        yes = Button(text="Wyślij mimo to", background_normal="", background_color=C_ACCENT, color=C_TEXT)
+        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL_HI, color=C_TEXT)
         actions.add_widget(yes)
         actions.add_widget(no)
         content.add_widget(actions)
+        popup = self._noir_popup("Strażnik quoty", content, size_hint=(0.9, 0.34))
 
         def _go(*_a):
             popup.dismiss()
@@ -2732,12 +3034,12 @@ class NexusApp(App):
         content = BoxLayout(orientation="vertical", padding=12, spacing=12)
         content.add_widget(Label(text="Wyczyścić aktywną rozmowę?", color=C_TEXT))
         actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-        popup = Popup(title="Potwierdź", content=content, size_hint=(0.85, 0.3))
-        yes = Button(text="Wyczyść", background_normal="", background_color=C_ACCENT)
-        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL)
+        yes = Button(text="Wyczyść", background_normal="", background_color=C_ACCENT, color=C_TEXT)
+        no = Button(text="Anuluj", background_normal="", background_color=C_PANEL_HI, color=C_TEXT)
         actions.add_widget(yes)
         actions.add_widget(no)
         content.add_widget(actions)
+        popup = self._noir_popup("Potwierdź", content, size_hint=(0.85, 0.3))
         yes.bind(on_release=lambda *_: self._clear_history(popup))
         no.bind(on_release=popup.dismiss)
         popup.open()
@@ -2751,8 +3053,39 @@ class NexusApp(App):
         self.chat_screen.status_text = "Rozmowa wyczyszczona"
 
     def popup(self, title, message):
-        Popup(title=title, content=Label(text=message, color=C_TEXT), size_hint=(0.85, 0.3)).open()
+        self._noir_popup(title, Label(text=message, color=C_TEXT, halign="left", valign="middle")).open()
+
+    def _noir_popup(self, title, content, size_hint=(0.88, 0.34)):
+        popup = Popup(
+            title=title,
+            title_color=C_TEXT,
+            title_size="16sp",
+            separator_color=C_LINE,
+            background="",
+            background_color=C_PANEL,
+            content=content,
+            size_hint=size_hint,
+            auto_dismiss=True,
+        )
+        return popup
+
+
+def _write_crash_log(detail):
+    try:
+        CRASH_LOG_FILE.write_text(detail or "", encoding="utf-8")
+    except Exception:
+        pass
+
+
+def main():
+    try:
+        NexusApp().run()
+    except Exception:
+        detail = traceback.format_exc()
+        _write_crash_log(detail)
+        sys.stderr.write(detail)
+        raise
 
 
 if __name__ == "__main__":
-    NexusApp().run()
+    main()

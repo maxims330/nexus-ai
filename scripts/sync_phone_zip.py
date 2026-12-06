@@ -21,6 +21,7 @@ INCLUDE = [
     "main.py",
     "local_brain.py",
     "appearance.py",
+    "text_format.py",
     "requirements.txt",
     "assets/fonts/Inter-Regular.ttf",
     "assets/fonts/Inter-SemiBold.ttf",
@@ -47,7 +48,7 @@ package.name = nexusai
 package.domain = org.example
 source.dir = .
 source.include_exts = py,kv,png,jpg,json,xml,ttf
-version = 0.3.3
+version = 0.3.4
 requirements = python3,kivy==2.3.1,requests,charset-normalizer==3.4.4,tzdata
 orientation = portrait
 fullscreen = 0
