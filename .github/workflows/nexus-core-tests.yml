@@ -4,17 +4,29 @@ on:
   push:
     branches:
       - main
-      - feature/nexus-core-free-online
     paths:
       - "nexus_core/**"
       - "backend/**"
       - "tests/**"
+      - "phone/**"
+      - "scripts/sync_phone_zip.py"
+      - "nexus_ai_phone_build.zip"
+      - "buildozer.spec"
+      - "render.yaml"
+      - ".env.example"
       - ".github/workflows/nexus-core-tests.yml"
   pull_request:
     paths:
       - "nexus_core/**"
       - "backend/**"
       - "tests/**"
+      - "phone/**"
+      - "scripts/sync_phone_zip.py"
+      - "nexus_ai_phone_build.zip"
+      - "buildozer.spec"
+      - "render.yaml"
+      - ".env.example"
+      - ".github/workflows/nexus-core-tests.yml"
 
 jobs:
   unit-tests:
@@ -27,8 +39,57 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install backend test dependencies
-        run: python -m pip install "fastapi>=0.115,<1.0" "pydantic>=2.0,<3.0"
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m pip install httpx pyyaml
       - name: Compile NEXUS modules
         run: python -m compileall -q nexus_core backend
+      - name: Validate Render blueprint and env template
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          import yaml
+
+          render = yaml.safe_load(Path("render.yaml").read_text(encoding="utf-8"))
+          service = render["services"][0]
+          assert service["type"] == "web"
+          assert service["runtime"] == "python"
+          assert service["healthCheckPath"] == "/health"
+          assert "autoDeployTrigger" in service
+          keys = {item["key"] for item in service["envVars"]}
+          required = {
+              "PYTHON_VERSION",
+              "NEXUS_FREE_MODELS",
+              "GROQ_API_KEY",
+              "CLOUDFLARE_API_TOKEN",
+              "NEXUS_JUDGE_PROVIDER",
+              "NEXUS_API_KEY",
+              "NEXUS_RATE_LIMIT_PER_MINUTE",
+              "NEXUS_TRUST_PROXY",
+              "NEXUS_SKIP_SYNTHESIS_WHEN_CLEAR",
+              "NEXUS_GHOST_DIAGNOSTICS",
+          }
+          missing = required - keys
+          assert not missing, missing
+
+          example = Path(".env.example").read_text(encoding="utf-8")
+          for key in (
+              "NEXUS_FREE_MODELS",
+              "NEXUS_JUDGE_PROVIDER",
+              "GROQ_API_KEY",
+              "CLOUDFLARE_API_TOKEN",
+              "NEXUS_API_KEY",
+              "NEXUS_RATE_LIMIT_PER_MINUTE",
+              "NEXUS_TRUST_PROXY",
+              "NEXUS_SKIP_SYNTHESIS_WHEN_CLEAR",
+              "NEXUS_GHOST_DIAGNOSTICS",
+          ):
+              assert re.search(rf"^{key}=", example, flags=re.M), key
+          assert "OPENAI_API_KEY" not in example
+          print("render.yaml / .env.example checks passed")
+          PY
+      - name: Verify phone ZIP matches canonical phone/ source
+        run: python3 scripts/sync_phone_zip.py --check
       - name: Run NEXUS CORE and backend tests
         run: python -m unittest discover -s tests -v

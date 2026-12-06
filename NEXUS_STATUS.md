@@ -1,25 +1,45 @@
-# NEXUS AI status
+# NEXUS AI status (2.0 track)
 
-## Integrated
+## Verified on PR #30 (`d9d01f8`)
 
-- NEXUS CORE runs configured free-tier models in parallel and synthesizes one final answer.
-- Backend chat endpoint uses NEXUS CORE instead of the paid OpenAI API path.
-- Conversation history and assistant personality are passed through to the models.
-- The API can return the final answer plus model-by-model results and synthesis metadata.
-- Provider validation restricts requests to HTTPS and approved free model IDs.
-- Provider keys are read from backend environment variables only.
+- Unit tests CI: SUCCESS (`47587397017`)
+- APK build CI: SUCCESS (`47587204664` cancelled by newer run; `47587397042` SUCCESS)
+- APK artifact downloaded and inspected: `nexusai-0.1.0-arm64-v8a-debug.apk` (~21 MB), no `backend/`/`nexus_core/` leakage
 
-## Current free provider configuration
+## Verified on PR #31 (`8a1a063`)
 
-- Groq Free: GPT-OSS 120B, GPT-OSS 20B, Qwen 3.8 27B.
-- Cloudflare Workers AI Free: GLM 4.7 Flash, Gemma 4 26B A4B IT, Nemotron 3 120B A12B.
-- OpenRouter is optional and accepts only `:free` model IDs or `openrouter/free`.
+- Unit tests CI: SUCCESS (`47588917071`)
+- APK build CI: SUCCESS (`47588917066`)
+- APK artifact: `nexusai-0.2.1-arm64-v8a-debug.apk` (~21 MB), no `backend/`/`nexus_core/` leakage in package listing
 
-No paid fallback is implemented. Free quotas and provider model availability can change.
+## Audit findings after user dual-icon report (fixed in 0.2.2)
 
-## Next steps
+- Root cause of two icons: package ID changed `org.example.nexusai` → `app.nexusai.nexusai` (separate apps)
+- Gray icon/splash: Buildozer defaults (Kivy logo + “Loading...”) — no `icon.filename` / `presplash.filename`
+- “Update” without visible change: 0.2.1 updated `app.nexusai.nexusai`, while the original launcher stayed on `org.example.nexusai`
+- `cp -an` in APK workflow is no-clobber: proven to keep stale files when root already has them; replaced with `cp -f phone/main.py`
+- Canonical client source is now `phone/`; ZIP is synced via `scripts/sync_phone_zip.py --check`
 
-1. Verify the Android app starts in an emulator and on the target phone. APK builds are serialized so only the newest build remains active.
-2. Deploy the FastAPI backend using `render.yaml` or another free host.
-3. Add Groq and Cloudflare credentials as backend environment variables, never in the APK or repository.
-4. Set the deployed HTTPS backend URL in the Android app settings.
+## Integrated on NEXUS 2.0 branch
+
+- Multi-model parallel calls with local quality scoring and optional synthesis skip
+- Provider circuit breaker (process-local)
+- Controlled history budgeting
+- Optional API key auth + rate limit (key-aware; X-Forwarded-For only if `NEXUS_TRUST_PROXY=1`)
+- Ghost Hand STAGE 1 diagnostics (read-only; no patch/publish/shell)
+- Android UI: black/deep-crimson theme, splash mark animation, multi-conversation history
+- Emulator cleartext limited via `network_security_config` (not global HTTP)
+- Grok API explicitly not enabled (no free API tier)
+
+## Added after approval (streaming + diagnostics depth)
+
+- Backend `POST /chat/stream` SSE (`status` / `delta` / `final`) sharing pipeline with classic `/chat`
+- Android client prefers `/chat/stream`, falls back to `/chat` on 404/405/network
+- Ghost diagnostics lists provider inventory (names/models + key presence, no secret values)
+- Phone ZIP / Buildozer version `0.2.1`
+
+## Not claimed without device proof
+
+- Emulator/device install + live chat against Render
+- Full Ghost Hand AutoRepair (feature branch only)
+- Progressive on-screen typing of delta chunks (status updates only for now)
