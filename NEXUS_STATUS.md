@@ -12,7 +12,8 @@
 - Provider response bodies are not returned to clients. Error text is redacted again at the API.
 - Optional `/chat` access key via `NEXUS_API_KEY` (header `X-Nexus-Api-Key`). Empty means open access.
 - Per-IP `/chat` rate limit via `NEXUS_RATE_LIMIT_PER_MINUTE` (default 30). Behind Render, `NEXUS_TRUST_PROXY=true` uses the last `X-Forwarded-For` hop.
-- `/health` reports readiness without secrets. `/capabilities` reports Ghost Hand as unavailable.
+- `/health` reports readiness without secrets. `/capabilities` reports Ghost Hand as unavailable and `stream: true` for `POST /chat/stream`.
+- `POST /chat/stream` sends SSE events `status`, `delta`, `final`, and `error`. Disconnect cancels the chat task. Provider error bodies stay off the stream.
 - Android client lives in `nexus_ai_phone_build.zip` (version 0.2.1, package `app.nexusai.nexusai`).
 
 ## Current free provider configuration
@@ -32,11 +33,9 @@ No paid fallback. Free quotas still exist — hedging and cooldown only reduce h
 - Ghost Hand and the alternate phone UIs live on other branches. They are separate integrations.
 - `render.yaml` only describes a free Render service. It does not deploy anything by itself.
 - CI checks the APK package structure. It does not boot an emulator.
-- `/chat/stream` is still missing on the hardened backend (phone client falls back to classic `/chat`).
 
 ## Next steps
 
 1. Confirm the APK workflow produces `bin/*.apk` with build-tools 35.0.0 pinned.
 2. Create the Render Blueprint from `render.yaml`, set the six-model secrets, and check HTTPS `/health`.
 3. Put that HTTPS URL in the Android app settings. Add the optional access key only if `NEXUS_API_KEY` is set.
-4. Port `/chat/stream` so progressive bubbles on the phone have a real server.
