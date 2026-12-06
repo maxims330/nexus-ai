@@ -22,6 +22,9 @@ INCLUDE = [
     "requirements.txt",
     "assets/nexus_icon.png",
     "assets/nexus_presplash.png",
+    "assets/nexus_orb.png",
+    "assets/nexus_orb_sm.png",
+    "assets/nexus_void_wash.png",
     "assets/icon.png",
 ]
 
@@ -42,7 +45,7 @@ package.name = nexusai
 package.domain = org.example
 source.dir = .
 source.include_exts = py,kv,png,jpg,json,xml
-version = 0.4.2
+version = 0.4.3
 requirements = python3,kivy==2.3.1,requests,charset-normalizer==3.4.4
 orientation = portrait
 fullscreen = 0

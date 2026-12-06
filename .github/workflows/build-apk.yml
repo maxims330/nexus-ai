@@ -105,8 +105,8 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = org.example" buildozer.spec
-          grep -q "version = 0.4.2" buildozer.spec
-          grep -q '__version__ = "0.4.2"' main.py
+          grep -q "version = 0.4.3" buildozer.spec
+          grep -q '__version__ = "0.4.3"' main.py
           grep -q '/chat/stream' main.py
           python -m py_compile main.py
 
@@ -155,7 +155,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='org.example.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.4\.2'"
+          echo "$BADGING" | grep -E "versionName='0\.4\.3'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
           # Structural smoke checks (not a device emulator run).
           python - <<'PY'
@@ -176,7 +176,7 @@ jobs:
           leaked = [n for n in members if n.startswith(("backend/", "nexus_core/", "tests/", "_nexus_source/"))]
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
-          for needle in ("0.4.2", "/chat/stream", "SplashScreen", "NexusOrb", "conversations.json"):
+          for needle in ("0.4.3", "/chat/stream", "SplashScreen", "NexusOrb", "nexus_orb.png", "conversations.json"):
               assert needle in text, needle
           # Icon must not be the tiny default-only payload we saw (~3KB mipmap).
           # Branded source icon is hashed into the build identity file.

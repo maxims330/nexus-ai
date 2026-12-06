@@ -16,7 +16,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.4.2"', text)
+        self.assertIn('__version__ = "0.4.3"', text)
         self.assertIn("/chat/stream", text)
         self.assertIn("_request_stream", text)
         self.assertIn("version_label", text)
@@ -46,7 +46,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = org.example", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.4.2", text)
+        self.assertIn("version = 0.4.3", text)
         self.assertIn("icon.filename", text)
         self.assertIn("presplash.filename", text)
         self.assertIn("nexus_icon.png", text)
@@ -58,15 +58,15 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("cp -f phone/main.py", text)
         self.assertIn("scripts/sync_phone_zip.py --check", text)
         self.assertIn("org.example.nexusai", text)
-        self.assertIn("versionName='0\\.4\\.2'", text)
+        self.assertIn("versionName='0\\.4\\.3'", text)
         self.assertIn("nexus_build_identity.txt", text)
 
     def test_calm_dark_palette_and_orb(self):
         text = PHONE_MAIN.read_text(encoding="utf-8")
         self.assertIn("C_BG = (0.0, 0.0, 0.0, 1)", text)
-        self.assertIn("C_ACCENT = (0.690, 0.400, 0.980, 1)", text)
-        self.assertIn("C_PANEL = (0.035, 0.027, 0.055, 1)", text)
-        self.assertIn("C_SURFACE = (0.055, 0.040, 0.085, 1)", text)
+        self.assertIn("nexus_orb.png", text)
+        self.assertIn("nexus_void_wash.png", text)
+        self.assertIn("C_ACCENT = (0.72, 0.42, 1.0, 1)", text)
         self.assertIn("NexusOrb", text)
         self.assertIn("toggle_models_panel", text)
         self.assertIn("cancel_generation", text)
@@ -89,11 +89,12 @@ class PhoneBuildSourceTests(unittest.TestCase):
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
         icon = ROOT / "phone" / "assets" / "nexus_icon.png"
         splash = ROOT / "phone" / "assets" / "nexus_presplash.png"
-        self.assertTrue(icon.is_file())
-        self.assertTrue(splash.is_file())
-        self.assertGreater(icon.stat().st_size, 4000)
-        self.assertGreater(splash.stat().st_size, 4000)
-        self.assertEqual(icon.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+        orb = ROOT / "phone" / "assets" / "nexus_orb.png"
+        wash = ROOT / "phone" / "assets" / "nexus_void_wash.png"
+        for path in (icon, splash, orb, wash):
+            self.assertTrue(path.is_file(), path)
+            self.assertGreater(path.stat().st_size, 4000, path)
+            self.assertEqual(path.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
 
 
 class NeonPulseUnitTests(unittest.TestCase):
