@@ -10,6 +10,7 @@ import ast
 import math
 import operator
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -19,6 +20,26 @@ except Exception:  # pragma: no cover - broken/missing zoneinfo on some APKs
     _ZoneInfo = None
 
 _SOURCE = "local:instant"
+
+
+def _is_emoji_only(value: str) -> bool:
+    """Recognize emoji/symbol-only messages without classifying plain digits as emoji."""
+    value = value or ""
+    if not value.strip():
+        return False
+    has_keycap = "\u20e3" in value
+    for char in value:
+        codepoint = ord(char)
+        if char.isspace() or char in ("\u200d", "\ufe0e", "\ufe0f", "\u20e3"):
+            continue
+        if 0xE0020 <= codepoint <= 0xE007F:  # emoji tag sequence
+            continue
+        if has_keycap and char in "0123456789#*":
+            continue
+        if unicodedata.category(char) in ("So", "Sk"):
+            continue
+        return False
+    return True
 
 _SAFE_BINOPS = {
     ast.Add: operator.add,
@@ -170,6 +191,9 @@ def try_local_answer(
     text = (message or "").strip()
     if not text or len(text) > 400:
         return None
+
+    if _is_emoji_only(text):
+        return _result("Widzę same emoji 🙂 Co chcesz nimi przekazać?", kind="emoji")
 
     name = (assistant_name or "NEXUS").strip() or "NEXUS"
 
