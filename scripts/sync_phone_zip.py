@@ -7,6 +7,7 @@ phone/main.py as the source of truth and fail if the ZIP drifts.
 from __future__ import annotations
 
 import argparse
+import configparser
 import hashlib
 import io
 import zipfile
@@ -41,27 +42,37 @@ def build_zip_bytes() -> bytes:
         raise SystemExit("phone/main.py missing — canonical client source required")
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        # Minimal buildozer stub for local phone builds; CI uses root buildozer.spec.
-        stub = """[app]
-title = NEXUS AI
-package.name = nexusai
-package.domain = org.example
+        # Derive identity and Android build settings from the canonical root spec.
+        root_spec = configparser.ConfigParser(interpolation=None)
+        if not root_spec.read(ROOT / "buildozer.spec", encoding="utf-8"):
+            raise SystemExit("root buildozer.spec missing — canonical package identity required")
+        app = root_spec["app"]
+        required = ("package.name", "package.domain", "version", "requirements",
+                    "orientation", "fullscreen", "android.permissions", "android.api",
+                    "android.minapi", "android.archs", "android.accept_sdk_license")
+        missing = [key for key in required if not app.get(key)]
+        if missing:
+            raise SystemExit("root buildozer.spec missing required values: " + ", ".join(missing))
+        stub = f"""[app]
+title = {app.get("title", "NEXUS AI")}
+package.name = {app["package.name"]}
+package.domain = {app["package.domain"]}
 source.dir = .
 source.include_exts = py,kv,png,jpg,json,xml,ttf
-version = 0.3.4
-requirements = python3,kivy==2.3.1,requests,charset-normalizer==3.4.4,tzdata
-orientation = portrait
-fullscreen = 0
-android.permissions = INTERNET
-android.api = 35
-android.minapi = 24
-android.archs = arm64-v8a
-android.accept_sdk_license = True
-android.skip_update = True
+version = {app["version"]}
+requirements = {app["requirements"]}
+orientation = {app["orientation"]}
+fullscreen = {app["fullscreen"]}
+android.permissions = {app["android.permissions"]}
+android.api = {app["android.api"]}
+android.minapi = {app["android.minapi"]}
+android.archs = {app["android.archs"]}
+android.accept_sdk_license = {app["android.accept_sdk_license"]}
+android.skip_update = {app.get("android.skip_update", "True")}
 icon.filename = %(source.dir)s/assets/nexus_icon.png
 presplash.filename = %(source.dir)s/assets/nexus_presplash.png
 android.presplash_color = #0B0A10
-p4a.branch = develop
+p4a.branch = {app.get("p4a.branch", "develop")}
 
 [buildozer]
 log_level = 2
@@ -107,6 +118,16 @@ def main() -> None:
             if not main_names:
                 raise SystemExit("ZIP missing main.py")
             zip_main = archive.read(main_names[0])
+            if "nexus_ai/buildozer.spec" not in names:
+                raise SystemExit("ZIP missing nexus_ai/buildozer.spec")
+            zip_spec = archive.read("nexus_ai/buildozer.spec")
+        with zipfile.ZipFile(io.BytesIO(expected)) as expected_archive:
+            expected_spec = expected_archive.read("nexus_ai/buildozer.spec")
+        if zip_spec != expected_spec:
+            raise SystemExit(
+                "ZIP buildozer.spec identity/settings differ from root buildozer.spec — "
+                "run: python3 scripts/sync_phone_zip.py --write"
+            )
         if sha256_bytes(zip_main) != expected_main_hash:
             raise SystemExit(
                 "ZIP main.py does not match phone/main.py — run: "
