@@ -16,7 +16,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.4.3"', text)
+        self.assertIn('__version__ = "0.4.4"', text)
         self.assertIn("/chat/stream", text)
         self.assertIn("_request_stream", text)
         self.assertIn("version_label", text)
@@ -25,7 +25,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         # Settings nav button must not stay permanently accent-colored.
         self.assertRegex(
             text,
-            r'text: "Ustawienia"[\s\S]{0,200}?background_color: C_(?:PANEL|SURFACE)',
+            r'text: "Ustawienia"[\s\S]{0,220}?background_color: \(0, 0, 0, 0\)',
         )
         # Emulator-only advice must not fire for plain localhost failures.
         self.assertIn('elif "127.0.0.1" in base or "localhost" in base:', text)
@@ -46,7 +46,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = org.example", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.4.3", text)
+        self.assertIn("version = 0.4.4", text)
         self.assertIn("icon.filename", text)
         self.assertIn("presplash.filename", text)
         self.assertIn("nexus_icon.png", text)
@@ -58,7 +58,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("cp -f phone/main.py", text)
         self.assertIn("scripts/sync_phone_zip.py --check", text)
         self.assertIn("org.example.nexusai", text)
-        self.assertIn("versionName='0\\.4\\.3'", text)
+        self.assertIn("versionName='0\\.4\\.4'", text)
         self.assertIn("nexus_build_identity.txt", text)
 
     def test_calm_dark_palette_and_orb(self):

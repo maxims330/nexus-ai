@@ -1,4 +1,4 @@
-__version__ = "0.4.3"
+__version__ = "0.4.4"
 
 import json
 import os
@@ -99,18 +99,10 @@ KV = r"""
             radius: [dp(18)]
 
 <NeonField>:
-    size_hint_y: None
-    height: dp(54)
-    canvas.before:
-        Color:
-            rgba: C_SURFACE
-        RoundedRectangle:
-            pos: self.pos
-            size: self.size
-            radius: [dp(27)]
+    size_hint_y: 1
     TextInput:
         id: field
-        hint_text: "Napisz do NEXUS..."
+        hint_text: "Napisz wiadomość..."
         hint_text_color: C_MUTED
         multiline: False
         foreground_color: C_TEXT
@@ -118,14 +110,14 @@ KV = r"""
         background_color: (0, 0, 0, 0)
         background_normal: ""
         background_active: ""
-        padding: dp(18), dp(15)
+        padding: dp(4), dp(16)
         on_text_validate: app.send_message()
 
 <ChatBubble>:
     size_hint_y: None
-    height: self.texture_size[1] + dp(22)
-    text_size: self.width - dp(28), None
-    padding: dp(16), dp(12)
+    height: self.texture_size[1] + dp(18)
+    text_size: self.width - dp(24), None
+    padding: dp(12), dp(10)
     halign: "left"
     valign: "middle"
     color: C_TEXT
@@ -133,16 +125,11 @@ KV = r"""
     markup: True
     canvas.before:
         Color:
-            rgba: C_USER if self.role == "user" else C_ASSIST
+            rgba: C_USER if self.role == "user" else (0, 0, 0, 0)
         RoundedRectangle:
             pos: self.pos
             size: self.size
             radius: [dp(18)]
-        Color:
-            rgba: (C_ACCENT[0], C_ACCENT[1], C_ACCENT[2], 0.35) if self.role == "assistant" else (0, 0, 0, 0)
-        Line:
-            rounded_rectangle: (self.x + 0.5, self.y + 0.5, self.width - 1, self.height - 1, dp(18))
-            width: 1
 
 <SplashScreen>:
     name: "splash"
@@ -204,31 +191,47 @@ KV = r"""
     model_label: ""
     models_expanded: False
     QuietBackdrop:
-        intensity: 0.7
+        intensity: 0.45
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14)
-        spacing: dp(8)
+        padding: dp(12), dp(10), dp(12), dp(10)
+        spacing: dp(6)
+        # Top bar — like a chat app header
         BoxLayout:
             size_hint_y: None
-            height: dp(44)
-            spacing: dp(6)
-            Label:
-                text: "NEXUS"
-                bold: True
-                color: C_TEXT
-                font_size: "18sp"
+            height: dp(48)
+            spacing: dp(8)
+            NexusOrb:
+                id: avatar
                 size_hint_x: None
-                width: dp(74)
-                halign: "left"
-                valign: "middle"
-                text_size: self.size
+                width: dp(36) if app.settings.get("show_avatar", True) else 0
+                opacity: 1 if app.settings.get("show_avatar", True) else 0
+            BoxLayout:
+                orientation: "vertical"
+                size_hint_x: None
+                width: dp(120)
+                Label:
+                    text: "NEXUS"
+                    bold: True
+                    color: C_TEXT
+                    font_size: "16sp"
+                    halign: "left"
+                    valign: "bottom"
+                    text_size: self.size
+                Label:
+                    id: avatar_state
+                    text: "gotowy"
+                    color: C_MUTED
+                    font_size: "11sp"
+                    halign: "left"
+                    valign: "top"
+                    text_size: self.size
             Label:
                 id: link_badge
                 text: root.link_status
                 size_hint_x: None
-                width: dp(88)
-                font_size: "11sp"
+                width: dp(78)
+                font_size: "10sp"
                 color: C_ACCENT_SOFT if root.link_status == "Połączono" else C_MUTED
                 valign: "middle"
                 halign: "left"
@@ -237,69 +240,62 @@ KV = r"""
             Button:
                 text: "Nowa"
                 size_hint_x: None
-                width: dp(64)
+                width: dp(52)
+                font_size: "12sp"
                 background_normal: ""
-                background_color: C_SURFACE
+                background_color: (0, 0, 0, 0)
                 color: C_MUTED
                 on_release: app.new_conversation()
             Button:
-                text: "Historia"
+                text: "Hist."
                 size_hint_x: None
-                width: dp(78)
+                width: dp(48)
+                font_size: "12sp"
                 background_normal: ""
-                background_color: C_SURFACE
+                background_color: (0, 0, 0, 0)
                 color: C_MUTED
                 on_release: app.open_history()
             Button:
                 text: "Ustawienia"
                 size_hint_x: None
-                width: dp(92)
+                width: dp(78)
+                font_size: "12sp"
                 background_normal: ""
-                background_color: C_SURFACE
+                background_color: (0, 0, 0, 0)
                 color: C_MUTED
                 on_release: app.open_settings()
         BoxLayout:
             size_hint_y: None
-            height: dp(56) if app.settings.get("show_avatar", True) else 0
-            opacity: 1 if app.settings.get("show_avatar", True) else 0
-            spacing: dp(10)
-            NexusOrb:
-                id: avatar
-                size_hint_x: None
-                width: dp(56)
-            BoxLayout:
-                orientation: "vertical"
-                spacing: dp(1)
-                Label:
-                    id: avatar_state
-                    text: "gotowy"
-                    color: C_MUTED
-                    font_size: "11sp"
-                    halign: "left"
-                    valign: "bottom"
-                    text_size: self.size
-                Label:
-                    id: model_chip
-                    text: root.model_label
-                    color: C_ACCENT_SOFT
-                    font_size: "10sp"
-                    halign: "left"
-                    valign: "top"
-                    text_size: self.size
-                    opacity: 0.85
+            height: dp(28)
+            spacing: dp(6)
             Button:
                 text: "Modele ▾" if not root.models_expanded else "Modele ▴"
                 size_hint_x: None
-                width: dp(96)
+                width: dp(90)
                 background_normal: ""
                 background_color: C_PANEL
-                color: C_ACCENT_SOFT
-                font_size: "12sp"
+                color: C_MUTED
+                font_size: "11sp"
                 on_release: app.toggle_models_panel()
+            Label:
+                id: model_chip
+                text: root.model_label
+                color: C_MUTED
+                font_size: "11sp"
+                halign: "left"
+                valign: "middle"
+                text_size: self.size
+            Label:
+                text: root.status_text
+                color: C_MUTED
+                font_size: "11sp"
+                halign: "right"
+                valign: "middle"
+                text_size: self.size
         ScrollView:
             id: models_scroll
             size_hint_y: None
-            height: dp(116) if root.models_expanded else 0
+            height: dp(100) if root.models_expanded else 0
             opacity: 1 if root.models_expanded else 0
             do_scroll_x: False
             bar_width: dp(2)
@@ -310,7 +306,7 @@ KV = r"""
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
-                    radius: [dp(10)]
+                    radius: [dp(12)]
             BoxLayout:
                 id: models_list
                 orientation: "vertical"
@@ -318,58 +314,61 @@ KV = r"""
                 height: self.minimum_height
                 spacing: dp(4)
                 padding: dp(8)
-        Label:
-            text: root.status_text
-            size_hint_y: None
-            height: dp(18)
-            color: C_MUTED
-            font_size: "11sp"
-            halign: "left"
-            text_size: self.size
+        # Conversation — main focus
         ScrollView:
             id: scroll
             do_scroll_x: False
-            bar_width: dp(3)
+            bar_width: dp(2)
             bar_color: C_ACCENT
+            scroll_type: ['bars', 'content']
             BoxLayout:
                 id: messages
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
-                spacing: dp(8)
-                padding: dp(2)
+                spacing: dp(14)
+                padding: dp(4), dp(8)
+        # Composer — sticky bottom chat bar
         BoxLayout:
             size_hint_y: None
-            height: dp(52)
-            spacing: dp(6)
-            NeonField:
-                id: message_field
+            height: dp(56)
+            spacing: dp(8)
+            canvas.before:
+                Color:
+                    rgba: C_SURFACE
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(28)]
             Button:
                 id: voice_btn
-                text: "MIC"
+                text: "+"
                 size_hint_x: None
-                width: dp(48)
-                font_size: "11sp"
+                width: dp(44)
+                font_size: "18sp"
                 background_normal: ""
-                background_color: C_PANEL
+                background_color: (0, 0, 0, 0)
                 color: C_MUTED
-                opacity: 0.6
                 on_release: app.voice_placeholder()
+            NeonField:
+                id: message_field
             Button:
                 id: cancel_btn
                 text: "Stop"
                 size_hint_x: None
-                width: dp(60)
+                width: dp(52)
+                font_size: "11sp"
                 background_normal: ""
-                background_color: C_PANEL
+                background_color: (0, 0, 0, 0)
                 color: C_MUTED
                 disabled: True
-                opacity: 0.4
+                opacity: 0.35
                 on_release: app.cancel_generation()
             Button:
-                text: "Wyślij"
+                text: "Send"
                 size_hint_x: None
-                width: dp(82)
+                width: dp(58)
+                font_size: "12sp"
                 background_normal: ""
                 background_color: C_ACCENT
                 color: C_TEXT
@@ -616,10 +615,12 @@ class ChatBubble(Label):
         self.bind(texture_size=self._fit_height, width=self._fit_text)
 
     def _fit_text(self, *_args):
-        self.text_size = (max(self.width - dp(28), 1), None)
+        pad = dp(24) if self.role == "user" else dp(8)
+        self.text_size = (max(self.width - pad, 1), None)
 
     def _fit_height(self, *_args):
-        self.height = self.texture_size[1] + dp(20)
+        pad_h = dp(20) if self.role == "user" else dp(8)
+        self.height = self.texture_size[1] + pad_h
 
     def on_touch_down(self, touch):
         if self.collide_point(*touch.pos) and touch.is_double_tap:
@@ -1057,25 +1058,53 @@ class NexusApp(App):
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
     def add_bubble(self, text, role, animate=True):
-        row = BoxLayout(size_hint_y=None, height=dp(1), spacing=dp(4), padding=(dp(2), 0))
-        bubble = ChatBubble(text=text, raw_text=text, role=role, size_hint_x=0.86)
-        spacer = Widget(size_hint_x=0.14)
+        # AI-chat layout: assistant = open text column, user = right bubble.
         if role == "user":
+            row = BoxLayout(size_hint_y=None, height=dp(1), spacing=dp(4), padding=(dp(2), 0))
+            bubble = ChatBubble(text=text, raw_text=text, role=role, size_hint_x=0.78)
+            spacer = Widget(size_hint_x=0.22)
             row.add_widget(spacer)
             row.add_widget(bubble)
+
+            def sync_row_height(*_args):
+                row.height = max(bubble.height, dp(28))
+
+            bubble.bind(height=sync_row_height)
+            sync_row_height()
+            block = row
         else:
-            row.add_widget(bubble)
-            row.add_widget(spacer)
+            block = BoxLayout(
+                orientation="vertical",
+                size_hint_y=None,
+                height=dp(1),
+                spacing=dp(2),
+                padding=(dp(2), 0),
+            )
+            name = Label(
+                text=self.settings.get("assistant_name", "NEXUS"),
+                size_hint_y=None,
+                height=dp(18),
+                color=C_ACCENT_SOFT,
+                font_size="11sp",
+                bold=True,
+                halign="left",
+                valign="middle",
+            )
+            name.bind(size=lambda inst, _v: setattr(inst, "text_size", inst.size))
+            bubble = ChatBubble(text=text, raw_text=text, role=role, size_hint_x=1)
+            block.add_widget(name)
+            block.add_widget(bubble)
 
-        def sync_row_height(*_args):
-            row.height = max(bubble.height, dp(28))
+            def sync_block_height(*_args):
+                block.height = name.height + bubble.height + dp(4)
 
-        bubble.bind(height=sync_row_height)
-        sync_row_height()
-        self.chat_screen.ids.messages.add_widget(row)
+            bubble.bind(height=sync_block_height)
+            sync_block_height()
+
+        self.chat_screen.ids.messages.add_widget(block)
         if animate and self._anim_allowed():
             bubble.opacity = 0
-            Animation(opacity=1, duration=0.2, t="out_quad").start(bubble)
+            Animation(opacity=1, duration=0.18, t="out_quad").start(bubble)
         else:
             bubble.opacity = 1
 
