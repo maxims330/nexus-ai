@@ -20,12 +20,18 @@ BASE_NAMESPACE = {"urlsplit": urlsplit, "ValueError": ValueError,
 
 def _extract_function(name, namespace):
     node = next(
-        method
-        for owner in ast.walk(TREE)
-        if isinstance(owner, ast.ClassDef)
-        for method in owner.body
-        if isinstance(method, ast.FunctionDef) and method.name == name
+        (item for item in TREE.body
+         if isinstance(item, ast.FunctionDef) and item.name == name),
+        None,
     )
+    if node is None:
+        node = next(
+            method
+            for owner in ast.walk(TREE)
+            if isinstance(owner, ast.ClassDef)
+            for method in owner.body
+            if isinstance(method, ast.FunctionDef) and method.name == name
+        )
     exec(compile(ast.Module(body=[node], type_ignores=[]), "phone/main.py", "exec"), namespace)
     return namespace[name]
 
