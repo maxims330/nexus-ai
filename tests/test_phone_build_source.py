@@ -25,6 +25,12 @@ class PhoneBuildSourceTests(unittest.TestCase):
         # persist() must rebind self.active after copying conversations
         self.assertIn('self.active = rebound', text)
         self.assertIn("softinput_mode = \"below_target\"", text)
+        self.assertIn("PersonalizeScreen", text)
+        self.assertIn("open_personalize", text)
+        self.assertIn("format_chat_text", text)
+        appearance = (ROOT / "phone" / "appearance.py").read_text(encoding="utf-8")
+        for name in ("Jasny", "Piasek", "Karmazyn"):
+            self.assertIn(name, appearance)
         self.assertIn("/chat/stream", text)
         self.assertIn("_request_stream", text)
         self.assertIn("cancel_generation", text)
@@ -36,7 +42,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("edit_last_user", text)
         self.assertIn("test_connection", text)
         self.assertIn("POŁĄCZENIE", text)
-        self.assertIn("ODPOWIEDZI AI", text)
+        self.assertIn("PERSONALIZACJA", text)
         self.assertIn("reset_ai_defaults", text)
         self.assertIn("_compose_instructions", text)
         self.assertIn("streaming_enabled", text)

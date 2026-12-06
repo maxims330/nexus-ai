@@ -26,12 +26,12 @@ class PersonalizationUnitTests(unittest.TestCase):
 
     def test_theme_presets_cover_named_looks(self):
         names = self.phone.THEME_NAMES
-        self.assertEqual(len(names), 9)
+        self.assertGreaterEqual(len(names), 11)
         self.assertEqual(names[0], "Nexus Noir")
         self.assertEqual(self.phone.DEFAULT_SETTINGS["theme"], "Nexus Noir")
         for name in (
-            "Nexus Noir", "AMOLED", "Zorza", "Laguna",
-            "Crimson Night", "Ember", "Graphite", "Forest", "Ocean",
+            "Nexus Noir", "Karmazyn", "AMOLED", "Laguna", "Zorza", "Jasny", "Piasek",
+            "Ember", "Graphite", "Forest", "Ocean",
         ):
             self.assertIn(name, self.phone.THEME_PRESETS)
             colors = self.phone.THEME_PRESETS[name]
@@ -45,15 +45,16 @@ class PersonalizationUnitTests(unittest.TestCase):
             ):
                 self.assertIn(key, colors)
                 self.assertEqual(len(colors[key]), 4)
+        self.assertNotIn("Crimson Night", self.phone.THEME_PRESETS)
 
     def test_sync_module_colors_switches_accent(self):
-        crimson = self.phone.THEME_PRESETS["Crimson Night"]["c_accent"]
+        karmazyn = self.phone.THEME_PRESETS["Karmazyn"]["c_accent"]
         ember = self.phone.THEME_PRESETS["Ember"]["c_accent"]
-        self.phone.sync_module_colors("Crimson Night")
-        self.assertEqual(self.phone.C_ACCENT, crimson)
+        self.phone.sync_module_colors("Karmazyn")
+        self.assertEqual(self.phone.C_ACCENT, karmazyn)
         self.phone.sync_module_colors("Ember")
         self.assertEqual(self.phone.C_ACCENT, ember)
-        self.phone.sync_module_colors("Crimson Night")
+        self.phone.sync_module_colors("Karmazyn")
 
     def test_default_settings_include_personalization_keys(self):
         for key in (
@@ -99,6 +100,11 @@ class PersonalizationUnitTests(unittest.TestCase):
     def test_settings_kv_has_personalization_section(self):
         text = (ROOT / "phone" / "main.py").read_text(encoding="utf-8")
         self.assertIn('text: "PERSONALIZACJA"', text)
+        self.assertIn("PersonalizeScreen", text)
+        self.assertIn("open_personalize", text)
+        self.assertIn('text: "Wygląd"', text)
+        self.assertIn('text: "Czat"', text)
+        self.assertIn('text: "Model"', text)
         self.assertIn("id: theme_cards", text)
         self.assertIn("id: accent_row", text)
         self.assertIn("id: chat_font_size", text)
