@@ -1,4 +1,7 @@
-"""Regression: persist() must keep self.active pointing at the stored conversation."""
+"""Regression: persist() must keep self.active pointing at the stored conversation.
+
+Skipped in backend-only CI (no requests/kivy); still runs where phone deps exist.
+"""
 import json
 import os
 import sys
@@ -11,17 +14,26 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PersistActiveRebindTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        phone_dir = str(ROOT / "phone")
+        if phone_dir not in sys.path:
+            sys.path.insert(0, phone_dir)
+        os.environ.setdefault("KIVY_NO_ARGS", "1")
+        os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")
+        try:
+            import main as phone_main  # noqa: WPS433
+        except Exception as exc:  # pragma: no cover - backend CI without phone deps
+            raise unittest.SkipTest(
+                "kivy/phone.main unavailable: {}".format(exc)
+            ) from exc
+        cls.phone = phone_main
+
     def test_persist_rebinding_keeps_messages_across_saves(self):
-        # Import phone.main with a disposable data dir and without running UI.
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)
-            env = {"NEXUS_DATA_DIR": str(data)}
-            with patch.dict(os.environ, env, clear=False):
-                # Fresh import against the temp dir.
-                sys.modules.pop("main", None)
-                sys.path.insert(0, str(ROOT / "phone"))
-                import main as phone_main  # noqa: WPS433
-
+            phone_main = self.phone
+            with patch.dict(os.environ, {"NEXUS_DATA_DIR": str(data)}, clear=False):
                 phone_main.APP_DIR = data
                 phone_main.SETTINGS_FILE = data / "settings.json"
                 phone_main.CONVERSATIONS_FILE = data / "conversations.json"
@@ -42,22 +54,21 @@ class PersistActiveRebindTests(unittest.TestCase):
                 app.active["title"] = "2+2"
                 app.persist()
 
-                # After persist, active must be the rebound copy — next append sticks.
                 app.active.setdefault("messages", []).append(
                     {"role": "user", "content": "3*7"}
                 )
                 app.persist()
 
-                stored = json.loads(phone_main.CONVERSATIONS_FILE.read_text(encoding="utf-8"))
+                stored = json.loads(
+                    phone_main.CONVERSATIONS_FILE.read_text(encoding="utf-8")
+                )
                 self.assertEqual(len(stored), 1)
                 msgs = [m["content"] for m in stored[0]["messages"]]
                 self.assertEqual(msgs, ["2+2", "3*7"])
                 self.assertIs(app.active, app.conversations[0])
 
     def test_normalize_settings_coerces_font_size_and_url(self):
-        sys.path.insert(0, str(ROOT / "phone"))
-        import main as phone_main  # noqa: WPS433
-
+        phone_main = self.phone
         app = phone_main.NexusApp.__new__(phone_main.NexusApp)
         app.settings = {
             "font_size": 18,  # non-str — used to crash Spinner.text

@@ -22,6 +22,9 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("nexus-ai-backend-4z66.onrender.com", text)
         self.assertIn("confirm_delete_conversation", text)
         self.assertIn("chunk_size=1", text)
+        # persist() must rebind self.active after copying conversations
+        self.assertIn('self.active = rebound', text)
+        self.assertIn("softinput_mode = \"below_target\"", text)
         self.assertIn("/chat/stream", text)
         self.assertIn("_request_stream", text)
         self.assertIn("cancel_generation", text)
