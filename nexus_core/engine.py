@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -31,6 +32,32 @@ _CLOUDFLARE_FREE_MODELS = {
     "@cf/google/gemma-4-26b-a4b-it",
     "@cf/nvidia/nemotron-3-120b-a12b",
 }
+_MAX_TIMEOUT_SECONDS = 120
+_MAX_RESPONSE_BYTES = 1_000_000
+_RETRYABLE_HTTP = {408, 429, 500, 502, 503, 504}
+_RETRY_BACKOFF_SECONDS = 0.4
+
+
+class _RejectRedirects(urllib.request.HTTPRedirectHandler):
+    """Do not follow redirects. A 3xx must not receive the provider API key."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_RejectRedirects)
+
+
+def _open(request: urllib.request.Request, timeout: int):
+    return _OPENER.open(request, timeout=timeout)
+
+
+def _drain_error_body(exc: urllib.error.HTTPError) -> None:
+    """Consume the provider body so the socket can close, without keeping it."""
+    try:
+        exc.read(65536)
+    except Exception:
+        return
 
 
 @dataclass(frozen=True)
@@ -49,14 +76,20 @@ class ProviderConfig:
             raise ValueError("NEXUS providers must use a secure HTTPS URL")
         if parsed.port not in (None, 443):
             raise ValueError("NEXUS providers must use the standard HTTPS port")
+        if parsed.query or parsed.fragment or parsed.params:
+            raise ValueError("NEXUS provider URL must not include a query or fragment")
         if host not in _ALLOWED_HOSTS:
             raise ValueError("Provider host is not on the NEXUS free-compatible allowlist")
         if not self.free_tier_only:
             raise ValueError("NEXUS CORE refuses providers not marked free_tier_only")
         if not self.name.strip() or not self.api_key or not self.model:
             raise ValueError("Provider name, API key and model are required")
-        if self.timeout_seconds <= 0:
-            raise ValueError("Provider timeout must be greater than zero")
+        if isinstance(self.timeout_seconds, bool) or not isinstance(self.timeout_seconds, int):
+            raise ValueError("Provider timeout must be an integer")
+        if self.timeout_seconds <= 0 or self.timeout_seconds > _MAX_TIMEOUT_SECONDS:
+            raise ValueError(
+                "Provider timeout must be between 1 and {} seconds".format(_MAX_TIMEOUT_SECONDS)
+            )
         if host == "openrouter.ai" and not (
             self.model.endswith(":free") or self.model == "openrouter/free"
         ):
@@ -119,13 +152,21 @@ class NexusCore:
             if not isinstance(item, dict):
                 raise ValueError("Each model configuration must be an object")
             key_name = item.get("api_key_env", "")
+            if not isinstance(key_name, str) or not key_name.strip():
+                raise ValueError("Each provider needs an api_key_env name")
+            raw_timeout = item.get("timeout_seconds", 35)
+            if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, int):
+                raise ValueError("Provider timeout_seconds must be an integer")
+            api_key = os.environ.get(key_name.strip(), "")
+            if not isinstance(api_key, str):
+                api_key = ""
             providers.append(ProviderConfig(
                 name=str(item.get("name", "")),
-                base_url=str(item.get("base_url", "")).rstrip("/"),
-                api_key=os.environ.get(key_name, ""),
+                base_url=str(item.get("base_url", "")).strip().rstrip("/"),
+                api_key=api_key,
                 model=str(item.get("model", "")),
                 free_tier_only=item.get("free_tier_only") is True,
-                timeout_seconds=int(item.get("timeout_seconds", 35)),
+                timeout_seconds=raw_timeout,
             ))
         return cls(
             providers,
@@ -135,6 +176,11 @@ class NexusCore:
     @staticmethod
     def _chat_completion(provider: ProviderConfig, messages: List[Dict[str, str]],
                          max_tokens: int) -> str:
+        """Call one provider, retrying once on transient HTTP or network failures.
+
+        Error text stays limited to the provider name and status. Response bodies
+        are discarded so provider payloads cannot flow back to API clients.
+        """
         url = provider.base_url.rstrip("/") + "/chat/completions"
         payload = json.dumps({
             "model": provider.model,
@@ -142,27 +188,54 @@ class NexusCore:
             "temperature": 0.2,
             "max_tokens": max_tokens,
         }).encode("utf-8")
-        request = urllib.request.Request(
-            url,
-            data=payload,
-            headers={
-                "Authorization": "Bearer " + provider.api_key,
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=provider.timeout_seconds) as response:
-                data = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:500]
-            raise NexusCoreError(
-                "{} returned HTTP {}: {}".format(provider.name, exc.code, detail)
-            ) from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
-            raise NexusCoreError("{} connection failed: {}".format(provider.name, exc)) from exc
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise NexusCoreError("{} returned invalid JSON".format(provider.name)) from exc
+
+        last_error: Optional[NexusCoreError] = None
+        for attempt in range(2):
+            request = urllib.request.Request(
+                url,
+                data=payload,
+                headers={
+                    "Authorization": "Bearer " + provider.api_key,
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            try:
+                with _open(request, provider.timeout_seconds) as response:
+                    raw = response.read(_MAX_RESPONSE_BYTES + 1)
+                if len(raw) > _MAX_RESPONSE_BYTES:
+                    raise NexusCoreError(
+                        "{} returned an oversized response".format(provider.name)
+                    )
+                data = json.loads(raw.decode("utf-8"))
+                break
+            except NexusCoreError:
+                raise
+            except urllib.error.HTTPError as exc:
+                _drain_error_body(exc)
+                last_error = NexusCoreError(
+                    "{} returned HTTP {}".format(provider.name, exc.code)
+                )
+                if exc.code in _RETRYABLE_HTTP and attempt == 0:
+                    time.sleep(_RETRY_BACKOFF_SECONDS)
+                    continue
+                raise last_error from exc
+            except (urllib.error.URLError, TimeoutError) as exc:
+                last_error = NexusCoreError(
+                    "{} connection failed".format(provider.name)
+                )
+                if attempt == 0:
+                    time.sleep(_RETRY_BACKOFF_SECONDS)
+                    continue
+                raise last_error from exc
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise NexusCoreError(
+                    "{} returned invalid JSON".format(provider.name)
+                ) from exc
+        else:
+            raise last_error or NexusCoreError(
+                "{} returned no response".format(provider.name)
+            )
 
         try:
             content = data["choices"][0]["message"]["content"]
@@ -217,9 +290,8 @@ class NexusCore:
                 answers.append({"model": provider.name, "answer": result})
 
         if not answers:
-            raise NexusCoreError("All free models failed: " + "; ".join(
-                item["model"] + ": " + item["error"] for item in errors
-            ))
+            summary = "; ".join(item["model"] + ": " + item["error"] for item in errors)
+            raise NexusCoreError("All free models failed: " + summary[:500])
 
         judge = next(
             (p for p in self.providers if p.name == self.judge_provider and
@@ -257,10 +329,20 @@ class NexusCore:
             )
             synthesis_model = judge.name
         except Exception as exc:
-            # Keep the best available model answer visible if the judge is rate-limited.
-            final_answer = answers[0]["answer"]
+            # The judge already produced a direct answer (that is why it was
+            # selected). Keep that answer. Length is not a quality signal.
+            fallback = next(item for item in answers if item["model"] == judge.name)
+            final_answer = fallback["answer"]
             synthesis_model = None
-            errors.append({"model": "nexus-synthesis", "error": str(exc)})
+            if isinstance(exc, NexusCoreError):
+                message = str(exc)
+            else:
+                message = "synthesis failed"
+            errors.append({
+                "model": "nexus-synthesis",
+                "error": message,
+                "fallback_model": fallback["model"],
+            })
 
         return {
             "answer": final_answer,
