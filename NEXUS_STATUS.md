@@ -43,3 +43,10 @@
 - Emulator/device install + live chat against Render
 - Full Ghost Hand AutoRepair (feature branch only)
 - Progressive on-screen typing of delta chunks (status updates only for now)
+
+
+## UI 0.3.0 dark cyberpunk (branch cursor/nexus-cyberpunk-ui-3847)
+
+- Palette: #050507 / #A855F7 / #00E5FF
+- HUD chat: ONLINE from /health, collapsible models, avatar states, cancel generation
+- Splash scan + init status; settings: reduce_animations, diagnostics
