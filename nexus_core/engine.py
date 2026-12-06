@@ -110,6 +110,22 @@ def _clear_health_for_tests() -> None:
     _RACE_ROTATION = 0
 
 
+def cooldown_snapshot() -> Dict[str, Any]:
+    """Public, secret-free view of provider cooldowns for /health diagnostics."""
+    now = time.monotonic()
+    with _HEALTH_LOCK:
+        active = {
+            name: max(0, int(until - now))
+            for name, until in _COOLDOWN_UNTIL.items()
+            if until > now
+        }
+    return {
+        "providers_cooling": len(active),
+        "cooldown_seconds_remaining": active,
+        "answer_cache_entries": len(_ANSWER_CACHE),
+    }
+
+
 def _env_float(name: str, default: float, *, minimum: float, maximum: float) -> float:
     raw = os.environ.get(name)
     if raw is None or str(raw).strip() == "":

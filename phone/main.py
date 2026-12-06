@@ -1,4 +1,4 @@
-__version__ = "0.2.4"
+__version__ = "0.2.5"
 
 import json
 import os
@@ -21,6 +21,11 @@ from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import FadeTransition, Screen, ScreenManager
 from kivy.uix.widget import Widget
 
+try:
+    from local_brain import try_local_answer
+except ImportError:  # pragma: no cover - repo layout vs APK flat layout
+    from phone.local_brain import try_local_answer
+
 APP_DIR = Path(os.environ.get("NEXUS_DATA_DIR", str(Path.home() / ".nexus_ai")))
 APP_DIR.mkdir(parents=True, exist_ok=True)
 SETTINGS_FILE = APP_DIR / "settings.json"
@@ -29,6 +34,7 @@ CONVERSATIONS_FILE = APP_DIR / "conversations.json"
 # Render Free cold start (~60s) + hedged free models + one soft retry budget.
 CHAT_TIMEOUT_SECONDS = 210
 HISTORY_SEND_LIMIT = 16
+HEALTH_WAKE_TIMEOUT_SECONDS = 8
 
 DEFAULT_SETTINGS = {
     "assistant_name": "NEXUS",
@@ -437,6 +443,8 @@ class NexusApp(App):
         self._stream_response = None
         self._stream_bubble = None
         self._stream_text = ""
+        self._last_provenance = ""
+        self._backend_awake = False
         self._ensure_active_conversation()
         # KV theme imports use __main__ for the APK entrypoint; rewrite when
         # this file is imported as a module (desktop/tests) so colors resolve.
@@ -449,7 +457,45 @@ class NexusApp(App):
         for screen in (self.splash, self.chat_screen, self.history_screen, self.settings_screen):
             self.sm.add_widget(screen)
         Clock.schedule_once(self._run_splash, 0.15)
+        # Wake Render Free in the background while the user reads the splash.
+        threading.Thread(target=self._wake_backend, daemon=True).start()
         return self.sm
+
+    def _wake_backend(self):
+        """Best-effort /health ping so cold start overlaps with UI, not first chat."""
+        base = (self.settings.get("api_url") or "").rstrip("/")
+        if not base:
+            return
+        try:
+            response = requests.get(
+                base + "/health",
+                timeout=HEALTH_WAKE_TIMEOUT_SECONDS,
+                allow_redirects=False,
+            )
+            if response.status_code < 500:
+                self._backend_awake = True
+                cooling = None
+                try:
+                    cooling = response.json().get("providers_cooling")
+                except Exception:
+                    cooling = None
+                if isinstance(cooling, int) and cooling > 0:
+                    msg = "Backend OK · {} model(e) na cooldown".format(cooling)
+                else:
+                    msg = "Backend rozgrzany"
+                Clock.schedule_once(
+                    lambda _dt, text=msg: setattr(self.chat_screen, "status_text", text),
+                    0,
+                )
+        except requests.RequestException:
+            Clock.schedule_once(
+                lambda _dt: setattr(
+                    self.chat_screen,
+                    "status_text",
+                    "Backend śpi / offline — Local Brain działa offline",
+                ),
+                0,
+            )
 
     def _ensure_active_conversation(self):
         active = self.settings.get("active_conversation_id") or ""
@@ -683,11 +729,33 @@ class NexusApp(App):
         self.active["updated_at"] = int(time.time())
         self.add_bubble(message, "user")
         self.persist()
+
+        # Unique: answer clock/math/diag on-device before any network / free quota.
+        local = try_local_answer(
+            message,
+            assistant_name=self.settings.get("assistant_name", "NEXUS"),
+            app_version=__version__,
+        )
+        if local is not None and (local.get("answer") or "").strip():
+            answer = local["answer"].strip()
+            provenance = "via local:instant · 0 quota"
+            display = "{}\n\n· {}".format(answer, provenance)
+            self.add_bubble(display, "assistant")
+            self.active.setdefault("messages", []).append(
+                {"role": "assistant", "content": answer, "provenance": provenance}
+            )
+            self.active["updated_at"] = int(time.time())
+            self.persist()
+            self.chat_screen.status_text = "Local Instant Brain"
+            self.chat_screen.ids.scroll.scroll_y = 0
+            return
+
         self.request_in_progress = True
         self._cancel_event.clear()
         self._stream_response = None
         self._stream_bubble = None
         self._stream_text = ""
+        self._last_provenance = ""
         self._set_cancel_enabled(True)
         self.chat_screen.status_text = "NEXUS myśli..."
         threading.Thread(target=self._request_reply, args=(message,), daemon=True).start()
@@ -780,7 +848,14 @@ class NexusApp(App):
         if self._cancel_event.is_set():
             return None
         response.raise_for_status()
-        return response.json().get("reply", "").strip()
+        data = response.json()
+        models = data.get("models_used") or []
+        mode = data.get("mode") or ""
+        if mode == "local_instant":
+            self._last_provenance = "via local:instant · 0 quota"
+        elif isinstance(models, list) and models:
+            self._last_provenance = "via {}".format(", ".join(str(m) for m in models[:3]))
+        return (data.get("reply") or "").strip()
 
     def _request_stream(self, base, payload, headers):
         """Prefer SSE /chat/stream; return None to fall back to classic /chat."""
@@ -819,8 +894,16 @@ class NexusApp(App):
             if name == "status":
                 phase = payload_obj.get("phase") or ""
                 msg = payload_obj.get("message") or phase
+                if phase == "winner":
+                    models = payload_obj.get("models_used") or []
+                    if isinstance(models, list) and models:
+                        self._last_provenance = "via {}".format(
+                            ", ".join(str(m) for m in models[:3])
+                        )
+                    else:
+                        self._last_provenance = str(msg)[:80]
                 Clock.schedule_once(
-                    lambda _dt, text=str(msg)[:80]: setattr(
+                    lambda _dt, text=str(msg)[:96]: setattr(
                         self.chat_screen, "status_text", text
                     ),
                     0,
@@ -835,9 +918,20 @@ class NexusApp(App):
                     )
             elif name == "final":
                 final_reply = (payload_obj.get("reply") or "").strip()
+                models = payload_obj.get("models_used") or []
+                mode = payload_obj.get("mode") or ""
+                if isinstance(models, list) and models and not self._last_provenance:
+                    self._last_provenance = "via {}".format(
+                        ", ".join(str(m) for m in models[:3])
+                    )
+                if mode == "local_instant" and not self._last_provenance:
+                    self._last_provenance = "via local:instant · 0 quota"
                 if final_reply:
+                    shown = final_reply
+                    if self._last_provenance:
+                        shown = "{}\n\n· {}".format(final_reply, self._last_provenance)
                     Clock.schedule_once(
-                        lambda _dt, t=final_reply: self._replace_stream_bubble(t),
+                        lambda _dt, t=shown: self._replace_stream_bubble(t),
                         0,
                     )
             elif name == "error":
@@ -874,16 +968,26 @@ class NexusApp(App):
     def _show_reply(self, answer):
         self.request_in_progress = False
         self._set_cancel_enabled(False)
+        display = answer
+        if self._last_provenance and self._last_provenance not in answer:
+            display = "{}\n\n· {}".format(answer, self._last_provenance)
         # If we already streamed into a bubble, don't duplicate it.
         if self._stream_bubble is not None:
-            self._replace_stream_bubble(answer)
+            self._replace_stream_bubble(display)
         else:
-            self.add_bubble(answer, "assistant")
-        self.active.setdefault("messages", []).append({"role": "assistant", "content": answer})
+            self.add_bubble(display, "assistant")
+        self.active.setdefault("messages", []).append(
+            {
+                "role": "assistant",
+                "content": answer,
+                "provenance": self._last_provenance or "",
+            }
+        )
         self.active["updated_at"] = int(time.time())
         self.persist()
         self._stream_bubble = None
         self._stream_text = ""
+        self._last_provenance = ""
         self.chat_screen.status_text = "Gotowy"
         self.chat_screen.ids.scroll.scroll_y = 0
 
@@ -897,6 +1001,12 @@ class NexusApp(App):
                 pass
         self._stream_bubble = None
         self._stream_text = ""
+        self._last_provenance = ""
+        lower = str(message).lower()
+        if "429" in lower or "rate" in lower or "limit" in lower:
+            message = (
+                "{}\nNapisz „limity” (Local Brain) albo poczekaj ~60s na cooldown."
+            ).format(message)
         self.chat_screen.status_text = message
 
     def confirm_clear_history(self):

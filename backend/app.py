@@ -18,9 +18,10 @@ from backend.security import (
     models_configured,
     rate_limit_per_minute,
 )
-from nexus_core.engine import NexusCore, NexusCoreError
+from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
+from nexus_core.local_brain import try_local_answer
 
-APP_VERSION = "0.2.1"
+APP_VERSION = "0.2.5"
 
 app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
 
@@ -84,6 +85,8 @@ class ChatResponse(BaseModel):
     model_answers: list[ModelAnswer] = Field(default_factory=list)
     synthesis_model: str | None = None
     errors: list[dict] = Field(default_factory=list)
+    mode: str | None = None
+    note: str | None = None
 
 
 @app.exception_handler(RequestValidationError)
@@ -104,14 +107,19 @@ def get_nexus_core() -> NexusCore:
 @app.get("/health")
 def health():
     configured = models_configured()
+    cool = cooldown_snapshot()
     return {
         "status": "ok" if configured else "degraded",
         "service": "nexus-ai",
         "engine": "NEXUS CORE",
+        "version": APP_VERSION,
         "models_configured": configured,
         "auth_required": bool(configured_api_key()),
         "rate_limit_per_minute": rate_limit_per_minute(),
         "ghost_hand": False,
+        "local_instant_brain": True,
+        "providers_cooling": cool["providers_cooling"],
+        "answer_cache_entries": cool["answer_cache_entries"],
     }
 
 
@@ -122,6 +130,11 @@ def capabilities():
         "chat": True,
         "nexus_core": True,
         "multi_model_synthesis": True,
+        "local_instant_brain": True,
+        "local_instant_note": (
+            "Czas, data, bezpieczna matematyka, limity i diag odpowiadają lokalnie "
+            "bez spalania darmowego quota (telefon + serwer)."
+        ),
         "ghost_hand": False,
         "ghost_hand_note": "Ghost Hand nie jest częścią tego wydania.",
         "stream": True,
@@ -131,6 +144,7 @@ def capabilities():
         ),
         "auth_optional_env": "NEXUS_API_KEY",
         "rate_limit_env": "NEXUS_RATE_LIMIT_PER_MINUTE",
+        "provenance": True,
     }
 
 
@@ -154,6 +168,28 @@ def _sse(event: str, payload: dict) -> str:
 
 async def run_chat(body: ChatRequest) -> ChatResponse:
     """Shared chat execution for /chat and /chat/stream."""
+    local = try_local_answer(
+        body.message,
+        assistant_name=body.assistant_name,
+        app_version=APP_VERSION,
+    )
+    if local is not None:
+        reply = (local.get("answer") or "").strip()
+        if reply:
+            return ChatResponse(
+                reply=reply,
+                models_used=[
+                    name[:64]
+                    for name in local.get("models_used", [])
+                    if isinstance(name, str) and name
+                ],
+                model_answers=_model_answers(local.get("model_answers")),
+                synthesis_model=None,
+                errors=[],
+                mode=local.get("mode") if isinstance(local.get("mode"), str) else "local_instant",
+                note=local.get("note") if isinstance(local.get("note"), str) else None,
+            )
+
     try:
         nexus = get_nexus_core()
     except (ValueError, TypeError) as exc:
@@ -187,7 +223,10 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
     except NexusCoreError as exc:
         raise HTTPException(
             status_code=502,
-            detail="Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE.",
+            detail=(
+                "Nie udało się uzyskać odpowiedzi z darmowych modeli NEXUS CORE. "
+                "Jeśli właśnie padł limit (429), poczekaj chwilę albo napisz „limity”."
+            ),
         ) from exc
 
     reply = (result.get("answer") or "").strip()
@@ -199,12 +238,16 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
     synthesis = result.get("synthesis_model")
     if synthesis is not None and not isinstance(synthesis, str):
         synthesis = None
+    mode = result.get("mode")
+    note = result.get("note")
     return ChatResponse(
         reply=reply,
         models_used=models_used,
         model_answers=_model_answers(result.get("model_answers")),
         synthesis_model=synthesis,
         errors=sanitize_provider_errors(result.get("errors", [])),
+        mode=mode if isinstance(mode, str) else None,
+        note=note if isinstance(note, str) else None,
     )
 
 
@@ -217,13 +260,40 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
     """
     task: asyncio.Task | None = None
     try:
-        yield _sse("status", {"phase": "started", "message": "NEXUS rozpoczyna analizę"})
+        yield _sse("status", {"phase": "started", "message": "NEXUS start"})
         if await request.is_disconnected():
             return
-        yield _sse("status", {"phase": "providers", "message": "Odpytywanie modeli"})
+        # Local Instant Brain is sync and cheap — resolve before "providers" noise.
+        local = try_local_answer(
+            body.message,
+            assistant_name=body.assistant_name,
+            app_version=APP_VERSION,
+        )
+        if local is not None and (local.get("answer") or "").strip():
+            response = await run_chat(body)
+            if await request.is_disconnected():
+                return
+            yield _sse(
+                "status",
+                {"phase": "local", "message": "Local Instant Brain (0 quota)"},
+            )
+            text = response.reply
+            # Short local answers: one delta, no fake typewriter lag.
+            yield _sse("delta", {"text": text})
+            if await request.is_disconnected():
+                return
+            yield _sse("final", response.model_dump())
+            return
+
+        yield _sse(
+            "status",
+            {"phase": "providers", "message": "Hedged free models — szukam najszybszego"},
+        )
         if await request.is_disconnected():
             return
         task = asyncio.create_task(run_chat(body))
+        started = asyncio.get_event_loop().time()
+        last_tick = started
         while not task.done():
             if await request.is_disconnected():
                 task.cancel()
@@ -232,7 +302,20 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
                 except (asyncio.CancelledError, Exception):
                     pass
                 return
-            await asyncio.wait({task}, timeout=0.2)
+            await asyncio.wait({task}, timeout=0.25)
+            now = asyncio.get_event_loop().time()
+            if now - last_tick >= 2.5 and not task.done():
+                elapsed = int(now - started)
+                yield _sse(
+                    "status",
+                    {
+                        "phase": "waiting",
+                        "message": "Czekam na free model… {}s (cold start OK)".format(
+                            elapsed
+                        ),
+                    },
+                )
+                last_tick = now
         try:
             response = task.result()
         except HTTPException as exc:
@@ -244,6 +327,18 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
         if await request.is_disconnected():
             return
         text = response.reply
+        # Provenance before body so the phone can label the bubble.
+        models = response.models_used or []
+        if models:
+            yield _sse(
+                "status",
+                {
+                    "phase": "winner",
+                    "message": "via {}".format(", ".join(models[:3])),
+                    "models_used": models[:6],
+                    "mode": response.mode,
+                },
+            )
         for index in range(0, len(text), 24):
             if await request.is_disconnected():
                 return
