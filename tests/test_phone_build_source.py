@@ -80,7 +80,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("cp -f phone/local_brain.py", text)
         self.assertIn("scripts/sync_phone_zip.py --check", text)
         self.assertIn("app.nexusai.nexusai", text)
-        self.assertIn("versionName='0\\.3\\.0'", text)
+        self.assertIn("versionName='0\\.3\\.1'", text)
         self.assertIn("nexus_build_identity.txt", text)
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
