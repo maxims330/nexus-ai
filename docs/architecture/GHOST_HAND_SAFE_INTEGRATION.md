@@ -11,19 +11,40 @@ a source of selected modules, not merged wholesale into `main`.
 
 ## Phase 1: intent contract
 
-This PR adds a dependency-free shared classifier at the repository root so both
-the Android package and backend can import the same code in a later integration.
-It deliberately distinguishes:
+This PR adds a dependency-free shared classifier at the repository root. It is
+a tested foundation only: no production Android or backend code imports it yet,
+and no Ghost Hand execution path is enabled by this PR.
+
+Executable repair and feature intents require both a software scope and an
+explicit NEXUS context. Generic programming requests about Python, Django,
+Arduino, Photoshop, Gradle, or another third-party project must remain ordinary
+chat unless the user clearly identifies NEXUS as the target.
+
+The classifier deliberately distinguishes:
 
 - `capability`: informational questions; never start diagnostics or patching;
-- `confirmation`: exact `potwierdź plan_id: <hex>` syntax;
-- `repair`: explicit software-scoped repair requests;
-- `feature`: explicit software-scoped feature requests;
+- `confirmation`: exact `potwierdź plan_id: <hex>` syntax, checked before capability;
+- `repair`: explicit NEXUS-scoped repair requests;
+- `feature`: explicit NEXUS-scoped feature requests;
 - `None`: ordinary conversation.
 
 Generic words such as `bug`, `error`, `napraw`, and `nie działa` are not
 sufficient by themselves. Everyday topics (a bicycle, relationship, car, recipe,
 shopping list) must remain ordinary chat.
+
+## Android packaging boundary
+
+The current APK workflow stages `phone/main.py`, `phone/local_brain.py`,
+`phone/appearance.py`, fonts, and image assets at the Buildozer source root.
+The repository-root classifier is not imported by the phone client, and this PR
+does not add a package/import assertion for it. Its presence in the checkout or
+Buildozer source tree must not be treated as proof that the APK uses it.
+The architecture must choose one canonical import path before Android/backend
+integration; do not add a second implementation under `nexus_ui/`.
+
+Markdown documentation is not part of the configured `source.include_exts`
+set. APK contents must still be verified from the built artifact whenever the
+packaging configuration changes.
 
 ## Phase 2: port Ghost Hand as a bounded feature
 
