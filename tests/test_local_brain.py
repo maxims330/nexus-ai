@@ -90,6 +90,9 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNone(try_local_answer("oblicz __import__('os').system('x')"))
         self.assertIsNone(try_local_answer("napisz wiersz o morzu"))
 
+    def test_overflow_math_falls_through_without_exception(self):
+        self.assertIsNone(try_local_answer("oblicz 1e308*1e308"))
+
     def test_phone_and_core_modules_stay_identical(self):
         core = (ROOT / "nexus_core" / "local_brain.py").read_bytes()
         phone = (ROOT / "phone" / "local_brain.py").read_bytes()

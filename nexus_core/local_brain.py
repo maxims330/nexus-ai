@@ -7,6 +7,7 @@ cold starts and provider 429s do not brick everyday questions.
 from __future__ import annotations
 
 import ast
+import math
 import operator
 import re
 from datetime import datetime, timezone
@@ -115,11 +116,13 @@ def _safe_math(expression: str) -> Optional[str]:
     try:
         tree = ast.parse(cleaned, mode="eval")
         value = _eval_ast(tree)
-    except Exception:
+        if not math.isfinite(value):
+            return None
+        if abs(value - round(value)) < 1e-9:
+            return str(int(round(value)))
+        return "{:.10g}".format(value)
+    except (ArithmeticError, OverflowError, ValueError, TypeError):
         return None
-    if abs(value - round(value)) < 1e-9:
-        return str(int(round(value)))
-    return "{:.10g}".format(value)
 
 
 def _now_pl() -> datetime:

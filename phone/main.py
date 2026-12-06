@@ -9,6 +9,7 @@ import time
 import traceback
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 from kivy.app import App
@@ -28,6 +29,45 @@ from kivy.uix.label import Label
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import FadeTransition, Screen, ScreenManager
 from kivy.uix.widget import Widget
+
+
+
+_LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "10.0.2.2", "10.0.3.2"})
+
+
+def _validate_api_base(url):
+    """Reject cleartext public endpoints before any request can carry credentials."""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("Brak adresu backendu.")
+    try:
+        parsed = urlsplit(url.strip())
+        hostname = parsed.hostname
+        _ = parsed.port  # Validate malformed and out-of-range ports.
+    except ValueError as exc:
+        raise ValueError("Nieprawidłowy adres backendu.") from exc
+    if parsed.scheme not in ("http", "https") or not hostname:
+        raise ValueError("Adres backendu musi używać http:// lub https://.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Adres backendu nie może zawierać danych logowania.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Adres backendu nie może zawierać query ani fragmentu URL.")
+    hostname = hostname.rstrip(".").lower()
+    if parsed.scheme == "http" and hostname not in _LOCAL_HTTP_HOSTS:
+        raise ValueError("Niezabezpieczone HTTP jest zablokowane. Użyj publicznego adresu HTTPS.")
+    return True
+
+
+def _auth_headers_for_url(url, api_key, accept=None):
+    """Never put the API key on cleartext HTTP, including local emulator URLs."""
+    _validate_api_base(url)
+    headers = {}
+    if accept:
+        headers["Accept"] = accept
+    key = (api_key or "").strip()
+    if key and urlsplit(url.strip()).scheme.lower() == "https":
+        headers["X-Nexus-Api-Key"] = key
+    return headers
+
 
 try:
     from local_brain import try_local_answer
@@ -1539,6 +1579,7 @@ class NexusApp(App):
         if not base:
             return
         try:
+            _validate_api_base(base)
             response = requests.get(
                 base + "/health",
                 timeout=HEALTH_WAKE_TIMEOUT_SECONDS,
@@ -1583,7 +1624,7 @@ class NexusApp(App):
                     lambda _dt, s=msg, l=link, m=models_line: self._set_connection_ui(s, l, m),
                     0,
                 )
-        except requests.RequestException:
+        except (requests.RequestException, ValueError):
             Clock.schedule_once(
                 lambda _dt: self._set_connection_ui(
                     "Offline / cold start — Local Brain działa lokalnie",
@@ -2286,16 +2327,11 @@ class NexusApp(App):
             pid = self._prefs_ids()
         name = sid.assistant_name.text.strip()[:32] or "NEXUS"
         url = sid.api_url.text.strip().rstrip("/")
-        if not url.startswith(("http://", "https://")):
-            self.popup("Nieprawidłowy adres", "Adres serwera musi zaczynać się od http:// lub https://.")
+        try:
+            _validate_api_base(url)
+        except ValueError as exc:
+            self.popup("Niebezpieczny adres backendu", str(exc))
             return
-        if url.startswith("http://") and not any(
-            host in url for host in ("10.0.2.2", "10.0.3.2", "127.0.0.1", "localhost")
-        ):
-            self.popup(
-                "Uwaga HTTP",
-                "Produkcja wymaga HTTPS. Cleartext jest dozwolony tylko dla emulatora/localhost.",
-            )
         context = pid.context_messages.text.strip()
         if context not in ("8", "12", "16", "20"):
             context = "16"
@@ -2377,16 +2413,20 @@ class NexusApp(App):
         """Classic AI-app: verify server before chatting."""
         ids = self.settings_screen.ids
         url = ids.api_url.text.strip().rstrip("/")
-        if not url.startswith(("http://", "https://")):
-            self.settings_screen.connection_status = "Status: nieprawidłowy adres URL"
+        try:
+            _validate_api_base(url)
+        except ValueError as exc:
+            self.settings_screen.connection_status = "Status: {}".format(exc)
             return
         self.settings_screen.connection_status = "Status: sprawdzam…"
         key = ids.api_key.text.strip()
 
         def _run():
-            headers = {}
-            if key:
-                headers["X-Nexus-Api-Key"] = key
+            try:
+                headers = _auth_headers_for_url(url, key)
+            except ValueError as exc:
+                self.settings_screen.connection_status = "Status: {}".format(exc)
+                return
             try:
                 response = requests.get(
                     url + "/health",
@@ -2692,11 +2732,10 @@ class NexusApp(App):
         threading.Thread(target=self._request_reply, args=(message,), daemon=True).start()
 
     def _auth_headers(self):
-        headers = {"Accept": "text/event-stream"}
-        api_key = (self.settings.get("api_key") or "").strip()
-        if api_key:
-            headers["X-Nexus-Api-Key"] = api_key
-        return headers
+        base = (self.settings.get("api_url") or "").rstrip("/")
+        return _auth_headers_for_url(
+            base, self.settings.get("api_key"), accept="text/event-stream"
+        )
 
     def _context_limit(self):
         try:
@@ -2770,6 +2809,11 @@ class NexusApp(App):
         if not base:
             error = "Brak adresu backendu. Ustaw HTTPS w Ustawieniach."
             Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+            return
+        try:
+            _validate_api_base(base)
+        except ValueError as exc:
+            Clock.schedule_once(lambda _dt, e=str(exc): self._show_error(e), 0)
             return
         if self._cancel_event.is_set():
             Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
@@ -2864,9 +2908,21 @@ class NexusApp(App):
         except requests.RequestException:
             return None
         if response.status_code in (404, 405):
+            # This endpoint is unavailable; release the pooled connection before fallback.
+            try:
+                response.close()
+            except Exception:
+                pass
             return None
         if response.status_code >= 400:
-            response.raise_for_status()
+            # raise_for_status() raises before the streaming finally block below.
+            try:
+                response.raise_for_status()
+            finally:
+                try:
+                    response.close()
+                except Exception:
+                    pass
 
         self._stream_response = response
         Clock.schedule_once(lambda _dt: self._begin_stream_bubble(), 0)
@@ -2874,10 +2930,11 @@ class NexusApp(App):
         event_name = "message"
         data_lines = []
         final_reply = ""
+        final_received = False
         assembled = []
 
         def handle_event(name, raw):
-            nonlocal final_reply
+            nonlocal final_reply, final_received
             if not raw:
                 return
             try:
@@ -2910,6 +2967,7 @@ class NexusApp(App):
                         0,
                     )
             elif name == "final":
+                final_received = True
                 final_reply = (payload_obj.get("reply") or "").strip()
                 models = payload_obj.get("models_used") or []
                 mode = payload_obj.get("mode") or ""
@@ -2957,7 +3015,16 @@ class NexusApp(App):
             except Exception:
                 pass
 
-        return final_reply or "".join(assembled).strip() or None
+        # A streamed delta is only a preview. The explicit final event is the
+        # server's completion signal; EOF without it must never be saved as success.
+        if not final_received:
+            raise ValueError(
+                "Strumień zakończył się przed otrzymaniem zdarzenia final. "
+                "Odpowiedź mogła być niekompletna."
+            )
+        if not final_reply:
+            raise ValueError("Serwer zakończył strumień bez treści odpowiedzi.")
+        return final_reply
 
     def _show_reply(self, answer):
         # Cancel wins the race: do not append a second assistant turn.

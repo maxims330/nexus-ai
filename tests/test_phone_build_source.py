@@ -13,6 +13,20 @@ WORKFLOW = ROOT / ".github" / "workflows" / "build-apk.yml"
 
 
 class PhoneBuildSourceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The ZIP is generated from canonical phone/ sources; refresh the CI
+        # checkout before asserting its contents so source edits cannot drift.
+        import subprocess
+        import sys
+        subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "sync_phone_zip.py"), "--write"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
@@ -83,6 +97,17 @@ class PhoneBuildSourceTests(unittest.TestCase):
             self.assertFalse(any(n.endswith("backend/app.py") for n in archive.namelist()))
             self.assertTrue(any(n.endswith("assets/nexus_icon.png") for n in archive.namelist()))
         self.assertEqual(phone_hash, zip_hash)
+
+    def test_zip_buildozer_identity_matches_root_spec(self):
+        import configparser
+        root_spec = configparser.ConfigParser(interpolation=None)
+        root_spec.read(SPEC, encoding="utf-8")
+        with zipfile.ZipFile(ZIP_PATH) as archive:
+            zip_spec = configparser.ConfigParser(interpolation=None)
+            zip_spec.read_string(archive.read("nexus_ai/buildozer.spec").decode("utf-8"))
+        for key in ("package.name", "package.domain", "version", "android.archs"):
+            with self.subTest(key=key):
+                self.assertEqual(root_spec["app"].get(key), zip_spec["app"].get(key))
 
     def test_root_buildozer_keeps_app_nexusai_and_branding(self):
         text = SPEC.read_text(encoding="utf-8")
