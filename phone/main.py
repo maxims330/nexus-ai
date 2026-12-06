@@ -797,8 +797,7 @@ KV = r"""
                     id: models_status
                     text: "Modele AI: nie sprawdzono (Testuj połączenie)"
                     size_hint_y: None
-                    height: dp(88)
-                    color: app.c_muted
+                    height: dp(88)                    color: app.c_muted
                     font_size: "12sp"
                     halign: "left"
                     text_size: self.size
@@ -1597,8 +1596,7 @@ class NexusApp(App):
                     models_ready = bool(
                         payload.get("models_ready", payload.get("models_configured"))
                     )
-                except Exception:
-                    payload = {}
+                except Exception:                    payload = {}
                 if isinstance(cooling, int) and cooling > 0:
                     self._last_cooling = cooling
                     msg = "Online · {} model(e) na cooldown".format(cooling)
@@ -2397,8 +2395,7 @@ class NexusApp(App):
             PINNED_FACTS_FILE.write_text(
                 json.dumps(self.settings.get("pinned_facts") or "", ensure_ascii=False),
                 encoding="utf-8",
-            )
-        except OSError:
+            )        except OSError:
             pass
         self.chat_screen.ids.header_title.text = name
         self.chat_screen.status_text = "Ustawienia zapisane"
@@ -2930,10 +2927,11 @@ class NexusApp(App):
         event_name = "message"
         data_lines = []
         final_reply = ""
+        final_received = False
         assembled = []
 
         def handle_event(name, raw):
-            nonlocal final_reply
+            nonlocal final_reply, final_received
             if not raw:
                 return
             try:
@@ -2966,6 +2964,7 @@ class NexusApp(App):
                         0,
                     )
             elif name == "final":
+                final_received = True
                 final_reply = (payload_obj.get("reply") or "").strip()
                 models = payload_obj.get("models_used") or []
                 mode = payload_obj.get("mode") or ""
@@ -3013,7 +3012,16 @@ class NexusApp(App):
             except Exception:
                 pass
 
-        return final_reply or "".join(assembled).strip() or None
+        # A streamed delta is only a preview. The explicit final event is the
+        # server's completion signal; EOF without it must never be saved as success.
+        if not final_received:
+            raise ValueError(
+                "Strumień zakończył się przed otrzymaniem zdarzenia final. "
+                "Odpowiedź mogła być niekompletna."
+            )
+        if not final_reply:
+            raise ValueError("Serwer zakończył strumień bez treści odpowiedzi.")
+        return final_reply
 
     def _show_reply(self, answer):
         # Cancel wins the race: do not append a second assistant turn.
