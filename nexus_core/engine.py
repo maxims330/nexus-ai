@@ -40,7 +40,8 @@ _GROQ_FREE_MODELS = {
 _CLOUDFLARE_FREE_MODELS = {
     "@cf/zai-org/glm-4.7-flash",
     "@cf/google/gemma-4-26b-a4b-it",
-    "@cf/nvidia/nemotron-3-120b-a12b",
+    # @cf/nvidia/nemotron-3-120b-a12b was deprecated on 2026-11-20 (HTTP 410).
+    "@cf/mistralai/mistral-small-3.1-24b-instruct",
 }
 _MAX_TIMEOUT_SECONDS = 120
 _MAX_RESPONSE_BYTES = 1_000_000

@@ -355,9 +355,9 @@ class NexusCoreTests(unittest.TestCase):
                 "k", "@cf/google/gemma-4-26b-a4b-it",
             ),
             ProviderConfig(
-                "cloudflare-nemotron",
+                "cloudflare-mistral",
                 "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1",
-                "k", "@cf/nvidia/nemotron-3-120b-a12b",
+                "k", "@cf/mistralai/mistral-small-3.1-24b-instruct",
             ),
         ]
         core = NexusCore(providers, judge_provider="groq-oss-120b")

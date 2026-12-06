@@ -67,7 +67,7 @@ class RepoConfigTests(unittest.TestCase):
         ):
             self.assertRegex(example, re.compile(r"^{}=".format(key), re.M))
         self.assertIn("groq-oss-20b", example)
-        self.assertIn("cloudflare-nemotron", example)
+        self.assertIn("cloudflare-mistral", example)
         self.assertIn("NEXUS_RACE_SIZE=2", example)
         self.assertIn("NEXUS_HEDGE_DELAY_SECONDS=1.2", example)
         self.assertNotIn("OPENAI_API_KEY", example)
