@@ -1,0 +1,173 @@
+"""NEXUS Local Instant Brain — answers that never spend free-provider quota.
+
+Most chat AIs always hit a remote model. NEXUS keeps a deterministic on-device /
+on-server path for clock, math, identity, and quota self-help so Render Free
+cold starts and provider 429s do not brick everyday questions.
+"""
+from __future__ import annotations
+
+import ast
+import operator
+import re
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
+from zoneinfo import ZoneInfo
+
+_SOURCE = "local:instant"
+
+_SAFE_BINOPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
+_SAFE_UNARY = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+_MATH_PREFIX = re.compile(
+    r"(?is)^\s*(?:oblicz|policz|ile\s+to|calculate|compute|math)\s*[:\-]?\s*(.+)$"
+)
+_BARE_MATH = re.compile(r"^\s*[\d\(\)\.\s\+\-\*/%^]+[=?]?\s*$")
+_TIME_RE = re.compile(
+    r"(?is)^\s*(jaki\s+jest\s+)?(czas|godzina|data|dzie[nń]|day|date|time|clock)\b"
+)
+_IDENTITY_RE = re.compile(
+    r"(?is)^\s*(kim\s+jeste[sś]|co\s+potrafisz|co\s+umiesz|who\s+are\s+you|"
+    r"what\s+can\s+you\s+do|help|pomoc|komendy)\s*[?.!]?\s*$"
+)
+_QUOTA_RE = re.compile(
+    r"(?is)^\s*(limit|limity|quota|429|dlaczego\s+wolno|za\s+wolno|"
+    r"brak\s+odpowiedzi|status\s+limit|free\s+tier)\b"
+)
+_DIAG_RE = re.compile(
+    r"(?is)^\s*(nexus\s+)?(diag|diagnostyka|self[\s\-]?test|status\s+nexus)\s*[?.!]?\s*$"
+)
+_VERSION_RE = re.compile(
+    r"(?is)^\s*(jaka\s+)?wersja(\s+nexus)?\s*[?.!]?\s*$"
+)
+
+
+def _eval_ast(node: ast.AST) -> float:
+    if isinstance(node, ast.Expression):
+        return _eval_ast(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return float(node.value)
+    if isinstance(node, ast.BinOp) and type(node.op) in _SAFE_BINOPS:
+        left = _eval_ast(node.left)
+        right = _eval_ast(node.right)
+        if isinstance(node.op, ast.Pow) and (abs(left) > 1e6 or right > 32 or right < -8):
+            raise ValueError("power too large")
+        if isinstance(node.op, (ast.Div, ast.FloorDiv, ast.Mod)) and right == 0:
+            raise ZeroDivisionError("division by zero")
+        return float(_SAFE_BINOPS[type(node.op)](left, right))
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _SAFE_UNARY:
+        return float(_SAFE_UNARY[type(node.op)](_eval_ast(node.operand)))
+    raise ValueError("unsupported expression")
+
+
+def _safe_math(expression: str) -> Optional[str]:
+    cleaned = expression.strip().rstrip("=?").replace("^", "**")
+    if not cleaned or len(cleaned) > 80:
+        return None
+    try:
+        tree = ast.parse(cleaned, mode="eval")
+        value = _eval_ast(tree)
+    except Exception:
+        return None
+    if abs(value - round(value)) < 1e-9:
+        return str(int(round(value)))
+    return "{:.10g}".format(value)
+
+
+def _now_pl() -> datetime:
+    try:
+        return datetime.now(ZoneInfo("Europe/Warsaw"))
+    except Exception:
+        return datetime.now(timezone.utc)
+
+
+def _result(answer: str, *, kind: str) -> Dict[str, Any]:
+    return {
+        "answer": answer.strip(),
+        "models_used": [_SOURCE],
+        "model_answers": [{"model": _SOURCE, "answer": answer.strip()}],
+        "synthesis_model": None,
+        "errors": [],
+        "mode": "local_instant",
+        "local_kind": kind,
+        "note": (
+            "Local Instant Brain: odpowiedź bez wywołania darmowych API "
+            "(zero quota, działa też przy cold start Render)."
+        ),
+    }
+
+
+def try_local_answer(
+    message: str,
+    *,
+    assistant_name: str = "NEXUS",
+    app_version: str = "",
+) -> Optional[Dict[str, Any]]:
+    """Return a local answer dict or None to fall through to free providers."""
+    text = (message or "").strip()
+    if not text or len(text) > 400:
+        return None
+
+    name = (assistant_name or "NEXUS").strip() or "NEXUS"
+
+    if _DIAG_RE.match(text) or _VERSION_RE.match(text):
+        now = _now_pl()
+        ver = app_version.strip() or "serwer"
+        answer = (
+            "Diagnostyka lokalna {} (bez API):\n"
+            "• wersja klienta/kontekst: {}\n"
+            "• czas PL: {}\n"
+            "• tryb: Local Instant Brain → dopiero potem hedged free models\n"
+            "• limity: HTTP 429 chłodzi model ~60s; keep-warm budzi Render Free\n"
+            "Komendy lokalne: czas, data, oblicz 2+2, kim jesteś, limity, nexus diag."
+        ).format(name, ver, now.strftime("%Y-%m-%d %H:%M:%S %Z"))
+        return _result(answer, kind="diag")
+
+    if _IDENTITY_RE.match(text):
+        answer = (
+            "Jestem {} — darmowy asystent multi-model na telefon.\n"
+            "Unikalne: Local Instant Brain (czas/math/diag bez quota), hedged free path "
+            "(pierwszy zdrowy model wygrywa), cooldown po 429, stream+cancel, keep-warm Render Free.\n"
+            "Nie jestem ChatGPT-for-pay: zero paid fallback. Napisz „limity” albo „nexus diag”."
+        ).format(name)
+        return _result(answer, kind="identity")
+
+    if _QUOTA_RE.search(text) and len(text) < 120:
+        answer = (
+            "Jak NEXUS broni darmowych limitów:\n"
+            "1) Local Instant Brain — czas/math/diag nie ruszają API.\n"
+            "2) Hedge — zwykle 1 szybki model; backup tylko gdy pierwszy się wlecze.\n"
+            "3) Po HTTP 429 model dostaje cooldown; następne pytanie bierze kogoś innego z puli.\n"
+            "4) Krótki cache identycznych retry (~90s).\n"
+            "5) Keep-warm pinga /health, żeby Render Free nie spał przy każdej wiadomości.\n"
+            "Jeśli wszyscy są na limicie — poczekaj minutę; nie ma płatnego fallbacku."
+        )
+        return _result(answer, kind="quota")
+
+    if _TIME_RE.match(text) and len(text) < 80:
+        now = _now_pl()
+        lower = text.lower()
+        if "dat" in lower or "dzie" in lower or "day" in lower or "date" in lower:
+            answer = "Dziś jest {} (Europe/Warsaw).".format(now.strftime("%A, %Y-%m-%d"))
+            return _result(answer, kind="date")
+        answer = "Jest {} (Europe/Warsaw).".format(now.strftime("%H:%M:%S"))
+        return _result(answer, kind="time")
+
+    math_match = _MATH_PREFIX.match(text)
+    expr = math_match.group(1) if math_match else (text if _BARE_MATH.match(text) else "")
+    if expr:
+        value = _safe_math(expr)
+        if value is not None:
+            return _result("Wynik: {}".format(value), kind="math")
+
+    return None

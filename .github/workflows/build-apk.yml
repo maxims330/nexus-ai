@@ -94,6 +94,7 @@ jobs:
           # Install client at repo root for Buildozer source.dir= .
           # Never use no-clobber copy here — it can keep a stale main.py forever.
           cp -f phone/main.py ./main.py
+          cp -f phone/local_brain.py ./local_brain.py
           mkdir -p assets
           cp -f phone/assets/nexus_icon.png assets/nexus_icon.png
           cp -f phone/assets/nexus_presplash.png assets/nexus_presplash.png
@@ -109,11 +110,13 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
-          grep -q "version = 0.2.4" buildozer.spec
-          grep -q '__version__ = "0.2.4"' main.py
+          grep -q "version = 0.2.5" buildozer.spec
+          grep -q '__version__ = "0.2.5"' main.py
           grep -q '/chat/stream' main.py
           grep -q 'cancel_generation' main.py
-          python -m py_compile main.py
+          grep -q 'try_local_answer' main.py
+          test -f local_brain.py
+          python -m py_compile main.py local_brain.py
 
           # Keep extract leftovers out of the APK payload.
           rm -rf _nexus_source
@@ -160,7 +163,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.2\.4'"
+          echo "$BADGING" | grep -E "versionName='0\.2\.5'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
           # Structural smoke checks (not a device emulator run).
           python - <<'PY'
@@ -181,7 +184,7 @@ jobs:
           leaked = [n for n in members if n.startswith(("backend/", "nexus_core/", "tests/", "_nexus_source/"))]
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
-          for needle in ("0.2.4", "/chat/stream", "cancel_generation", "SplashScreen", "conversations.json"):
+          for needle in ("0.2.5", "/chat/stream", "cancel_generation", "SplashScreen", "conversations.json"):
               assert needle in text, needle
           identity = Path("nexus_build_identity.txt").read_text(encoding="utf-8")
           assert "git_sha=" in identity
