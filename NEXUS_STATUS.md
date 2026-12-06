@@ -12,7 +12,8 @@
 - Provider response bodies are not returned to clients. Error text is redacted again at the API.
 - Optional `/chat` access key via `NEXUS_API_KEY` (header `X-Nexus-Api-Key`). Empty means open access.
 - Per-IP `/chat` rate limit via `NEXUS_RATE_LIMIT_PER_MINUTE` (default 30). Behind Render, `NEXUS_TRUST_PROXY=true` uses the last `X-Forwarded-For` hop.
-- `/health` reports readiness without secrets. `/capabilities` reports Ghost Hand as unavailable.
+- `/health` reports readiness without secrets. `/capabilities` reports Ghost Hand as unavailable and `stream: true` for `POST /chat/stream`.
+- `POST /chat/stream` sends SSE events `status`, `delta`, `final`, and `error`. Disconnect cancels the chat task. Provider error bodies stay off the stream.
 - Android client lives in `nexus_ai_phone_build.zip` (version 0.2.1, package `app.nexusai.nexusai`).
 
 ## Current free provider configuration

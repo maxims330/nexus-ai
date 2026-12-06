@@ -1,10 +1,13 @@
+from collections.abc import AsyncIterator
 from functools import lru_cache
+import asyncio
+import json
 import os
 import re
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.core import build_instructions, sanitize_history
@@ -121,6 +124,11 @@ def capabilities():
         "multi_model_synthesis": True,
         "ghost_hand": False,
         "ghost_hand_note": "Ghost Hand nie jest częścią tego wydania.",
+        "stream": True,
+        "streaming_note": (
+            "POST /chat/stream wysyła SSE: status, delta, final albo error. "
+            "POST /chat zostaje ścieżką zgodności."
+        ),
         "auth_optional_env": "NEXUS_API_KEY",
         "rate_limit_env": "NEXUS_RATE_LIMIT_PER_MINUTE",
     }
@@ -138,12 +146,14 @@ def _model_answers(raw) -> list[dict]:
     return answers
 
 
-@app.post("/chat", response_model=ChatResponse)
-async def chat(
-    body: ChatRequest,
-    _: None = Depends(enforce_rate_limit),
-    __: None = Depends(enforce_api_key),
-):
+def _sse(event: str, payload: dict) -> str:
+    return "event: {}\ndata: {}\n\n".format(
+        event, json.dumps(payload, ensure_ascii=False)
+    )
+
+
+async def run_chat(body: ChatRequest) -> ChatResponse:
+    """Shared chat execution for /chat and /chat/stream."""
     try:
         nexus = get_nexus_core()
     except (ValueError, TypeError) as exc:
@@ -195,4 +205,78 @@ async def chat(
         model_answers=_model_answers(result.get("model_answers")),
         synthesis_model=synthesis,
         errors=sanitize_provider_errors(result.get("errors", [])),
+    )
+
+
+async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
+    """SSE compatible with the phone client: status, delta, final, error.
+
+    Closing the connection cancels the chat task so synthesis does not start
+    after the client is gone. Provider HTTP calls already inside a worker
+    thread finish on their own timeout; urllib cannot be interrupted.
+    """
+    task: asyncio.Task | None = None
+    try:
+        yield _sse("status", {"phase": "started", "message": "NEXUS rozpoczyna analizę"})
+        if await request.is_disconnected():
+            return
+        yield _sse("status", {"phase": "providers", "message": "Odpytywanie modeli"})
+        if await request.is_disconnected():
+            return
+        task = asyncio.create_task(run_chat(body))
+        while not task.done():
+            if await request.is_disconnected():
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+                return
+            await asyncio.wait({task}, timeout=0.2)
+        try:
+            response = task.result()
+        except HTTPException as exc:
+            if await request.is_disconnected():
+                return
+            detail = exc.detail if isinstance(exc.detail, str) else "Błąd żądania"
+            yield _sse("error", {"status_code": exc.status_code, "detail": detail})
+            return
+        if await request.is_disconnected():
+            return
+        text = response.reply
+        for index in range(0, len(text), 24):
+            if await request.is_disconnected():
+                return
+            yield _sse("delta", {"text": text[index:index + 24]})
+        if await request.is_disconnected():
+            return
+        yield _sse("final", response.model_dump())
+    finally:
+        if task is not None and not task.done():
+            task.cancel()
+
+
+@app.post("/chat", response_model=ChatResponse)
+async def chat(
+    body: ChatRequest,
+    _: None = Depends(enforce_rate_limit),
+    __: None = Depends(enforce_api_key),
+):
+    return await run_chat(body)
+
+
+@app.post("/chat/stream")
+async def chat_stream(
+    body: ChatRequest,
+    request: Request,
+    _: None = Depends(enforce_rate_limit),
+    __: None = Depends(enforce_api_key),
+):
+    return StreamingResponse(
+        _chat_sse(body, request),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )
