@@ -162,7 +162,7 @@ KV = r"""
                 size_hint_x: None
                 width: dp(96)
                 background_normal: ""
-                background_color: C_ACCENT
+                background_color: C_PANEL
                 on_release: app.open_settings()
         Label:
             text: root.status_text
@@ -422,7 +422,9 @@ class NexusApp(App):
             self.conversations = []
         self.request_in_progress = False
         self._ensure_active_conversation()
-        Builder.load_string(KV)
+        # KV theme imports use __main__ for the APK entrypoint; rewrite when
+        # this file is imported as a module (desktop/tests) so colors resolve.
+        Builder.load_string(KV.replace("__main__", __name__))
         self.sm = ScreenManager(transition=FadeTransition(duration=0.25))
         self.splash = SplashScreen()
         self.chat_screen = ChatScreen()
@@ -649,11 +651,17 @@ class NexusApp(App):
                 raise ValueError("Serwer zwrócił pustą odpowiedź.")
             Clock.schedule_once(lambda _dt: self._show_reply(answer), 0)
         except requests.exceptions.ConnectionError:
-            if "10.0.2.2" in base or "127.0.0.1" in base or "localhost" in base:
+            if "10.0.2.2" in base or "10.0.3.2" in base:
                 error = (
                     "Brak połączenia z {}. "
-                    "Na telefonie ustaw publiczny HTTPS backendu w Ustawieniach "
-                    "(10.0.2.2 działa tylko na emulatorze Android)."
+                    "Adres emulatora Android nie działa na prawdziwym telefonie — "
+                    "ustaw publiczny HTTPS backendu w Ustawieniach."
+                ).format(base)
+            elif "127.0.0.1" in base or "localhost" in base:
+                error = (
+                    "Brak połączenia z {}. "
+                    "Lokalny host jest niedostępny z tego urządzenia — "
+                    "ustaw osiągalny adres backendu (HTTPS) w Ustawieniach."
                 ).format(base)
             else:
                 error = (

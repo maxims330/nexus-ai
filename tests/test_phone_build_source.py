@@ -20,6 +20,15 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("/chat/stream", text)
         self.assertIn("_request_stream", text)
         self.assertIn("version_label", text)
+        # Theme imports must work when main.py is imported as a module.
+        self.assertIn('KV.replace("__main__", __name__)', text)
+        # Settings nav button must not stay permanently accent-colored.
+        self.assertRegex(
+            text,
+            r'text: "Ustawienia"[\s\S]{0,200}?background_color: C_PANEL',
+        )
+        # Emulator-only advice must not fire for plain localhost failures.
+        self.assertIn('elif "127.0.0.1" in base or "localhost" in base:', text)
 
     def test_zip_main_matches_phone_main_hash(self):
         self.assertTrue(ZIP_PATH.is_file())
