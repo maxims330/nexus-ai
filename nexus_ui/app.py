@@ -171,11 +171,26 @@ class NexusApp(NexusAppBase):
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
         memory_snapshot = list(self.memory[:50])
+        threading.Thread(target=self._capture_memory_background, args=(message,), daemon=True).start()
         threading.Thread(
             target=self._request_reply,
             args=(message, history_snapshot, memory_snapshot, settings_snapshot),
             daemon=True,
         ).start()
+
+    def _capture_memory_background(self, message: str) -> None:
+        """Conservative local extraction; never blocks the reply/model pipeline."""
+        try:
+            saved = self.memory_store.capture_user_message(message)
+            if saved:
+                Clock.schedule_once(lambda _dt: self._after_memory_capture(), 0)
+        except Exception:
+            import logging
+            logging.getLogger("NEXUS.memory").exception("Background memory capture failed")
+
+    def _after_memory_capture(self) -> None:
+        self.refresh_memory_cache()
+        self.persist()
 
     def _unlock_send(self) -> None:
         self.request_in_progress = False
@@ -197,6 +212,13 @@ class NexusApp(NexusAppBase):
             length = "short"
         elif thinking == "deep":
             length = "detailed"
+        # Local memory retrieval runs on this worker, never on the UI thread.
+        if hasattr(self, "memory_store"):
+            try:
+                memory_snapshot = self.memory_store.context_for(message, limit=12)
+            except Exception:
+                import logging
+                logging.getLogger("NEXUS.memory").exception("Memory retrieval failed")
         payload = {
             "message": message,
             "history": history_snapshot,
@@ -632,76 +654,103 @@ class NexusApp(NexusAppBase):
 
     def open_memory_manager(self) -> None:
         content = BoxLayout(orientation="vertical", padding=12, spacing=8)
+        search = Factory.NexusField(hint_text="Szukaj w pamięci...", multiline=False,
+                                    size_hint_y=None, height=dp(42))
+        content.add_widget(search)
         scroll = ScrollView(size_hint=(1, 1))
         list_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=6)
         list_box.bind(minimum_height=list_box.setter("height"))
         scroll.add_widget(list_box)
         content.add_widget(scroll)
-        popup = Factory.NexusPopup(title="Pamięć NEXUS", content=content, size_hint=(0.92, 0.75))
+        popup = Factory.NexusPopup(title="Pamięć długoterminowa", content=content,
+                                   size_hint=(0.94, 0.78))
 
-        def refresh():
+        def refresh(*_args):
             list_box.clear_widgets()
-            if not self.memory:
-                list_box.add_widget(Label(text="Brak zapisanych informacji.", size_hint_y=None, height=40))
-            for i, item in enumerate(self.memory):
-                row = BoxLayout(size_hint_y=None, height=40, spacing=6)
-                lab = Label(text=str(item)[:80], size_hint_x=0.7, halign="left", text_size=(None, None))
-                lab.bind(size=lambda w, s: setattr(w, "text_size", (s[0], None)))
-                edit = Factory.NexusButton(text="Edytuj", size_hint_x=0.15)
-                delete = Factory.NexusButton(text="Usuń", size_hint_x=0.15)
-                edit.bind(on_release=lambda _b, idx=i: edit_memory(idx))
-                delete.bind(on_release=lambda _b, idx=i: delete_memory(idx))
-                row.add_widget(lab)
+            query = search.text.strip()
+            rows = self.memory_store.search(query, 100) if query else self.memory_store.list(100)
+            if not rows:
+                list_box.add_widget(Label(
+                    text="Nie ma jeszcze pasujących wspomnień. NEXUS zapamiętuje ważne informacje z rozmów.",
+                    size_hint_y=None, height=dp(58), color=self.c_muted
+                ))
+            for item in rows:
+                row = BoxLayout(size_hint_y=None, height=dp(66), spacing=dp(6))
+                label = Label(
+                    text="[{}] {}".format(item["category"], item["content"]),
+                    size_hint_x=0.72, color=self.c_text, halign="left", valign="middle",
+                    font_size="11sp"
+                )
+                label.bind(size=lambda widget, size: setattr(widget, "text_size", (size[0], None)))
+                edit = Factory.NexusButton(text="Edytuj", size_hint_x=None, width=dp(62))
+                delete = Factory.NexusButton(text="Usuń", size_hint_x=None, width=dp(54))
+                edit.bind(on_release=lambda _b, record=dict(item): edit_memory(record))
+                delete.bind(on_release=lambda _b, mid=item["id"]: delete_memory(mid))
+                row.add_widget(label)
                 row.add_widget(edit)
                 row.add_widget(delete)
                 list_box.add_widget(row)
 
-        def edit_memory(index=None):
-            is_new = index is None
-            field = Factory.NexusField(text="" if is_new else str(self.memory[index]), multiline=True)
-            form = BoxLayout(orientation="vertical", padding=10, spacing=8)
+        def edit_memory(record=None):
+            is_new = record is None
+            field = Factory.NexusField(
+                text="" if is_new else record["content"], multiline=True
+            )
+            form = BoxLayout(orientation="vertical", padding=dp(10), spacing=dp(8))
             form.add_widget(field)
-            actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-            save = Factory.NexusButton(text="Zapisz")
+            actions = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
+            save = Factory.NexusButton(text="Zapisz", accent=True)
             cancel = Factory.NexusButton(text="Anuluj")
             actions.add_widget(save)
             actions.add_widget(cancel)
             form.add_widget(actions)
             editor = Factory.NexusPopup(
-                title="Nowa informacja" if is_new else "Edytuj",
-                content=form,
-                size_hint=(0.9, 0.55),
+                title="Nowe wspomnienie" if is_new else "Edytuj wspomnienie",
+                content=form, size_hint=(0.92, 0.58)
             )
 
-            def save_item(*_):
-                value = field.text.strip()[:500]
-                if value:
-                    if is_new:
-                        if len(self.memory) >= 50:
-                            self.popup("Limit", "Maksymalnie 50 pozycji pamięci.")
-                            return
-                        self.memory.append(value)
-                    else:
-                        self.memory[index] = value
-                    self.persist()
-                    refresh()
+            def save_item(*_args):
+                value = field.text.strip()
+                if not value:
+                    self.popup("Pamięć", "Treść nie może być pusta.")
+                    return
+                if is_new:
+                    saved = self.memory_store.add(value, "note", "manual")
+                else:
+                    saved = self.memory_store.update(record["id"], value)
+                if not saved:
+                    self.popup("Pamięć", "Nie zapisano. Sprawdź treść lub czy nie zawiera danych wrażliwych.")
+                    return
+                self.refresh_memory_cache()
+                self.persist()
+                refresh()
                 editor.dismiss()
 
             save.bind(on_release=save_item)
             cancel.bind(on_release=editor.dismiss)
             editor.open()
 
-        def delete_memory(index):
-            del self.memory[index]
-            self.persist()
-            refresh()
+        def delete_memory(memory_id):
+            if self.memory_store.delete(memory_id):
+                self.refresh_memory_cache()
+                self.persist()
+                refresh()
 
-        add = Factory.NexusButton(text="Dodaj", size_hint_y=None, height=44)
-        close = Factory.NexusButton(text="Zamknij", size_hint_y=None, height=42)
+        actions = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
+        add = Factory.NexusButton(text="Dodaj")
+        export = Factory.NexusButton(text="Eksportuj")
+        close = Factory.NexusButton(text="Zamknij")
         add.bind(on_release=lambda *_: edit_memory())
+        export.bind(on_release=lambda *_: (
+            Clipboard.copy(self.memory_store.export_json()),
+            setattr(self.chat_screen, "status_text", "Eksport pamięci skopiowany")
+        ))
         close.bind(on_release=popup.dismiss)
-        content.add_widget(add)
-        content.add_widget(close)
+        actions.add_widget(add)
+        actions.add_widget(export)
+        actions.add_widget(close)
+        content.add_widget(actions)
+        search.bind(text=refresh)
         refresh()
         popup.open()
 
