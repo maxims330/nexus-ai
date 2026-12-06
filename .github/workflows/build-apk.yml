@@ -124,6 +124,26 @@ jobs:
           grep -q 'try_local_answer' main.py
           # 0.3.3 Android launch crash: module-level Window import must stay gone.
           ! grep -nE '^from kivy\.core\.window import Window|^import kivy\.core\.window' main.py
+          # AST-check that Window is imported only inside NexusApp.on_start().
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          tree = ast.parse(Path("main.py").read_text(encoding="utf-8"))
+          app = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "NexusApp")
+          start = next(node for node in app.body if isinstance(node, ast.FunctionDef) and node.name == "on_start")
+          deferred = any(
+              isinstance(node, ast.ImportFrom)
+              and node.module == "kivy.core.window"
+              and any(alias.name == "Window" for alias in node.names)
+              for node in ast.walk(start)
+          )
+          softinput = any(
+              isinstance(node, ast.Attribute) and node.attr == "softinput_mode"
+              for node in ast.walk(start)
+          )
+          assert deferred, "Window import must be deferred inside NexusApp.on_start()"
+          assert softinput, "on_start() must configure softinput_mode"
+          PY
           grep -q '_write_crash_log' main.py
           grep -q '_build_crash_screen' main.py
           grep -q 'def main():' main.py
@@ -226,8 +246,10 @@ jobs:
               "_build_crash_screen",
           ):
               assert needle in text, needle
-          # Softinput helper string must still be present (deferred import in on_start).
-          assert "from kivy.core.window import Window" in text
+          # Bytecode stores import module/name separately, not the original source statement.
+          # The AST check above proves the import is deferred; verify compiled markers.
+          assert "softinput_mode" in text
+          assert "below_target" in text
           identity = Path("nexus_build_identity.txt").read_text(encoding="utf-8")
           assert "git_sha=" in identity
           assert "main_sha256=" in identity
