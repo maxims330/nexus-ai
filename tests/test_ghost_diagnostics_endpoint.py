@@ -84,6 +84,19 @@ class GhostDiagnosticsEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["detail"], "Nieprawidłowe dane żądania.")
 
+    def test_diagnostics_rejects_oversized_evidence_entry(self):
+        with patch.dict(os.environ, {"NEXUS_API_KEY": "server-secret-value"}):
+            response = self.client.post(
+                "/ghost/diagnose",
+                headers={"X-Nexus-Api-Key": "server-secret-value"},
+                json={
+                    "summary": "Crash",
+                    "evidence": ["x" * 4001],
+                },
+            )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["detail"], "Nieprawidłowe dane żądania.")
+
     def test_diagnostics_uses_shared_rate_limit(self):
         with patch.dict(
             os.environ,
