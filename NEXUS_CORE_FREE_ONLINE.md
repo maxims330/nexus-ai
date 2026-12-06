@@ -5,7 +5,7 @@ NEXUS CORE działa po stronie backendu, nie w APK. Trzyma pulę darmowych modeli
 ## Dostawcy i zabezpieczenia kosztów
 
 - **Groq Free**: dozwolone są wyłącznie modele `openai/gpt-oss-120b`, `openai/gpt-oss-20b` i `qwen/qwen3.8-27b`. Konto musi pozostać na planie Free bez podpiętej metody płatności. Przejście na Developer wymaga dodania metody płatności.
-- **Cloudflare Workers AI Free**: dozwolone są wyłącznie `@cf/zai-org/glm-4.7-flash`, `@cf/google/gemma-4-26b-a4b-it` i `@cf/nvidia/nemotron-3-120b-a12b`. Plan Workers Free obejmuje 10 000 Neurons dziennie. Po przekroczeniu limitu żądania mają być odrzucane, a nie przełączane na płatne rozliczenie.
+- **Cloudflare Workers AI Free**: dozwolone są wyłącznie `@cf/zai-org/glm-4.7-flash`, `@cf/google/gemma-4-26b-a4b-it` i `@cf/mistralai/mistral-small-3.1-24b-instruct` (zastępuje wycofany `@cf/nvidia/nemotron-3-120b-a12b`). Plan Workers Free obejmuje 10 000 Neurons dziennie. Po przekroczeniu limitu żądania mają być odrzucane, a nie przełączane na płatne rozliczenie.
 - **OpenRouter** jest opcjonalny: kod przyjmuje wyłącznie `:free` lub `openrouter/free`. Darmowe warianty mają wspólny limit dzienny i limit na minutę. Polityka prywatności zależy od modelu i jego dostawcy, dlatego nie dodajemy go do domyślnej konfiguracji rozmów osobistych bez sprawdzenia warunków konkretnego modelu.
 
 SambaNova zostało usunięte z listy produkcyjnej, ponieważ ich dokumentacja określa udostępniane modele jako Preview do testów i eksperymentów. Mistral nie jest dozwolony, bo darmowy dostęp do API nie został wystarczająco potwierdzony. Gemini wymaga osobnego adaptera i nie jest obecnie obsługiwane.
@@ -63,10 +63,10 @@ NEXUS_FREE_MODELS='[
     "timeout_seconds": 30
   },
   {
-    "name": "cloudflare-nemotron",
+    "name": "cloudflare-mistral",
     "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
     "api_key_env": "CLOUDFLARE_API_TOKEN",
-    "model": "@cf/nvidia/nemotron-3-120b-a12b",
+    "model": "@cf/mistralai/mistral-small-3.1-24b-instruct",
     "free_tier_only": true,
     "timeout_seconds": 35
   }
