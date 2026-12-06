@@ -1,4 +1,4 @@
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 import json
 import os
@@ -52,6 +52,8 @@ DEFAULT_SETTINGS = {
     "language": "Polski",
     "response_length": "Normalna",
     "creativity": "Zbalansowana",
+    # Dokładny = synteza z kilku modeli (cel NEXUS); Szybki = 1 hedged model.
+    "answer_quality": "Dokładny",
     "streaming_enabled": True,
     "show_provenance": True,
     "show_suggestions": True,
@@ -80,6 +82,11 @@ _CREATIVITY_HINTS = {
     "Precyzyjna": "Bądź precyzyjny i ostrożny; unikaj spekulacji.",
     "Zbalansowana": "Balansuj precyzję z naturalnym stylem.",
     "Kreatywna": "Możesz być bardziej kreatywny i obrazowy, nadal trzymając się faktów.",
+}
+_QUALITY_VALUES = ("Szybki", "Dokładny")
+_QUALITY_API = {
+    "Szybki": "fast",
+    "Dokładny": "precise",
 }
 _LANGUAGE_HINTS = {
     "Polski": "Zawsze odpowiadaj po polsku.",
@@ -775,6 +782,17 @@ KV = r"""
                     id: creativity
                     text: "Zbalansowana"
                     values: ("Precyzyjna", "Zbalansowana", "Kreatywna")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                FieldLabel:
+                    text: "Dokładność AI (wiele modeli → synteza)"
+                Spinner:
+                    id: answer_quality
+                    text: "Dokładny"
+                    values: ("Szybki", "Dokładny")
                     size_hint_y: None
                     height: dp(42)
                     background_normal: ""
@@ -1502,6 +1520,9 @@ class NexusApp(App):
             "response_length", DEFAULT_SETTINGS["response_length"]
         )
         ids.creativity.text = self.settings.get("creativity", DEFAULT_SETTINGS["creativity"])
+        ids.answer_quality.text = self.settings.get(
+            "answer_quality", DEFAULT_SETTINGS["answer_quality"]
+        )
         ids.context_messages.text = str(
             self.settings.get("context_messages", DEFAULT_SETTINGS["context_messages"])
         )
@@ -1542,6 +1563,7 @@ class NexusApp(App):
             "language",
             "response_length",
             "creativity",
+            "answer_quality",
             "streaming_enabled",
             "show_provenance",
             "show_suggestions",
@@ -1608,6 +1630,11 @@ class NexusApp(App):
             ),
             "creativity": (
                 ids.creativity.text if ids.creativity.text in _CREATIVITY_HINTS else "Zbalansowana"
+            ),
+            "answer_quality": (
+                ids.answer_quality.text
+                if ids.answer_quality.text in _QUALITY_API
+                else "Dokładny"
             ),
             "context_messages": context,
             "streaming_enabled": self._spinner_bool(ids.streaming_enabled.text, True),
@@ -2021,12 +2048,16 @@ class NexusApp(App):
             and clean_history[-1].get("content") == (message or "").strip()[:4000]
         ):
             clean_history = clean_history[:-1]
+        quality_label = self.settings.get(
+            "answer_quality", DEFAULT_SETTINGS["answer_quality"]
+        )
         return {
             "message": message,
             "history": clean_history,
             "assistant_name": self.settings.get("assistant_name", "NEXUS"),
             "personality": self.settings.get("personality", DEFAULT_SETTINGS["personality"]),
             "custom_instructions": self._compose_instructions(),
+            "quality": _QUALITY_API.get(quality_label, "precise"),
         }
 
     def _request_reply(self, message):

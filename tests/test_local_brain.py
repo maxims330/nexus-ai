@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeNexusCore:
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
         return {
             "answer": "SHOULD_NOT_CALL_PROVIDER",
             "models_used": ["groq"],
@@ -44,9 +44,9 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(quota)
         self.assertIn("429", quota["answer"])
 
-        diag = try_local_answer("nexus diag", app_version="0.3.0")
+        diag = try_local_answer("nexus diag", app_version="0.3.1")
         self.assertIsNotNone(diag)
-        self.assertIn("0.3.0", diag["answer"])
+        self.assertIn("0.3.1", diag["answer"])
 
         unique = try_local_answer("co jest unikalne")
         self.assertIsNotNone(unique)

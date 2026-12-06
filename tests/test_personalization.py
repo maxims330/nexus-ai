@@ -51,8 +51,18 @@ class PersonalizationUnitTests(unittest.TestCase):
         self.phone.sync_module_colors("Crimson Night")
 
     def test_default_settings_include_personalization_keys(self):
-        for key in ("theme", "font_size", "speech_form", "speech_pace", "emoji_style"):
+        for key in (
+            "theme",
+            "font_size",
+            "speech_form",
+            "speech_pace",
+            "emoji_style",
+            "answer_quality",
+        ):
             self.assertIn(key, self.phone.DEFAULT_SETTINGS)
+        self.assertEqual(self.phone.DEFAULT_SETTINGS["answer_quality"], "Dokładny")
+        self.assertEqual(self.phone._QUALITY_API["Dokładny"], "precise")
+        self.assertEqual(self.phone._QUALITY_API["Szybki"], "fast")
 
     def test_compose_instructions_includes_speech_personalization(self):
         app = self.phone.NexusApp.__new__(self.phone.NexusApp)
@@ -82,6 +92,7 @@ class PersonalizationUnitTests(unittest.TestCase):
         self.assertIn("id: theme", text)
         self.assertIn("id: chat_font_size", text)
         self.assertIn("id: speech_form", text)
+        self.assertIn("id: answer_quality", text)
         self.assertIn("id: models_status", text)
         self.assertIn("app.c_accent", text)
         self.assertIn("app.bubble_font", text)

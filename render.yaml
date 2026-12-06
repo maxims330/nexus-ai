@@ -21,6 +21,8 @@ services:
         sync: false
       - key: CLOUDFLARE_API_TOKEN
         sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
       - key: NEXUS_JUDGE_PROVIDER
         value: groq-oss-120b
       - key: NEXUS_RACE_SIZE

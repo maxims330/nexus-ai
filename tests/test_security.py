@@ -10,7 +10,7 @@ from backend.security import _RATE_EVENTS, _client_key, enforce_rate_limit
 
 
 class FakeNexusCore:
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
         return {
             "answer": "ok",
             "models_used": ["groq"],

@@ -22,7 +22,7 @@ from backend.security import (
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
 from nexus_core.local_brain import try_local_answer
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 
 app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
 
@@ -73,6 +73,8 @@ class ChatRequest(BaseModel):
     assistant_name: str = Field(default="NEXUS", min_length=1, max_length=32)
     personality: str = Field(default="Przyjazny i konkretny", max_length=80)
     custom_instructions: str = Field(default="", max_length=2000)
+    # fast = hedged first-wins; precise = multi-model parallel + synthesis
+    quality: str = Field(default="fast", max_length=32)
 
 
 class ModelAnswer(BaseModel):
@@ -139,6 +141,11 @@ def capabilities():
         "chat": True,
         "nexus_core": True,
         "multi_model_synthesis": True,
+        "quality_modes": ["fast", "precise"],
+        "quality_note": (
+            "quality=precise uruchamia kilka modeli równolegle i syntezuje "
+            "najlepszą odpowiedź (więcej darmowego limitu)."
+        ),
         "free_model_pool": True,
         "free_models": pool["models"],
         "free_models_count": pool["models_count"],
@@ -226,11 +233,16 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
         body.assistant_name, body.personality, body.custom_instructions
     )
 
+    quality = (body.quality or "fast").strip().lower()
+    if quality not in {"fast", "precise", "dokladny", "dokładny", "accurate", "synteza"}:
+        quality = "fast"
+
     try:
         result = await nexus.answer(
             body.message,
             context=context,
             instructions=instructions,
+            quality=quality,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Nieprawidłowe żądanie czatu.") from exc
@@ -299,9 +311,14 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
             yield _sse("final", response.model_dump())
             return
 
+        quality = (body.quality or "fast").strip().lower()
+        if quality in {"precise", "dokladny", "dokładny", "accurate", "synteza"}:
+            providers_msg = "Tryb dokładny — zbieram odpowiedzi z kilku modeli"
+        else:
+            providers_msg = "Hedged free models — szukam najszybszego"
         yield _sse(
             "status",
-            {"phase": "providers", "message": "Hedged free models — szukam najszybszego"},
+            {"phase": "providers", "message": providers_msg},
         )
         if await request.is_disconnected():
             return

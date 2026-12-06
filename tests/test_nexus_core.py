@@ -363,6 +363,70 @@ class NexusCoreTests(unittest.TestCase):
         core = NexusCore(providers, judge_provider="groq-oss-120b")
         self.assertEqual(len(core.providers), 6)
 
+    def test_accepts_openrouter_free_models(self):
+        providers = [
+            ProviderConfig(
+                "openrouter-free",
+                "https://openrouter.ai/api/v1",
+                "k",
+                "openrouter/free",
+            ),
+            ProviderConfig(
+                "openrouter-llama",
+                "https://openrouter.ai/api/v1",
+                "k",
+                "meta-llama/llama-3.3-70b-instruct:free",
+            ),
+        ]
+        core = NexusCore(providers)
+        self.assertEqual(len(core.providers), 2)
+
+    def test_precise_quality_launches_parallel_and_synthesizes(self):
+        core = NexusCore(
+            [self.provider("one"), self.provider("two"), self.provider("three")],
+            race_size=2,
+            hedge_delay_seconds=5,
+            extra_answer_wait_seconds=0,
+            min_answers_before_synthesis=1,
+            cache_ttl_seconds=0,
+        )
+        called = []
+
+        def fake_chat(provider, messages, max_tokens):
+            called.append(provider.name)
+            if "modułem syntezy" in messages[0]["content"].lower():
+                return "Synteza z kilku modeli"
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Pytanie dokładne", quality="precise"))
+        self.assertEqual(result["answer"], "Synteza z kilku modeli")
+        self.assertEqual(result["mode"], "precise_synthesize")
+        self.assertEqual(result["quality"], "precise")
+        self.assertGreaterEqual(len(result["models_used"]), 2)
+        # Parallel launch: more than one provider called (models + judge).
+        self.assertGreaterEqual(len(called), 3)
+        self.assertGreaterEqual(len(set(called)), 2)
+
+    def test_precise_and_fast_use_separate_cache_keys(self):
+        core = NexusCore(
+            [self.provider("only")],
+            race_size=1,
+            cache_ttl_seconds=60,
+        )
+        calls = {"n": 0}
+
+        def fake_chat(provider, messages, max_tokens):
+            calls["n"] += 1
+            return "Odpowiedź " + str(calls["n"])
+
+        core._chat_completion = fake_chat
+        fast = asyncio.run(core.answer("To samo", quality="fast"))
+        precise = asyncio.run(core.answer("To samo", quality="precise"))
+        self.assertEqual(fast["answer"], "Odpowiedź 1")
+        self.assertEqual(precise["answer"], "Odpowiedź 2")
+        self.assertEqual(calls["n"], 2)
+
     def test_synthesis_fallback_uses_judge_not_the_longest_answer(self):
         core = NexusCore(
             [self.provider("one"), self.provider("two")],

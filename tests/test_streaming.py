@@ -34,7 +34,7 @@ def parse_sse(body: str):
 
 
 class FakeNexusCore:
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
         return {
             "answer": "Streaming działa poprawnie w NEXUS.",
             "models_used": ["groq"],
@@ -45,7 +45,7 @@ class FakeNexusCore:
 
 
 class BoomCore:
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
         raise NexusCoreError("provider body gsk_supersecretvalue")
 
 
@@ -54,7 +54,7 @@ class SlowCore:
         self.started = asyncio.Event()
         self.cancelled = False
 
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
         self.started.set()
         try:
             await asyncio.sleep(30)

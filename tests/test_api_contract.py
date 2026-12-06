@@ -9,7 +9,7 @@ from backend.security import _RATE_EVENTS
 
 
 class FakeNexusCore:
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
         return {
             "answer": "Odpowiedź kontraktowa",
             "models_used": ["groq"],
@@ -58,6 +58,7 @@ class ApiContractTests(unittest.TestCase):
                     "assistant_name": "NEXUS",
                     "personality": "Przyjazny i konkretny",
                     "custom_instructions": "",
+                    "quality": "precise",
                 },
             )
         self.assertEqual(response.status_code, 200)
@@ -66,6 +67,11 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(payload["reply"], "Odpowiedź kontraktowa")
         self.assertTrue(payload["errors"])
         self.assertNotIn("gsk_secret_value", payload["errors"][0]["error"])
+
+    def test_capabilities_advertise_quality_modes(self):
+        payload = self.client.get("/capabilities").json()
+        self.assertTrue(payload.get("multi_model_synthesis"))
+        self.assertEqual(payload.get("quality_modes"), ["fast", "precise"])
 
     def test_chat_without_configuration_returns_503(self):
         with patch("backend.app.get_nexus_core", side_effect=ValueError("missing")):

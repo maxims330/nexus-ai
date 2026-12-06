@@ -10,8 +10,8 @@ class RepoConfigTests(unittest.TestCase):
     def test_versions_match_and_android_sdk_is_pinned(self):
         spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
         app = (ROOT / "backend" / "app.py").read_text(encoding="utf-8")
-        self.assertIn("version = 0.3.0", spec)
-        self.assertIn('APP_VERSION = "0.3.0"', app)
+        self.assertIn("version = 0.3.1", spec)
+        self.assertIn('APP_VERSION = "0.3.1"', app)
         self.assertIn("package.domain = app.nexusai", spec)
         self.assertIn("android.skip_update = True", spec)
         self.assertIn("source.exclude_dirs = backend,nexus_core,nexus_ghost,tests,.github,.buildozer,.venv,scripts,_nexus_source", spec)
@@ -34,6 +34,7 @@ class RepoConfigTests(unittest.TestCase):
             "NEXUS_FREE_MODELS",
             "GROQ_API_KEY",
             "CLOUDFLARE_API_TOKEN",
+            "OPENROUTER_API_KEY",
             "NEXUS_JUDGE_PROVIDER",
             "NEXUS_SOFT_DEADLINE_SECONDS",
             "NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS",
@@ -61,6 +62,7 @@ class RepoConfigTests(unittest.TestCase):
             "NEXUS_ANSWER_CACHE_TTL_SECONDS",
             "GROQ_API_KEY",
             "CLOUDFLARE_API_TOKEN",
+            "OPENROUTER_API_KEY",
             "NEXUS_API_KEY",
             "NEXUS_RATE_LIMIT_PER_MINUTE",
             "NEXUS_TRUST_PROXY",
@@ -68,6 +70,8 @@ class RepoConfigTests(unittest.TestCase):
             self.assertRegex(example, re.compile(r"^{}=".format(key), re.M))
         self.assertIn("groq-oss-20b", example)
         self.assertIn("cloudflare-mistral", example)
+        self.assertIn("openrouter-free", example)
+        self.assertIn("openrouter/free", example)
         self.assertIn("NEXUS_RACE_SIZE=2", example)
         self.assertIn("NEXUS_HEDGE_DELAY_SECONDS=1.2", example)
         self.assertNotIn("OPENAI_API_KEY", example)

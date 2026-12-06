@@ -12,7 +12,7 @@ class FakeNexusCore:
     def __init__(self):
         self.call = None
 
-    async def answer(self, question, *, context="", instructions=""):
+    async def answer(self, question, *, context="", instructions="", quality="fast"):
         self.call = {
             "question": question,
             "context": context,
