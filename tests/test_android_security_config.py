@@ -43,6 +43,16 @@ class TestAndroidSecurityConfig(unittest.TestCase):
         self.assertIn("FLAG_GRANT_READ_URI_PERMISSION", source)
         self.assertIn("activity.unbind(on_activity_result=_on_activity_result)", source)
 
+
+    def test_server_only_ghost_hand_package_is_excluded_from_apk(self):
+        spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
+        exclude_line = next(
+            line for line in spec.splitlines()
+            if line.strip().startswith("source.exclude_dirs")
+        )
+        excluded = {item.strip() for item in exclude_line.split("=", 1)[1].split(",")}
+        self.assertIn("nexus_ghost", excluded)
+
     def test_placeholder_exc_note_removed(self):
         self.assertFalse((ROOT / "nexus_core" / "_exc_fix_note.txt").exists())
 

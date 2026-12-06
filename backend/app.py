@@ -2,12 +2,14 @@ from functools import lru_cache
 import logging
 import os
 import re
+import hmac
 import subprocess
 from datetime import datetime, timezone
 from typing import Any, Literal
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from backend.attachments import build_user_content, sanitize_attachments
@@ -19,6 +21,26 @@ from nexus_ghost.sessions import get_session_manager
 
 app = FastAPI(title="NEXUS AI Backend", version="0.5.0")
 logger = logging.getLogger("nexus.backend")
+
+def _client_auth_error(provided_token: str | None):
+    expected = os.environ.get("NEXUS_CLIENT_TOKEN", "").strip()
+    if len(expected) < 32:
+        return 503, "Token klienta na serwerze nie jest skonfigurowany lub jest zbyt krótki."
+    provided = (provided_token or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        return 401, "Brak lub nieprawidłowy token klienta NEXUS."
+    return None
+
+
+@app.middleware("http")
+async def enforce_client_auth(request: Request, call_next):
+    if request.url.path in {"/chat", "/models", "/ghost/session"}:
+        failure = _client_auth_error(request.headers.get("x-nexus-client-token"))
+        if failure:
+            status_code, detail = failure
+            code = "client_auth_not_configured" if status_code == 503 else "invalid_client_token"
+            return JSONResponse(status_code=status_code, content={"detail": detail, "code": code})
+    return await call_next(request)
 
 _PROVIDER_ERROR_LOG_MAX = 400
 
@@ -94,6 +116,7 @@ class ChatRequest(BaseModel):
     custom_instructions: str = Field(default="", max_length=2000)
     preferred_model: str = Field(default="auto", max_length=160)
     response_length: Literal["short", "balanced", "detailed"] = "balanced"
+    multi_brain: bool = False
     attachments: list[ChatAttachment] = Field(default_factory=list, max_length=3)
     diagnostics: str = Field(default="", max_length=20000)
 
@@ -198,6 +221,7 @@ def health():
         "service": "nexus-ai",
         "engine": "NEXUS CORE",
         "api_version": app.version,
+        "client_auth_configured": len(os.environ.get("NEXUS_CLIENT_TOKEN", "").strip()) >= 32,
     }
     payload.update(_core_status())
     payload.update(_ghost_hand_status())
@@ -399,6 +423,7 @@ async def chat(body: ChatRequest):
             preferred_model=body.preferred_model,
             response_length=body.response_length,
             user_content_override=user_content,
+            multi_brain=body.multi_brain,
         )
     except NexusCoreError as exc:
         safe = sanitize_provider_error_for_log(str(exc))

@@ -1,5 +1,9 @@
+import os
+import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 from nexus_ghost.sessions import SessionManager
@@ -63,6 +67,63 @@ class SecurityTests(unittest.TestCase):
         c2 = GhostHandController(self.tmp, session, store2)
         self.assertEqual(c2.confirmed_plan_id, plan["plan_id"])
 
+    def test_worktree_preflight_compiles_without_running_tests(self):
+        wt = self.tmp / "worktree"
+        (wt / "tests").mkdir(parents=True)
+        (wt / "tests" / "test_ghost_hand_safe.py").write_text(
+            "import unittest\\nclass T(unittest.TestCase):\\n    def test_ok(self): self.assertTrue(True)\\n"
+        )
+        ctrl = GhostHandController(self.tmp, "isolated-test-session", self.store)
+        ctrl.worktree_path = wt
+        seen = {}
+        commands = []
+
+        def fake_run(args, **kwargs):
+            commands.append(list(args))
+            seen.update(kwargs.get("env") or {})
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        secret_env = {
+            "NEXUS_GITHUB_TOKEN": "github-secret",
+            "NEXUS_CLIENT_TOKEN": "client-secret",
+            "OPENROUTER_API_KEY": "provider-secret",
+            "GROQ_API_KEY": "groq-secret",
+        }
+        with patch.dict(os.environ, secret_env):
+            with patch("nexus_ghost.controller.subprocess.run", side_effect=fake_run):
+                result = ctrl.run_tests_in_worktree()
+
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["status"], "preflight_passed")
+        self.assertEqual(len(commands), 1)
+        self.assertIn("compileall", commands[0])
+        self.assertNotIn("unittest", commands[0])
+        for key in secret_env:
+            self.assertNotIn(key, seen)
+        self.assertNotIn("PYTHONPATH", seen)
+
+    def test_publish_rejects_symlink_escaping_worktree(self):
+        repo = self.tmp / "publish-worktree"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-b", "ghost-hand-12345678"], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+        (repo / "nexus_ui").mkdir()
+        outside = self.tmp / "outside.txt"
+        outside.write_text("outside", encoding="utf-8")
+        (repo / "nexus_ui" / "escape").symlink_to(outside)
+        ctrl = GhostHandController(self.tmp, "publish-symlink-session", self.store)
+        ctrl.worktree_path = repo
+        ctrl.worktree_branch = "ghost-hand-12345678"
+        ctrl.operation_status = "preflight_passed"
+        ctrl.patch_applied_this_operation = True
+        with patch.dict(os.environ, {
+            "NEXUS_GITHUB_TOKEN": "test-token",
+            "NEXUS_GITHUB_REPOSITORY": "maxims330/nexus-ai",
+        }):
+            result = ctrl.publish_worktree()
+        self.assertFalse(result["published"])
+        self.assertIn("dowiązanie symboliczne", result["error"])
     def test_manager_uses_env_path(self):
         import os
         os.environ["NEXUS_GHOST_DB_PATH"] = str(self.db)

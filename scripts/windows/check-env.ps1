@@ -91,11 +91,11 @@ function Test-EnvPresent {
     return -not [string]::IsNullOrWhiteSpace($val)
 }
 
-$keyPresent = (Test-EnvPresent -Name "OPENROUTER_API_KEY") -or (Test-EnvPresent -Name "GROQ_API_KEY")
+$keyPresent = Test-EnvPresent -Name "OPENROUTER_API_KEY"
 $modelsPresent = Test-EnvPresent -Name "NEXUS_FREE_MODELS"
 
 if ($keyPresent) {
-    Write-Host "  OK: wykryto klucz providera (OPENROUTER_API_KEY lub GROQ_API_KEY)" -ForegroundColor Green
+    Write-Host "  OK: wykryto OPENROUTER_API_KEY" -ForegroundColor Green
 }
 else {
     Write-Host "  BRAK klucza w biezacej sesji PowerShell." -ForegroundColor Yellow
@@ -118,10 +118,14 @@ try {
     Write-Host "  OK: backend odpowiada (HTTP $($resp.StatusCode))" -ForegroundColor Green
 
     $coreReady = $null
+    $clientAuthConfigured = $null
     try {
         $json = $resp.Content | ConvertFrom-Json
         if ($null -ne $json.core_ready) {
             $coreReady = [bool]$json.core_ready
+        }
+        if ($null -ne $json.client_auth_configured) {
+            $clientAuthConfigured = [bool]$json.client_auth_configured
         }
     }
     catch {
@@ -138,6 +142,15 @@ try {
     else {
         Write-Host "  UWAGA: core_ready = false - brak poprawnej konfiguracji modeli w procesie uvicorn." -ForegroundColor Yellow
         Write-Host "  Zatrzymaj backend i uruchom ponownie przez start-backend.ps1." -ForegroundColor Yellow
+    }
+    if ($null -eq $clientAuthConfigured) {
+        Write-Host "  UWAGA: nie udalo sie odczytac client_auth_configured z /health." -ForegroundColor Yellow
+    }
+    elseif ($clientAuthConfigured) {
+        Write-Host "  OK: backend wymaga prywatnego tokenu klienta (ustaw go tez w aplikacji)." -ForegroundColor Green
+    }
+    else {
+        Write-Host "  BRAK NEXUS_CLIENT_TOKEN w backendzie. Uruchom ponownie start-backend.ps1." -ForegroundColor Yellow
     }
 }
 catch {

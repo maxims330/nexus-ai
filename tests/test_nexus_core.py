@@ -8,18 +8,27 @@ class NexusCoreTests(unittest.TestCase):
     def provider(self, name="test"):
         return ProviderConfig(
             name=name,
-            base_url="https://api.groq.com/openai/v1",
+            base_url="https://openrouter.ai/api/v1",
             api_key="test-key",
-            model="openai/gpt-oss-20b",
+            model="openrouter/free",
             free_tier_only=True,
         )
+
+
+    def test_rejects_groq_even_when_marked_free_tier(self):
+        groq = ProviderConfig(
+            "groq", "https://api.groq.com/openai/v1", "key",
+            "openai/gpt-oss-20b", free_tier_only=True,
+        )
+        with self.assertRaisesRegex(ValueError, "allowlist"):
+            NexusCore([groq])
 
     def test_rejects_unapproved_host(self):
         bad = ProviderConfig("bad", "https://example.com/v1", "key", "model")
         with self.assertRaises(ValueError):
             NexusCore([bad])
 
-    def test_accepts_gemini_openai_compatible_endpoint(self):
+    def test_rejects_paid_gemini_endpoint(self):
         gemini = ProviderConfig(
             "gemini",
             "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -27,11 +36,11 @@ class NexusCoreTests(unittest.TestCase):
             "gemini-2.0-flash",
             free_tier_only=False,
         )
-        self.assertEqual(NexusCore([gemini]).providers[0].name, "gemini")
-
+        with self.assertRaises(ValueError):
+            NexusCore([gemini])
     def test_rejects_insecure_http_endpoint(self):
         bad = ProviderConfig(
-            "insecure", "http://api.groq.com/openai/v1", "key", "model"
+            "insecure", "http://openrouter.ai/api/v1", "key", "model"
         )
         with self.assertRaises(ValueError):
             NexusCore([bad])
@@ -43,22 +52,18 @@ class NexusCoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             NexusCore([bad])
 
-    def test_rejects_paid_or_unknown_groq_model(self):
-        bad = ProviderConfig(
-            "groq-paid", "https://api.groq.com/openai/v1", "key", "llama-3.3-70b-versatile"
-        )
-        with self.assertRaises(ValueError):
-            NexusCore([bad])
 
-    def test_accepts_verified_cloudflare_free_model(self):
+
+    def test_rejects_quota_based_cloudflare_free_tier(self):
         cloudflare = ProviderConfig(
             "cloudflare",
             "https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1",
             "token",
             "@cf/zai-org/glm-4.7-flash",
+            free_tier_only=True,
         )
-        self.assertEqual(NexusCore([cloudflare]).providers[0].name, "cloudflare")
-
+        with self.assertRaises(ValueError):
+            NexusCore([cloudflare])
     def test_rejects_placeholder_cloudflare_account_id(self):
         bad = ProviderConfig(
             "cloudflare",
@@ -91,36 +96,12 @@ class NexusCoreTests(unittest.TestCase):
 
     def test_rejects_provider_not_marked_free_on_free_host(self):
         bad = ProviderConfig(
-            "groq", "https://api.groq.com/openai/v1", "key", "openai/gpt-oss-20b",
+            "openrouter", "https://openrouter.ai/api/v1", "key", "openrouter/free",
             free_tier_only=False,
         )
         with self.assertRaises(ValueError):
             NexusCore([bad])
 
-    def test_parallel_answers_and_synthesis_preserve_context(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
-        calls = []
-
-        def fake_chat(provider, messages, max_tokens):
-            calls.append((provider.name, messages))
-            system = messages[0]["content"].lower()
-            if "połączyć odpowiedzi kilku modeli" in system or "odpowiedzi modeli" in system:
-                return "Wspólna odpowiedź"
-            return "Odpowiedź " + provider.name
-
-        core._chat_completion = fake_chat
-        result = asyncio.run(core.answer(
-            "Porównaj szczegółowo dwa rozwiązania na podstawie kontekstu.",
-            context="user: poprzednia wiadomość",
-            instructions="Odpowiadaj krótko",
-        ))
-        self.assertEqual(result["answer"], "Wspólna odpowiedź")
-        self.assertEqual(set(result["models_used"]), {"one", "two"})
-        self.assertEqual(result["synthesis_model"], "one")
-        self.assertEqual(len(calls), 3)
-        self.assertIn("poprzednia wiadomość", calls[0][1][1]["content"])
-        self.assertIn("Odpowiadaj krótko", calls[0][1][0]["content"])
-        self.assertIn("poprzednia wiadomość", calls[-1][1][1]["content"])
 
     def test_system_prompt_is_instructions_without_duplicate_wrapper(self):
         core = NexusCore([self.provider("one")])
@@ -170,25 +151,6 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(result["models_used"], ["one"])
         self.assertIsNone(result["synthesis_model"])
 
-    def test_explicit_deep_analysis_keeps_multi_model_synthesis(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
-        calls = []
-
-        def fake_chat(provider, messages, max_tokens):
-            calls.append(provider.name)
-            system = messages[0]["content"].lower()
-            if "połączyć odpowiedzi kilku modeli" in system:
-                return "Wspólna analiza"
-            return "Analiza " + provider.name
-
-        core._chat_completion = fake_chat
-        result = asyncio.run(core.answer(
-            "Porównaj szczegółowo zalety i wady dwóch rozwiązań."
-        ))
-
-        self.assertEqual(len(calls), 3)
-        self.assertEqual(result["answer"], "Wspólna analiza")
-        self.assertEqual(set(result["models_used"]), {"one", "two"})
 
     def test_quick_path_pairs_results_only_with_selected_providers(self):
         core = NexusCore([self.provider("alpha"), self.provider("beta"), self.provider("gamma")])
@@ -207,48 +169,7 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(len(result["model_answers"]), 1)
         self.assertEqual(result["errors"], [])
 
-    def test_synthesis_failure_falls_back_to_best_worker_answer(self):
-        core = NexusCore(
-            [self.provider("one"), self.provider("two")],
-            judge_provider="one",
-        )
 
-        def fake_chat(provider, messages, max_tokens):
-            system = messages[0]["content"].lower()
-            if "połączyć odpowiedzi kilku modeli" in system:
-                raise NexusCoreError("judge down")
-            if provider.name == "one":
-                return "Krótka dobra odpowiedź"
-            return "Bardzo długa odpowiedź workera dwa która nie powinna wygrać fallbacku tylko dlatego że jest dłuższa"
-
-        core._chat_completion = fake_chat
-        result = asyncio.run(core.answer("Przeanalizuj szczegółowo to pytanie i wskaż najlepsze rozwiązanie."))
-
-        self.assertEqual(result["answer"], "Krótka dobra odpowiedź")
-        self.assertIsNone(result["synthesis_model"])
-        self.assertEqual(set(result["models_used"]), {"one", "two"})
-        self.assertTrue(
-            any(err.get("model") == "nexus-synthesis" for err in result["errors"])
-        )
-        self.assertNotIn("Nie udało się połączyć odpowiedzi", result["answer"])
-
-    def test_synthesis_empty_string_also_triggers_worker_fallback(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
-
-        def fake_chat(provider, messages, max_tokens):
-            system = messages[0]["content"].lower()
-            if "połączyć odpowiedzi kilku modeli" in system:
-                return "   "
-            return "Treść od " + provider.name
-
-        core._chat_completion = fake_chat
-        result = asyncio.run(core.answer("Porównaj szczegółowo te dwa warianty i przygotuj wspólną analizę."))
-
-        self.assertTrue(result["answer"].startswith("Treść od "))
-        self.assertIsNone(result["synthesis_model"])
-        self.assertTrue(
-            any(err.get("model") == "nexus-synthesis" for err in result["errors"])
-        )
 
     def test_selected_model_uses_only_that_provider(self):
         core = NexusCore([self.provider("one"), self.provider("two")])
@@ -281,6 +202,76 @@ class NexusCoreTests(unittest.TestCase):
         core._chat_completion = fake_chat
         asyncio.run(core.answer("Wyjaśnij prosto.", response_length="short"))
         self.assertEqual(seen, [450])
+
+
+    def test_quick_chat_fails_over_when_primary_provider_is_down(self):
+        core = NexusCore([self.provider("primary"), self.provider("backup")])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            if provider.name == "primary":
+                raise NexusCoreError("primary unavailable")
+            return "Odpowiedź zapasowego modelu"
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Hej"))
+
+        self.assertEqual(calls, ["primary", "backup"])
+        self.assertEqual(result["answer"], "Odpowiedź zapasowego modelu")
+        self.assertEqual(result["models_used"], ["backup"])
+        self.assertEqual(result["errors"][0]["model"], "primary")
+
+    def test_image_request_uses_only_vision_capable_provider(self):
+        primary = self.provider("text-only")
+        vision = ProviderConfig(
+            name="vision",
+            base_url="https://openrouter.ai/api/v1",
+            api_key="test-key",
+            model="google/gemma-4-26b-a4b-it:free",
+            free_tier_only=True,
+            supports_vision=True,
+        )
+        core = NexusCore([primary, vision])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            return "Na obrazie jest kot."
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer(
+            "Co jest na zdjęciu?",
+            user_content_override=[{"type": "text", "text": "Opisz obraz"}],
+        ))
+
+        self.assertEqual(calls, ["vision"])
+        self.assertEqual(result["models_used"], ["vision"])
+
+    def test_image_request_rejects_selected_non_vision_model(self):
+        core = NexusCore([self.provider("text-only")])
+        with self.assertRaises(NexusCoreError):
+            asyncio.run(core.answer(
+                "Co jest na zdjęciu?",
+                preferred_model="text-only",
+                user_content_override=[{"type": "text", "text": "Opisz obraz"}],
+            ))
+
+
+    def test_multi_brain_does_not_duplicate_calls_to_same_gateway(self):
+        core = NexusCore([self.provider("one"), self.provider("two")])
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Hej", multi_brain=True))
+
+        self.assertEqual(calls, ["one"])
+        self.assertEqual(result["models_used"], ["one"])
+        self.assertIsNone(result["synthesis_model"])
 
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])

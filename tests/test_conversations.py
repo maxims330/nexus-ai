@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from nexus_ui.conversations import ConversationStore, default_title_from_messages
+from nexus_ui.storage import load_json, save_json
 
 
 class TestConversations(unittest.TestCase):
@@ -50,6 +51,14 @@ class TestConversations(unittest.TestCase):
     def test_title_from_messages(self):
         title = default_title_from_messages([{"role": "user", "content": "Explain recursion"}])
         self.assertIn("Explain", title)
+
+
+    def test_json_persistence_leaves_valid_file_and_cleans_temp_file(self):
+        target = Path(self.tmp.name) / "settings.json"
+        payload = {"theme": "phantom", "assistant_name": "NEXUS"}
+        save_json(target, payload)
+        self.assertEqual(load_json(target, {}), payload)
+        self.assertEqual(list(Path(self.tmp.name).glob("settings.json.*.tmp")), [])
 
     def test_persist_reload(self):
         item = self.store.create(title="Persist me")

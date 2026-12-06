@@ -9,12 +9,18 @@ import requests
 from typing import Any, Callable, Dict, Optional, Tuple
 
 
-def get_or_refresh_session_token(base_url: str, current_token: Optional[str] = None) -> Optional[str]:
+def _client_headers(settings: Dict[str, Any]) -> Dict[str, str]:
+    token = str((settings or {}).get("client_token") or "").strip()
+    return {"X-NEXUS-Client-Token": token} if token else {}
+
+
+def get_or_refresh_session_token(base_url: str, current_token: Optional[str] = None, client_token: Optional[str] = None) -> Optional[str]:
     """Return a valid session token, refreshing if needed. Never logs the token."""
     if current_token and len(current_token) >= 32:
         return current_token
     try:
-        r = requests.post(base_url.rstrip("/") + "/ghost/session", timeout=15)
+        headers = {"X-NEXUS-Client-Token": str(client_token or "").strip()} if client_token else {}
+        r = requests.post(base_url.rstrip("/") + "/ghost/session", headers=headers, timeout=15)
         if r.status_code == 200:
             data = r.json()
             token = data.get("session_token")
@@ -41,7 +47,7 @@ def prepare_chat_payload(
     if not needs_ghost:
         return payload, None
 
-    token = get_or_refresh_session_token(base_url, settings.get("ghost_session_token"))
+    token = get_or_refresh_session_token(base_url, settings.get("ghost_session_token"), settings.get("client_token"))
     if not token:
         return payload, "Nie udało się uzyskać tokena sesji Ghost Hand. Spróbuj ponownie."
     payload["session_id"] = token
@@ -64,7 +70,8 @@ def handle_invalid_session_retry(
 
     Returns (response, error_message). Max one retry. Never leaks token.
     """
-    response = post_func(base_url + "/chat", json=payload, timeout=120)
+    headers = _client_headers(settings)
+    response = post_func(base_url + "/chat", json=payload, headers=headers, timeout=120)
     if response.status_code != 200:
         return response, None
     try:
@@ -77,7 +84,7 @@ def handle_invalid_session_retry(
 
     # Invalid session — refresh once
     settings.pop("ghost_session_token", None)
-    new_token = get_or_refresh_session_token(base_url, None)
+    new_token = get_or_refresh_session_token(base_url, None, settings.get("client_token"))
     if not new_token:
         return response, "Nie udało się odnowić sesji Ghost Hand."
     payload["session_id"] = new_token
@@ -87,7 +94,7 @@ def handle_invalid_session_retry(
     except Exception:
         return response, "Nie udało się zapisać nowego tokena sesji."
     try:
-        retry_response = post_func(base_url + "/chat", json=payload, timeout=120)
+        retry_response = post_func(base_url + "/chat", json=payload, headers=headers, timeout=120)
     except Exception as exc:
         return response, f"Ponowienie żądania nie powiodło się: {type(exc).__name__}"
 

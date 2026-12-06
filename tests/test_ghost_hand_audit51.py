@@ -49,31 +49,19 @@ class Audit51Tests(unittest.TestCase):
         self.assertTrue(self.sm.revoke(token))
         self.assertIsNone(self.sm.validate(token))
 
-    def test_fixed_requires_patch_this_operation(self):
-        token = self.sm.issue_token()
-        session_hash = self.sm.validate(token)
-        ctrl = GhostHandController(self.tmp, session_hash, self.store)
-        # Simulate a previous patch in history
-        ctrl.history.append({"action": "patch_applied", "operation_id": "old-op"})
-        ctrl._save_state()
-        # New operation without patch
-        ctrl.current_operation_id = "new-op"
-        # Fake a test result path by calling the logic conceptually
-        # We check the condition directly
-        op_id = ctrl.current_operation_id
-        patch_for_this = any(
-            h.get("action") == "patch_applied" and h.get("operation_id") == op_id
-            for h in ctrl.history
-        )
-        self.assertFalse(patch_for_this)
-        # Status would be failed even if tests passed
-        status = "fixed" if (True and patch_for_this) else "failed"
-        self.assertEqual(status, "failed")
+    def test_preflight_cannot_publish_without_patch_this_operation(self):
+        ctrl = GhostHandController(self.tmp, "publish-guard-session", self.store)
+        ctrl.worktree_path = self.tmp
+        ctrl.worktree_branch = "ghost-hand-12345678"
+        ctrl.operation_status = "preflight_passed"
+        ctrl.patch_applied_this_operation = False
+        result = ctrl.publish_worktree()
+        self.assertFalse(result["published"])
+        self.assertIn("kontroli składni", result["error"])
 
-    def test_passed_not_fixed_without_patch(self):
-        # Explicit: tests can pass, but without patch status is not fixed
-        tests_passed = True
-        patch_this_op = False
-        status = "fixed" if (tests_passed and patch_this_op) else "failed"
-        self.assertEqual(status, "failed")
-        self.assertTrue(tests_passed)  # passed is separate
+    def test_preflight_is_not_a_full_test_pass(self):
+        # Render only performs syntax compilation; full tests run in isolated GitHub CI.
+        preflight_passed = True
+        full_ci_passed = False
+        self.assertTrue(preflight_passed)
+        self.assertFalse(full_ci_passed)

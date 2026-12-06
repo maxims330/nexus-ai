@@ -1,7 +1,7 @@
-"""NEXUS CORE: multi-provider orchestration with free and optional paid keys.
+"""NEXUS CORE: free-tier-only multi-provider orchestration.
 
 API keys belong on the backend, never in the Android APK.
-Only providers with a non-empty API key in the server environment are loaded.
+Only verified free-compatible providers with a non-empty server key are loaded.
 """
 from __future__ import annotations
 
@@ -16,35 +16,14 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 
-_FREE_HOSTS = {
-    "openrouter.ai",
-    "api.groq.com",
-    "api.cloudflare.com",
-}
-_PAID_COMPAT_HOSTS = {
-    "api.openai.com",
-    "api.x.ai",
-    "generativelanguage.googleapis.com",
-}
-_ALLOWED_HOSTS = _FREE_HOSTS | _PAID_COMPAT_HOSTS
+_FREE_HOSTS = {"openrouter.ai"}
+_ALLOWED_HOSTS = _FREE_HOSTS
 
-_GROQ_FREE_MODELS = {
-    "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
-    "qwen/qwen3.8-27b",
-    "openai/gpt-oss-safeguard-20b",
-}
-_CLOUDFLARE_FREE_MODELS = {
-    "@cf/zai-org/glm-4.7-flash",
-    "@cf/google/gemma-4-26b-a4b-it",
-    "@cf/qwen/qwen3.8-27b",
-    "@cf/openai/gpt-oss-120b",
-    "@cf/openai/gpt-oss-20b",
-}
+
 
 _FREE_TIER_NOTICE = (
     "Działa na modelach skonfigurowanych na serwerze. "
-    "Limity dostawców i cennik providerów nadal obowiązują."
+    "Obowiązują limity darmowych endpointów i dostępność dostawców może się zmieniać."
 )
 
 
@@ -72,31 +51,12 @@ class ProviderConfig:
         if self.timeout_seconds <= 0:
             raise ValueError("Provider timeout must be greater than zero")
 
-        if host in _PAID_COMPAT_HOSTS:
-            return
-
         if not self.free_tier_only:
             raise ValueError("Free-compatible hosts must be marked free_tier_only")
         if host == "openrouter.ai" and not (
             self.model.endswith(":free") or self.model == "openrouter/free"
         ):
             raise ValueError("OpenRouter model must be a :free model or openrouter/free")
-        if host == "api.groq.com" and self.model not in _GROQ_FREE_MODELS:
-            raise ValueError("Groq model is not on the NEXUS verified free-model allowlist")
-        if host == "api.cloudflare.com":
-            if self.model not in _CLOUDFLARE_FREE_MODELS:
-                raise ValueError("Cloudflare model is not on the NEXUS verified free-model allowlist")
-            path_parts = parsed.path.strip("/").split("/")
-            account_id = path_parts[3] if len(path_parts) == 6 else ""
-            if (
-                len(path_parts) != 6
-                or path_parts[:3] != ["client", "v4", "accounts"]
-                or path_parts[4:] != ["ai", "v1"]
-                or not re.fullmatch(r"[a-fA-F0-9]{32}", account_id)
-            ):
-                raise ValueError(
-                    "Cloudflare base_url must contain a valid 32-character account ID and end in /ai/v1"
-                )
 
 
 class NexusCoreError(RuntimeError):
@@ -325,6 +285,7 @@ class NexusCore:
         preferred_model: str = "auto",
         response_length: str = "balanced",
         user_content_override: Any = None,
+        multi_brain: bool = False,
     ) -> Dict[str, Any]:
         question = (question or "").strip()
         if not question and user_content_override is None:
@@ -360,17 +321,47 @@ class NexusCore:
                 raise NexusCoreError("Selected model is not configured on this NEXUS server")
 
         is_multimodal = isinstance(user_content, list)
-        use_single_model = (
-            selected_provider is not None
-            or is_multimodal
-            or self._is_quick_message(question)
-            or not self._needs_deep_analysis(question)
-        )
-        selected_providers = (
-            [selected_provider]
-            if selected_provider is not None
-            else (self.providers[:1] if use_single_model else self.providers)
-        )
+        vision_providers = [p for p in self.providers if bool(getattr(p, "supports_vision", False))]
+        if is_multimodal:
+            if selected_provider is not None and not bool(getattr(selected_provider, "supports_vision", False)):
+                raise NexusCoreError(
+                    "Wybrany model nie obsługuje analizy obrazów. Wybierz model z obsługą vision lub tryb automatyczny."
+                )
+            if selected_provider is None and not vision_providers:
+                raise NexusCoreError(
+                    "Na serwerze nie skonfigurowano modelu z obsługą obrazów."
+                )
+            eligible_providers = [selected_provider] if selected_provider else vision_providers
+            if multi_brain:
+                selected_providers = []
+                seen_hosts = set()
+                for candidate in eligible_providers:
+                    candidate_host = (urlparse(candidate.base_url).hostname or "").lower()
+                    if candidate_host in seen_hosts:
+                        continue
+                    selected_providers.append(candidate)
+                    seen_hosts.add(candidate_host)
+                    if len(selected_providers) >= 3:
+                        break
+            else:
+                selected_providers = eligible_providers[:1]
+        elif selected_provider is not None:
+            selected_providers = [selected_provider]
+        elif multi_brain or self._needs_deep_analysis(question):
+            # Multi-Brain means independent providers, not several model IDs
+            # sharing one vendor quota. Use at most one route per host.
+            selected_providers = []
+            seen_hosts = set()
+            for candidate in self.providers:
+                candidate_host = (urlparse(candidate.base_url).hostname or "").lower()
+                if candidate_host in seen_hosts:
+                    continue
+                selected_providers.append(candidate)
+                seen_hosts.add(candidate_host)
+                if len(selected_providers) >= 3:
+                    break
+        else:
+            selected_providers = self.providers[:1]
         tasks = [
             asyncio.to_thread(self._chat_completion, provider, messages, max_tokens)
             for provider in selected_providers
@@ -384,6 +375,39 @@ class NexusCore:
                 errors.append({"model": provider.name, "error": str(result)})
             else:
                 answers.append({"model": provider.name, "answer": result})
+
+        # Ordinary chat uses one primary model for speed, but a failed primary
+        # must not take down the whole assistant when another provider is configured.
+        # Image requests may only fail over to providers explicitly marked vision-capable.
+        if not answers and selected_provider is None:
+            fallback_pool = vision_providers if is_multimodal else self.providers
+            attempted = {p.name for p in selected_providers}
+            attempted_hosts = {
+                (urlparse(p.base_url).hostname or "").lower() for p in selected_providers
+            }
+            # Prefer a genuinely independent provider before trying another model
+            # behind the same gateway and consuming the same shared quota.
+            fallback_order = [
+                p for p in fallback_pool
+                if p.name not in attempted
+                and (urlparse(p.base_url).hostname or "").lower() not in attempted_hosts
+            ] + [
+                p for p in fallback_pool
+                if p.name not in attempted
+                and (urlparse(p.base_url).hostname or "").lower() in attempted_hosts
+            ]
+            for provider in fallback_order:
+                if provider.name in attempted:
+                    continue
+                try:
+                    fallback_answer = await asyncio.to_thread(
+                        self._chat_completion, provider, messages, max_tokens
+                    )
+                except Exception as err:
+                    errors.append({"model": provider.name, "error": str(err)})
+                    continue
+                answers.append({"model": provider.name, "answer": fallback_answer})
+                break
 
         if not answers:
             raise NexusCoreError(

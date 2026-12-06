@@ -149,17 +149,28 @@ class WindowsScriptsTests(unittest.TestCase):
         self.assertIn("8765", text)
         self.assertIn("SecureStringToBSTR", text)
         self.assertIn("ZeroFreeBSTR", text)
+        self.assertIn("RandomNumberGenerator", text)
+        self.assertIn("$env:NEXUS_CLIENT_TOKEN", text)
         self.assertNotRegex(text, r"Set-Content.*API_KEY", re.I)
         self.assertNotIn(".env", text)
+
+    def test_personality_tester_prompts_for_client_token(self):
+        text = self._read("run-personality-test.ps1")
+        self.assertIn("client_auth_configured", text)
+        self.assertIn("Read-Host", text)
+        self.assertIn("NEXUS_CLIENT_TOKEN", text)
+        self.assertIn("SecureStringToBSTR", text)
 
     def test_start_backend_provider_json_matches_engine_allowlist(self):
         text = self._read("start-backend.ps1")
         self.assertIn("openrouter/free", text)
         self.assertIn("https://openrouter.ai/api/v1", text)
         self.assertIn("OPENROUTER_API_KEY", text)
-        self.assertIn("openai/gpt-oss-20b", text)
-        self.assertIn("https://api.groq.com/openai/v1", text)
-        self.assertIn("GROQ_API_KEY", text)
+        self.assertIn("openrouter/free", text)
+        self.assertIn("https://openrouter.ai/api/v1", text)
+        self.assertIn("OPENROUTER_API_KEY", text)
+        self.assertIn("supports_vision", text)
+        self.assertNotIn("api.groq.com", text)
 
     def test_check_env_does_not_echo_secret_values(self):
         text = self._read("check-env.ps1")

@@ -15,17 +15,31 @@ class Audit53Tests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="nexus-53-"))
         self.db = self.tmp / "ghost.db"
+        self._old_client_token = os.environ.get("NEXUS_CLIENT_TOKEN")
+        self._old_ghost_db_path = os.environ.get("NEXUS_GHOST_DB_PATH")
+        os.environ["NEXUS_CLIENT_TOKEN"] = "T" * 48
         os.environ["NEXUS_GHOST_DB_PATH"] = str(self.db)
+        self.auth_headers = {"X-NEXUS-Client-Token": "T" * 48}
         self.client = TestClient(app)
+
+    def tearDown(self):
+        if self._old_client_token is None:
+            os.environ.pop("NEXUS_CLIENT_TOKEN", None)
+        else:
+            os.environ["NEXUS_CLIENT_TOKEN"] = self._old_client_token
+        if self._old_ghost_db_path is None:
+            os.environ.pop("NEXUS_GHOST_DB_PATH", None)
+        else:
+            os.environ["NEXUS_GHOST_DB_PATH"] = self._old_ghost_db_path
 
     def test_rate_limit_distinct_ips(self):
         # Exhaust limit for one IP
         for _ in range(10):
-            r = self.client.post("/ghost/session", headers={"host": "a.example"})
+            r = self.client.post("/ghost/session", headers={**self.auth_headers, "host": "a.example"})
             # TestClient client.host is usually "testclient"
             self.assertEqual(r.status_code, 200)
         # 11th from same client should be limited
-        r = self.client.post("/ghost/session")
+        r = self.client.post("/ghost/session", headers=self.auth_headers)
         self.assertEqual(r.status_code, 429)
         # Note: TestClient does not easily simulate different remote addresses
         # without custom transport. We document that real per-IP requires the

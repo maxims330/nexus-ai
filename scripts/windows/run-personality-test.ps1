@@ -30,10 +30,14 @@ try {
     Write-Host "  Backend OK (HTTP $($resp.StatusCode))" -ForegroundColor Green
 
     $coreReady = $true
+    $clientAuthConfigured = $false
     try {
         $json = $resp.Content | ConvertFrom-Json
         if ($null -ne $json.core_ready) {
             $coreReady = [bool]$json.core_ready
+        }
+        if ($null -ne $json.client_auth_configured) {
+            $clientAuthConfigured = [bool]$json.client_auth_configured
         }
     }
     catch {
@@ -44,6 +48,10 @@ try {
     if (-not $coreReady) {
         Write-Host "  core_ready=false - modele nie sa skonfigurowane w procesie uvicorn." -ForegroundColor Red
         Write-Host "  Zamknij backend (Ctrl+C) i uruchom ponownie scripts\windows\start-backend.ps1" -ForegroundColor Yellow
+        exit 1
+    }
+    if (-not $clientAuthConfigured) {
+        Write-Host "  Backend nie ma NEXUS_CLIENT_TOKEN. Uruchom ponownie start-backend.ps1." -ForegroundColor Red
         exit 1
     }
 }
@@ -57,12 +65,30 @@ catch {
 }
 
 Write-Host ""
+Write-Host "Wklej token klienta wyświetlony w pierwszym oknie backendu (wpis jest ukryty)." -ForegroundColor Yellow
+$clientSecure = Read-Host "NEXUS client token" -AsSecureString
+if ($null -eq $clientSecure -or $clientSecure.Length -lt 32) {
+    Write-Host "ERROR: Token klienta musi mieć co najmniej 32 znaki." -ForegroundColor Red
+    exit 1
+}
+$clientBSTR = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($clientSecure)
+try {
+    $clientToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($clientBSTR)
+}
+finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($clientBSTR)
+    $clientSecure.Dispose()
+}
+$env:NEXUS_CLIENT_TOKEN = $clientToken
+$clientToken = $null
+
 Write-Host "Uruchamiam scenariusze (single + multi-turn). To moze potrwac kilka minut..." -ForegroundColor Cyan
 Write-Host "Raport JSON pojawi sie w scripts\reports\" -ForegroundColor Cyan
 Write-Host ""
 
 & cmd.exe /c "$pyCmd scripts\live_personality_check.py"
 $code = $LASTEXITCODE
+$env:NEXUS_CLIENT_TOKEN = $null
 
 Write-Host ""
 if ($code -eq 0) {

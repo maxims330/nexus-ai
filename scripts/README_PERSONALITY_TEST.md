@@ -14,7 +14,7 @@ Przetestować osobowość z gałęzi `feature/nexus-personality-v1` na **żywym 
 2. Python **3.11** (dopuszczalne 3.10+). Instalator: https://www.python.org/downloads/  
    Zaznacz opcję **Add python.exe to PATH**.
 3. Sklonowane repozytorium i gałąź `feature/nexus-personality-v1`.
-4. Klucz API do **jednego** darmowego providera (OpenRouter free albo Groq free).
+4. Klucz API do **OpenRouter Free**. NEXUS odrzuca płatne provider-y.
 
 ## Szybka ścieżka Windows (zalecana)
 
@@ -39,10 +39,11 @@ Skrypt powie, czego brakuje (Python, pliki, pakiety, backend). **Nie pokazuje wa
 powershell -ExecutionPolicy Bypass -File scripts\windows\start-backend.ps1
 ```
 
-1. Wybierz providera: `1` = OpenRouter, `2` = Groq.
+1. Skrypt używa OpenRouter Free; nie wybiera płatnych providerów.
 2. Gdy zapyta o klucz — **wklej klucz** (znaki będą ukryte).
-3. Poczekaj na komunikat w stylu: `Uvicorn running on http://127.0.0.1:8765`.
-4. **Zostaw to okno otwarte.**
+3. Skrypt wygeneruje prywatny `NEXUS_CLIENT_TOKEN` i wyświetli go raz. Skopiuj go lokalnie.
+4. Poczekaj na komunikat w stylu: `Uvicorn running on http://127.0.0.1:8765`.
+5. **Zostaw to okno otwarte.**
 
 Klucz istnieje tylko w pamięci tej sesji PowerShell. Po zamknięciu okna znika.
 
@@ -55,7 +56,7 @@ cd ŚCIEŻKA\DO\nexus-ai
 powershell -ExecutionPolicy Bypass -File scripts\windows\run-personality-test.ps1
 ```
 
-Tester:
+Tester poprosi o wklejenie tokenu klienta z pierwszego okna (wpis będzie ukryty). Tester:
 
 - łączy się **tylko** z `http://127.0.0.1:8765`,
 - odmawia adresów produkcyjnych,
@@ -76,6 +77,8 @@ W oknie backendu: **Ctrl+C**.
 
 - Nie wklejaj klucza do czatu, e-maila ani plików w repozytorium.
 - Nie commituj plików `.env` z kluczem (ten flow ich nie tworzy).
+- `start-backend.ps1` generuje token klienta na czas bieżącej sesji i pokazuje go lokalnie. Tester w drugim oknie poprosi o ten sam token.
+- Jeśli aplikacja Android ma łączyć się z tym lokalnym backendem, wpisz ten sam token w Ustawieniach NEXUS.
 
 ---
 
@@ -93,7 +96,7 @@ W oknie backendu: **Ctrl+C**.
 ```powershell
 python -m pip install -r backend\requirements.txt
 $env:OPENROUTER_API_KEY = "…"   # tylko w tej sesji
-$env:NEXUS_FREE_MODELS = '[{"name":"openrouter-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"openrouter/free","free_tier_only":true,"timeout_seconds":45}]'
+$env:NEXUS_FREE_MODELS = '[{"name":"openrouter-free","base_url":"https://openrouter.ai/api/v1","api_key_env":"OPENROUTER_API_KEY","model":"openrouter/free","free_tier_only":true,"supports_vision":true,"timeout_seconds":45}]'
 $env:NEXUS_JUDGE_PROVIDER = "openrouter-free"
 python -m uvicorn backend.app:app --host 127.0.0.1 --port 8765
 ```

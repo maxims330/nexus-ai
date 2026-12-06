@@ -36,13 +36,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host ""
-Write-Host "Choose free provider:" -ForegroundColor Cyan
-Write-Host "  1) OpenRouter free  (default)"
-Write-Host "  2) Groq free (openai/gpt-oss-20b)"
-$choice = Read-Host "Number (1 or 2, Enter = 1)"
-if ([string]::IsNullOrWhiteSpace($choice)) {
-    $choice = "1"
-}
+Write-Host 'Provider: OpenRouter Free ($0 models).' -ForegroundColor Cyan
 
 Write-Host ""
 Write-Host "Paste API key (input is hidden). Do not paste it into chat or files." -ForegroundColor Yellow
@@ -84,6 +78,7 @@ function ConvertTo-NexusModelsJson {
         api_key_env     = $ApiKeyEnv
         model           = $Model
         free_tier_only  = $true
+        supports_vision = $true
         timeout_seconds = 45
     }
     $json = ConvertTo-Json -InputObject @($entry) -Compress -Depth 6
@@ -93,20 +88,27 @@ function ConvertTo-NexusModelsJson {
     return $json
 }
 
-if ($choice -eq "2") {
-    $env:GROQ_API_KEY = $plainKey
-    $env:NEXUS_FREE_MODELS = ConvertTo-NexusModelsJson -Name "groq-oss-20b" -BaseUrl "https://api.groq.com/openai/v1" -ApiKeyEnv "GROQ_API_KEY" -Model "openai/gpt-oss-20b"
-    $env:NEXUS_JUDGE_PROVIDER = "groq-oss-20b"
-    Write-Host "Provider: Groq (key only in this session; value not printed)." -ForegroundColor Green
-}
-else {
-    $env:OPENROUTER_API_KEY = $plainKey
-    $env:NEXUS_FREE_MODELS = ConvertTo-NexusModelsJson -Name "openrouter-free" -BaseUrl "https://openrouter.ai/api/v1" -ApiKeyEnv "OPENROUTER_API_KEY" -Model "openrouter/free"
-    $env:NEXUS_JUDGE_PROVIDER = "openrouter-free"
-    Write-Host "Provider: OpenRouter free (key only in this session; value not printed)." -ForegroundColor Green
-}
+$env:OPENROUTER_API_KEY = $plainKey
+$env:NEXUS_FREE_MODELS = ConvertTo-NexusModelsJson -Name "openrouter-free" -BaseUrl "https://openrouter.ai/api/v1" -ApiKeyEnv "OPENROUTER_API_KEY" -Model "openrouter/free"
+$env:NEXUS_JUDGE_PROVIDER = "openrouter-free"
+Write-Host "Provider: OpenRouter free (key only in this session; value not printed)." -ForegroundColor Green
 
-# Drop plaintext copy ASAP (child process inherits env at start).
+# Generate a per-session client token. Copy it into NEXUS app Settings.
+$randomBytes = New-Object byte[] 48
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $rng.GetBytes($randomBytes)
+}
+finally {
+    $rng.Dispose()
+}
+$clientToken = [Convert]::ToBase64String($randomBytes).TrimEnd("=").Replace("+", "-").Replace("/", "_")
+$env:NEXUS_CLIENT_TOKEN = $clientToken
+Write-Host "Private NEXUS client token (copy into app Settings): $clientToken" -ForegroundColor Yellow
+$clientToken = $null
+$randomBytes = $null
+
+# Drop plaintext API key copy ASAP (child process inherits env at start).
 $plainKey = $null
 
 Write-Host ""
