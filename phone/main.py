@@ -1,4 +1,4 @@
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 import json
 import os
@@ -50,21 +50,21 @@ DEFAULT_SETTINGS = {
     "work_mode": "auto",
 }
 
-# Calm dark-violet palette (no cyber HUD language).
-C_BG = (0.020, 0.020, 0.027, 1)          # #050507
-C_PANEL = (0.051, 0.039, 0.075, 1)       # #0D0A13
-C_SURFACE = (0.082, 0.063, 0.114, 1)     # #15101D
-C_VIOLET_DEEP = (0.141, 0.071, 0.220, 1) # #241238
-C_ACCENT = (0.659, 0.333, 0.969, 1)      # #A855F7
-C_ACCENT_SOFT = (0.753, 0.518, 0.988, 1) # #C084FC
-C_ASSIST = (0.051, 0.039, 0.075, 0.55)
-C_USER = (0.082, 0.063, 0.114, 1)
+# Fiolet–czerń void: głęboka czerń, panele prawie niewidoczne, neon tylko tam gdzie trzeba.
+C_BG = (0.0, 0.0, 0.0, 1)                # void #000000
+C_PANEL = (0.035, 0.027, 0.055, 1)       # panel prawie w tle
+C_SURFACE = (0.055, 0.040, 0.085, 1)     # lekko czytelniejsza powierzchnia
+C_VIOLET_DEEP = (0.110, 0.055, 0.180, 1) # ciemny fiolet
+C_ACCENT = (0.690, 0.400, 0.980, 1)      # neon fiolet
+C_ACCENT_SOFT = (0.780, 0.560, 0.995, 1) # jasny fiolet
+C_ASSIST = (0.035, 0.027, 0.055, 0.72)
+C_USER = (0.055, 0.040, 0.085, 0.92)
 C_TEXT = (0.957, 0.941, 0.980, 1)        # #F4F0FA
 C_MUTED = (0.522, 0.502, 0.580, 1)       # #858094
-C_ONLINE = (0.753, 0.518, 0.988, 1)
-C_OFFLINE = (0.522, 0.502, 0.580, 0.7)
-C_BORDER = (0.659, 0.333, 0.969, 0.18)
-C_WARN = (0.720, 0.560, 0.320, 0.85)     # soft amber for ERROR
+C_ONLINE = (0.780, 0.560, 0.995, 1)
+C_OFFLINE = (0.522, 0.502, 0.580, 0.65)
+C_BORDER = (0.690, 0.400, 0.980, 0.12)
+C_WARN = (0.720, 0.560, 0.320, 0.8)
 
 KV = r"""
 #:import dp kivy.metrics.dp
@@ -87,39 +87,34 @@ KV = r"""
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(12)]
-        Color:
-            rgba: C_BORDER
-        Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(12))
-            width: 1
+            radius: [dp(16)]
 
 <NeonField>:
     size_hint_y: None
     height: dp(52)
     canvas.before:
         Color:
-            rgba: C_PANEL
+            rgba: C_SURFACE
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(14)]
+            radius: [dp(26)]
         Color:
             rgba: C_BORDER
         Line:
-            rounded_rectangle: (self.x + 0.5, self.y + 0.5, self.width - 1, self.height - 1, dp(14))
-            width: 1.15
+            rounded_rectangle: (self.x + 0.5, self.y + 0.5, self.width - 1, self.height - 1, dp(26))
+            width: 1
     TextInput:
         id: field
         hint_text: "Napisz do NEXUS..."
         hint_text_color: C_MUTED
         multiline: False
         foreground_color: C_TEXT
-        cursor_color: C_ACCENT
+        cursor_color: C_ACCENT_SOFT
         background_color: (0, 0, 0, 0)
         background_normal: ""
         background_active: ""
-        padding: dp(14), dp(14)
+        padding: dp(16), dp(14)
         on_text_validate: app.send_message()
 
 <ChatBubble>:
@@ -138,52 +133,47 @@ KV = r"""
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(12)]
+            radius: [dp(16)]
         Color:
-            rgba: (C_ACCENT[0], C_ACCENT[1], C_ACCENT[2], 0.22) if self.role == "user" else (0, 0, 0, 0)
-        Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(12))
-            width: 1
-        Color:
-            rgba: (C_ACCENT[0], C_ACCENT[1], C_ACCENT[2], 0.85) if self.role == "assistant" else (0, 0, 0, 0)
+            rgba: (C_ACCENT[0], C_ACCENT[1], C_ACCENT[2], 0.55) if self.role == "assistant" else (0, 0, 0, 0)
         RoundedRectangle:
-            pos: (self.x + dp(4), self.y + dp(8))
-            size: (dp(3), max(self.height - dp(16), dp(8)))
-            radius: [dp(2)]
+            pos: (self.x + dp(5), self.y + dp(10))
+            size: (dp(2), max(self.height - dp(20), dp(6)))
+            radius: [dp(1)]
 
 <SplashScreen>:
     name: "splash"
     QuietBackdrop:
         id: backdrop
-        intensity: 0.55
+        intensity: 0.75
     BoxLayout:
         orientation: "vertical"
         padding: dp(32)
-        spacing: dp(8)
+        spacing: dp(6)
         Widget:
-            size_hint_y: 0.26
+            size_hint_y: 0.22
         NexusOrb:
             id: mark
             size_hint: None, None
-            size: dp(96), dp(96)
+            size: dp(132), dp(132)
             pos_hint: {"center_x": 0.5}
             state: "idle"
         Label:
             id: brand
             text: "NEXUS"
-            font_size: "40sp"
+            font_size: "38sp"
             bold: True
             color: C_TEXT
             size_hint_y: None
-            height: dp(48)
+            height: dp(46)
             opacity: 0
         Label:
             id: tagline
             text: "Osobisty asystent AI"
             color: C_MUTED
-            font_size: "14sp"
+            font_size: "13sp"
             size_hint_y: None
-            height: dp(24)
+            height: dp(22)
             opacity: 0
         Label:
             id: init_status
@@ -211,10 +201,10 @@ KV = r"""
     model_label: ""
     models_expanded: False
     QuietBackdrop:
-        intensity: 0.32
+        intensity: 0.42
     BoxLayout:
         orientation: "vertical"
-        padding: dp(12)
+        padding: dp(14)
         spacing: dp(8)
         BoxLayout:
             size_hint_y: None
@@ -246,34 +236,34 @@ KV = r"""
                 size_hint_x: None
                 width: dp(64)
                 background_normal: ""
-                background_color: C_PANEL
-                color: C_TEXT
+                background_color: C_SURFACE
+                color: C_MUTED
                 on_release: app.new_conversation()
             Button:
                 text: "Historia"
                 size_hint_x: None
                 width: dp(78)
                 background_normal: ""
-                background_color: C_PANEL
-                color: C_TEXT
+                background_color: C_SURFACE
+                color: C_MUTED
                 on_release: app.open_history()
             Button:
                 text: "Ustawienia"
                 size_hint_x: None
                 width: dp(92)
                 background_normal: ""
-                background_color: C_PANEL
-                color: C_TEXT
+                background_color: C_SURFACE
+                color: C_MUTED
                 on_release: app.open_settings()
         BoxLayout:
             size_hint_y: None
-            height: dp(40) if app.settings.get("show_avatar", True) else 0
+            height: dp(48) if app.settings.get("show_avatar", True) else 0
             opacity: 1 if app.settings.get("show_avatar", True) else 0
             spacing: dp(8)
             NexusOrb:
                 id: avatar
                 size_hint_x: None
-                width: dp(40)
+                width: dp(48)
             BoxLayout:
                 orientation: "vertical"
                 spacing: dp(1)
@@ -299,7 +289,7 @@ KV = r"""
                 size_hint_x: None
                 width: dp(96)
                 background_normal: ""
-                background_color: C_VIOLET_DEEP
+                background_color: C_PANEL
                 color: C_ACCENT_SOFT
                 font_size: "12sp"
                 on_release: app.toggle_models_panel()
@@ -358,9 +348,9 @@ KV = r"""
                 width: dp(48)
                 font_size: "11sp"
                 background_normal: ""
-                background_color: C_SURFACE
+                background_color: C_PANEL
                 color: C_MUTED
-                opacity: 0.55
+                opacity: 0.6
                 on_release: app.voice_placeholder()
             Button:
                 id: cancel_btn
@@ -368,10 +358,10 @@ KV = r"""
                 size_hint_x: None
                 width: dp(60)
                 background_normal: ""
-                background_color: C_VIOLET_DEEP
-                color: C_ACCENT_SOFT
+                background_color: C_PANEL
+                color: C_MUTED
                 disabled: True
-                opacity: 0.45
+                opacity: 0.4
                 on_release: app.cancel_generation()
             Button:
                 text: "Wyślij"
@@ -668,17 +658,19 @@ def format_message_markup(text):
 
 
 class QuietBackdrop(Widget):
-    """Solid dark field with a soft violet wash — no grid, no HUD."""
+    """Void black with a soft violet atmosphere bloom."""
 
-    intensity = NumericProperty(0.35)
+    intensity = NumericProperty(0.4)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         with self.canvas.before:
-            self._bg_c = Color(0.020, 0.020, 0.027, 1)
+            Color(0, 0, 0, 1)
             self._bg = Rectangle(pos=self.pos, size=self.size)
-            self._glow_c = Color(0.141, 0.071, 0.220, 0.28)
-            self._glow = Ellipse(pos=self.pos, size=self.size)
+            self._bloom_far_c = Color(0.110, 0.055, 0.180, 0.22)
+            self._bloom_far = Ellipse(pos=self.pos, size=self.size)
+            self._bloom_near_c = Color(0.690, 0.400, 0.980, 0.08)
+            self._bloom_near = Ellipse(pos=self.pos, size=self.size)
         self.bind(pos=self._redraw, size=self._redraw, intensity=self._redraw)
 
     def _redraw(self, *_args):
@@ -687,10 +679,14 @@ class QuietBackdrop(Widget):
         intensity = float(self.intensity)
         self._bg.pos = (x, y)
         self._bg.size = (w, h)
-        self._glow_c.a = 0.12 + 0.22 * intensity
-        gw, gh = w * 0.95, h * 0.48
-        self._glow.pos = (x + (w - gw) / 2, y + h * 0.32)
-        self._glow.size = (gw, gh)
+        self._bloom_far_c.a = 0.1 + 0.2 * intensity
+        self._bloom_near_c.a = 0.04 + 0.08 * intensity
+        far_w, far_h = w * 1.15, h * 0.55
+        self._bloom_far.pos = (x + (w - far_w) / 2, y + h * 0.28)
+        self._bloom_far.size = (far_w, far_h)
+        near_w, near_h = w * 0.55, h * 0.28
+        self._bloom_near.pos = (x + (w - near_w) / 2, y + h * 0.4)
+        self._bloom_near.size = (near_w, near_h)
 
 
 # Keep old name resolvable for any residual KV/docs references.
@@ -698,10 +694,9 @@ CyberBackdrop = QuietBackdrop
 
 
 class NexusOrb(Widget):
-    """Compact identity mark for NEXUS.
+    """Soft violet energy orb in the void — layered corona, no hard HUD rings.
 
     States: idle | thinking | generating | error | offline
-    Soft pulse only; animations can be disabled in settings.
     """
 
     state = StringProperty("idle")
@@ -711,17 +706,17 @@ class NexusOrb(Widget):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._pulse_ev = None
+        self._layers = []
         with self.canvas:
-            self._halo_c = Color(0.659, 0.333, 0.969, 0.18)
-            self._halo = Ellipse(pos=self.pos, size=self.size)
-            self._outer_c = Color(0.659, 0.333, 0.969, 0.55)
-            self._outer = Ellipse(pos=self.pos, size=self.size)
-            self._shell_c = Color(0.020, 0.020, 0.027, 0.92)
-            self._shell = Ellipse(pos=self.pos, size=self.size)
-            self._mid_c = Color(0.141, 0.071, 0.220, 0.85)
-            self._mid = Ellipse(pos=self.pos, size=self.size)
-            self._core_c = Color(0.753, 0.518, 0.988, 0.7)
+            # Soft stacked corona (outer → inner). Alphas set in _on_state.
+            for alpha in (0.05, 0.08, 0.12, 0.18, 0.28, 0.42):
+                color = Color(0.690, 0.400, 0.980, alpha)
+                ellipse = Ellipse(pos=self.pos, size=self.size)
+                self._layers.append((color, ellipse, alpha))
+            self._core_c = Color(0.90, 0.78, 1.0, 0.55)
             self._core = Ellipse(pos=self.pos, size=self.size)
+            self._hot_c = Color(0.98, 0.94, 1.0, 0.35)
+            self._hot = Ellipse(pos=self.pos, size=self.size)
         self.bind(
             pos=self._sync,
             size=self._sync,
@@ -731,60 +726,58 @@ class NexusOrb(Widget):
         )
         Clock.schedule_once(self._on_state, 0)
 
+    def _tint(self, base, scale_a=1.0):
+        r, g, b = base
+        for color, _ellipse, base_a in self._layers:
+            color.rgba = (r, g, b, min(0.55, base_a * scale_a))
+
     def _on_state(self, *_args):
         state = self.state
         if state == "offline":
-            self._halo_c.rgba = (0.522, 0.502, 0.580, 0.06)
-            self._outer_c.rgba = (0.522, 0.502, 0.580, 0.24)
-            self._mid_c.rgba = (0.082, 0.063, 0.114, 0.7)
-            self._core_c.rgba = (0.522, 0.502, 0.580, 0.32)
-            self.energy = 0.25
+            self._tint((0.45, 0.43, 0.50), 0.45)
+            self._core_c.rgba = (0.55, 0.52, 0.58, 0.25)
+            self._hot_c.a = 0.08
+            self.energy = 0.22
         elif state == "error":
-            self._halo_c.rgba = (0.720, 0.560, 0.320, 0.1)
-            self._outer_c.rgba = (0.720, 0.560, 0.320, 0.45)
-            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.7)
-            self._core_c.rgba = (0.720, 0.560, 0.320, 0.5)
-            self.energy = 0.4
+            self._tint((0.72, 0.56, 0.32), 0.7)
+            self._core_c.rgba = (0.85, 0.72, 0.45, 0.4)
+            self._hot_c.a = 0.18
+            self.energy = 0.38
         elif state == "generating":
-            self._halo_c.rgba = (0.753, 0.518, 0.988, 0.2)
-            self._outer_c.rgba = (0.753, 0.518, 0.988, 0.62)
-            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.85)
-            self._core_c.rgba = (0.753, 0.518, 0.988, 0.85)
-            self.energy = 0.85
+            self._tint((0.78, 0.56, 0.995), 1.15)
+            self._core_c.rgba = (0.95, 0.88, 1.0, 0.7)
+            self._hot_c.a = 0.45
+            self.energy = 0.9
         elif state == "thinking":
-            self._halo_c.rgba = (0.659, 0.333, 0.969, 0.16)
-            self._outer_c.rgba = (0.659, 0.333, 0.969, 0.55)
-            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.8)
-            self._core_c.rgba = (0.753, 0.518, 0.988, 0.72)
-            self.energy = 0.65
+            self._tint((0.72, 0.45, 0.98), 1.0)
+            self._core_c.rgba = (0.92, 0.82, 1.0, 0.58)
+            self._hot_c.a = 0.32
+            self.energy = 0.68
         else:  # idle
-            self._halo_c.rgba = (0.659, 0.333, 0.969, 0.1)
-            self._outer_c.rgba = (0.659, 0.333, 0.969, 0.42)
-            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.75)
-            self._core_c.rgba = (0.753, 0.518, 0.988, 0.62)
-            self.energy = 0.5
+            self._tint((0.69, 0.40, 0.98), 0.85)
+            self._core_c.rgba = (0.90, 0.78, 1.0, 0.48)
+            self._hot_c.a = 0.28
+            self.energy = 0.52
         self._sync()
 
     def _sync(self, *_args):
         w, h = self.size
         scale = self.pulse
-        ow, oh = w * scale, h * scale
-        ox = self.x + (w - ow) / 2
-        oy = self.y + (h - oh) / 2
-        hw, hh = ow * 1.2, oh * 1.2
-        self._halo.pos = (self.center_x - hw / 2, self.center_y - hh / 2)
-        self._halo.size = (hw, hh)
-        self._outer.pos = (ox, oy)
-        self._outer.size = (ow, oh)
-        inset = min(ow, oh) * 0.14
-        self._shell.pos = (ox + inset, oy + inset)
-        self._shell.size = (ow - 2 * inset, oh - 2 * inset)
-        mid = min(ow, oh) * 0.3
-        self._mid.pos = (self.center_x - mid / 2, self.center_y - mid / 2)
-        self._mid.size = (mid, mid)
-        core = min(ow, oh) * (0.12 + 0.07 * float(self.energy))
-        self._core.pos = (self.center_x - core / 2, self.center_y - core / 2)
+        base = min(w, h) * scale
+        cx, cy = self.center_x, self.center_y
+        # Corona radii from large soft bloom to tighter body.
+        radii = (1.55, 1.32, 1.12, 0.92, 0.72, 0.55)
+        for (color, ellipse, _a), factor in zip(self._layers, radii):
+            size = base * factor
+            ellipse.pos = (cx - size / 2, cy - size / 2)
+            ellipse.size = (size, size)
+        core = base * (0.22 + 0.12 * float(self.energy))
+        self._core.pos = (cx - core / 2, cy - core / 2)
         self._core.size = (core, core)
+        hot = base * (0.08 + 0.05 * float(self.energy))
+        # Slight offset gives a living-light feel without busy animation.
+        self._hot.pos = (cx - hot / 2 + base * 0.04, cy - hot / 2 + base * 0.05)
+        self._hot.size = (hot, hot)
 
 
 # Backward-compatible alias used by older tests / docs.
@@ -946,9 +939,9 @@ class NexusApp(App):
         if not self._anim_allowed() or state in ("offline", "error"):
             avatar.pulse = 1.0
             return
-        # Soft breathe: idle slow, thinking clearer, generating slightly brighter.
-        amp = {"idle": 1.04, "thinking": 1.07, "generating": 1.09}.get(state, 1.04)
-        period = {"idle": 3.6, "thinking": 2.7, "generating": 2.1}.get(state, 3.2)
+        # Slow void breathe — subtle scale only.
+        amp = {"idle": 1.03, "thinking": 1.05, "generating": 1.07}.get(state, 1.03)
+        period = {"idle": 4.4, "thinking": 3.4, "generating": 2.6}.get(state, 4.0)
         half = period / 2.0
 
         def tick(_dt):
@@ -1118,7 +1111,7 @@ class NexusApp(App):
         ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
         ids.api_key.text = self.settings.get("api_key", "")
         ids.work_mode.text = self.settings.get("work_mode", "auto")
-        ids.build_info.text = "NEXUS {} · ciemny fiolet".format(__version__)
+        ids.build_info.text = "NEXUS {} · fiolet / czerń void".format(__version__)
         ids.anim_toggle.text = "Animacje: OFF" if self.settings.get("reduce_animations") else "Animacje: ON"
         ids.avatar_toggle.text = "Orb: ON" if self.settings.get("show_avatar", True) else "Orb: OFF"
         ids.diag_out.text = ""
