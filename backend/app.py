@@ -386,6 +386,15 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
             task.cancel()
 
 
+def require_ghost_hand_api_key_configured() -> None:
+    """Keep the reserved Ghost Hand surface closed until a server key exists."""
+    if not configured_api_key():
+        raise HTTPException(
+            status_code=503,
+            detail="Ghost Hand API jest zablokowane do czasu konfiguracji klucza serwera.",
+        )
+
+
 class GhostDiagnosticsRequest(BaseModel):
     summary: str = Field(min_length=1, max_length=2000)
     evidence: list[Annotated[str, Field(max_length=4000)]] = Field(default_factory=list, max_length=8)
@@ -428,15 +437,6 @@ async def ghost_diagnose(
 
 class GhostIntentRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
-
-
-def require_ghost_hand_api_key_configured() -> None:
-    """Keep the reserved Ghost Hand surface closed until a server key exists."""
-    if not configured_api_key():
-        raise HTTPException(
-            status_code=503,
-            detail="Ghost Hand API jest zablokowane do czasu konfiguracji klucza serwera.",
-        )
 
 
 @app.post("/ghost/intent")
