@@ -11,10 +11,18 @@ from backend.security import (
     enforce_rate_limit,
     models_configured,
     rate_limit_per_minute,
+    trust_proxy_headers,
 )
 from nexus_core.engine import NexusCore, NexusCoreError
+from nexus_core.history import budget_history
+from nexus_core.health import GLOBAL_PROVIDER_HEALTH
+from nexus_ghost.diagnostics import (
+    diagnostics_enabled,
+    is_diagnostic_intent,
+    run_diagnostics,
+)
 
-app = FastAPI(title="NEXUS AI Backend", version="0.2.1")
+app = FastAPI(title="NEXUS AI Backend", version="0.3.0")
 
 _SECRET_RE = re.compile(
     r"(?i)(bearer\s+[a-z0-9._\-]+|api[_-]?key\s*[:=]\s*[^\s,;]+|"
@@ -33,7 +41,11 @@ def sanitize_provider_errors(errors: list) -> list[dict]:
         if not isinstance(model, str) or not isinstance(error, str):
             continue
         redacted = _SECRET_RE.sub("[REDACTED]", error)
-        cleaned.append({"model": model[:64], "error": redacted[:300]})
+        row = {"model": model[:64], "error": redacted[:300]}
+        fallback = item.get("fallback_model")
+        if isinstance(fallback, str) and fallback:
+            row["fallback_model"] = fallback[:64]
+        cleaned.append(row)
     return cleaned
 
 
@@ -43,6 +55,7 @@ class ChatRequest(BaseModel):
     assistant_name: str = Field(default="NEXUS", min_length=1, max_length=32)
     personality: str = Field(default="Przyjazny i konkretny", max_length=80)
     custom_instructions: str = Field(default="", max_length=2000)
+    diagnostics: str = Field(default="", max_length=4000)
 
 
 class ModelAnswer(BaseModel):
@@ -55,6 +68,9 @@ class ChatResponse(BaseModel):
     models_used: list[str] = Field(default_factory=list)
     model_answers: list[ModelAnswer] = Field(default_factory=list)
     synthesis_model: str | None = None
+    selection_model: str | None = None
+    selection_method: str | None = None
+    ranking: list[dict] = Field(default_factory=list)
     errors: list[dict] = Field(default_factory=list)
 
 
@@ -71,10 +87,14 @@ def health():
         "status": "ok" if configured else "degraded",
         "service": "nexus-ai",
         "engine": "NEXUS CORE",
+        "version": app.version,
         "models_configured": configured,
         "auth_required": bool(configured_api_key()),
         "rate_limit_per_minute": rate_limit_per_minute(),
-        "ghost_hand": False,
+        "trust_proxy": trust_proxy_headers(),
+        "ghost_hand": diagnostics_enabled(),
+        "ghost_hand_mode": "diagnostics-only" if diagnostics_enabled() else "off",
+        "provider_health": GLOBAL_PROVIDER_HEALTH.snapshot(),
     }
 
 
@@ -85,23 +105,57 @@ def capabilities():
         "chat": True,
         "nexus_core": True,
         "multi_model_synthesis": True,
-        "ghost_hand": False,
+        "local_answer_scoring": True,
+        "circuit_breaker": True,
+        "streaming": False,
+        "streaming_note": (
+            "Streaming SSE is deferred to keep the current Kivy APK contract stable; "
+            "latency is reduced by skipping synthesis when local scoring finds a clear winner."
+        ),
+        "ghost_hand": diagnostics_enabled(),
+        "ghost_hand_mode": "diagnostics-only",
         "ghost_hand_note": (
-            "Ghost Hand / AutoRepair exists on feature branches "
-            "(e.g. feature/nexus-models-ghost-hand), not on this mainline deploy."
+            "STAGE 1 diagnostics only. Patch/publish AutoRepair remains on "
+            "feature/nexus-models-ghost-hand until a dedicated gated integration."
+        ),
+        "grok_provider": False,
+        "grok_note": (
+            "Grok API (api.x.ai) has no standing free tier; not enabled to avoid paid spend."
         ),
         "auth_optional_env": "NEXUS_API_KEY",
         "rate_limit_env": "NEXUS_RATE_LIMIT_PER_MINUTE",
+        "trust_proxy_env": "NEXUS_TRUST_PROXY",
     }
+
+
+@app.get("/diagnostics")
+def diagnostics_endpoint(_: None = Depends(enforce_api_key)):
+    if not diagnostics_enabled():
+        raise HTTPException(status_code=404, detail="Diagnostyka Ghost Hand jest wyłączona.")
+    report = run_diagnostics()
+    return report.as_dict()
 
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(
     body: ChatRequest,
     request: Request,
-    _: None = Depends(enforce_api_key),
+    _auth: None = Depends(enforce_api_key),
+    _rate: None = Depends(enforce_rate_limit),
 ):
-    enforce_rate_limit(request)
+    # STAGE 1 Ghost Hand: diagnostic intercept (no mutations).
+    if diagnostics_enabled() and is_diagnostic_intent(body.message):
+        report = run_diagnostics(client_notes=body.diagnostics or "")
+        return ChatResponse(
+            reply=report.as_chat_reply(),
+            models_used=[],
+            model_answers=[],
+            synthesis_model=None,
+            selection_model="ghost-diagnostics",
+            selection_method="diagnostics",
+            ranking=[],
+            errors=[],
+        )
 
     try:
         nexus = get_nexus_core()
@@ -111,7 +165,7 @@ async def chat(
             detail="Brak poprawnej konfiguracji darmowych modeli NEXUS CORE na serwerze.",
         ) from exc
 
-    history = sanitize_history(body.history)
+    history = budget_history(sanitize_history(body.history))
     current_message = {"role": "user", "content": body.message}
     if not history or history[-1] != current_message:
         history.append(current_message)
@@ -147,5 +201,8 @@ async def chat(
         models_used=result.get("models_used", []),
         model_answers=result.get("model_answers", []),
         synthesis_model=result.get("synthesis_model"),
+        selection_model=result.get("selection_model"),
+        selection_method=result.get("selection_method"),
+        ranking=result.get("ranking", []),
         errors=sanitize_provider_errors(result.get("errors", [])),
     )

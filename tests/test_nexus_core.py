@@ -113,21 +113,54 @@ class NexusCoreTests(unittest.TestCase):
         self.assertIn("poprzednia wiadomość", calls[-1][1][1]["content"])
 
     def test_keeps_most_substantive_answer_when_synthesis_fails(self):
-        core = NexusCore([self.provider("one"), self.provider("two")])
+        # Force synthesis path even when local scores diverge.
+        core = NexusCore(
+            [self.provider("one"), self.provider("two")],
+            skip_synthesis_when_clear=False,
+        )
 
         def fake_chat(provider, messages, max_tokens):
             if "modułem syntezy" in messages[0]["content"].lower():
                 raise NexusCoreError("judge rate limited")
             if provider.name == "one":
                 return "krótko"
-            return "To jest wyraźnie dłuższa i bardziej kompletna odpowiedź modelu two"
+            return (
+                "To jest wyraźnie dłuższa i bardziej kompletna odpowiedź modelu two "
+                "na pytanie testowe użytkownika."
+            )
 
         core._chat_completion = fake_chat
         result = asyncio.run(core.answer("Pytanie testowe"))
         self.assertIn("dłuższa", result["answer"])
         self.assertIsNone(result["synthesis_model"])
+        self.assertEqual(result["selection_method"], "score_fallback")
         self.assertEqual(result["errors"][-1]["model"], "nexus-synthesis")
         self.assertEqual(result["errors"][-1]["fallback_model"], "two")
+
+    def test_skips_synthesis_when_local_score_has_clear_winner(self):
+        core = NexusCore(
+            [self.provider("one"), self.provider("two")],
+            skip_synthesis_when_clear=True,
+        )
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            if "modułem syntezy" in messages[0]["content"].lower():
+                return "SYNTEZA"
+            if provider.name == "two":
+                return (
+                    "NEXUS zapisuje historię rozmowy lokalnie i przekazuje ograniczony "
+                    "kontekst do backendu przy każdym pytaniu użytkownika."
+                )
+            return "ok"
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Jak działa historia w NEXUS?"))
+        self.assertEqual(result["selection_method"], "local_score")
+        self.assertEqual(result["selection_model"], "two")
+        self.assertNotIn("SYNTEZA", result["answer"])
+        self.assertEqual(len(calls), 2)
 
     def test_empty_question_rejected(self):
         core = NexusCore([self.provider()])

@@ -27,3 +27,9 @@ services:
         sync: false
       - key: NEXUS_RATE_LIMIT_PER_MINUTE
         value: "30"
+      - key: NEXUS_TRUST_PROXY
+        value: "1"
+      - key: NEXUS_SKIP_SYNTHESIS_WHEN_CLEAR
+        value: "1"
+      - key: NEXUS_GHOST_DIAGNOSTICS
+        value: "1"

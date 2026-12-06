@@ -43,6 +43,14 @@ class AndroidClientContractTests(unittest.TestCase):
         self.assertIn("X-Nexus-Api-Key", self.main_source)
         self.assertIn('"api_key"', self.main_source)
 
+    def test_client_has_sessions_splash_and_dark_theme(self):
+        source = self.main_source
+        self.assertIn("conversations.json", source)
+        self.assertIn("SplashScreen", source)
+        self.assertIn("new_conversation", source)
+        self.assertIn("C_ACCENT", source)
+        self.assertIn("HISTORY_SEND_LIMIT", source)
+
     def test_zip_does_not_embed_openai_backend(self):
         openai_files = [
             name for name in self.zip_names

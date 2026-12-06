@@ -74,7 +74,10 @@ Dodatkowo:
 - `CLOUDFLARE_API_TOKEN`: token Cloudflare z uprawnieniem Workers AI. Konto ma pozostać na Workers Free.
 - `NEXUS_JUDGE_PROVIDER`: `groq-oss-120b`.
 - `NEXUS_API_KEY` (opcjonalnie): gdy ustawiony, `/chat` wymaga nagłówka `X-Nexus-Api-Key` (to samo pole w ustawieniach APK). Puste = dostęp bez klucza, kompatybilny ze starymi instalacjami.
-- `NEXUS_RATE_LIMIT_PER_MINUTE`: limit żądań `/chat` na IP (domyślnie `30`).
+- `NEXUS_RATE_LIMIT_PER_MINUTE`: limit żądań `/chat` (domyślnie `30`). Przy obecnym kluczu API limity liczone są per klucz, nie per IP.
+- `NEXUS_TRUST_PROXY`: `1` na Render (ufaj `X-Forwarded-For`), `0` lokalnie.
+- `NEXUS_SKIP_SYNTHESIS_WHEN_CLEAR`: `1` pomija sędziego, gdy lokalny ranking ma wyraźnego zwycięzcę (szybsza odpowiedź).
+- `NEXUS_GHOST_DIAGNOSTICS`: `1` włącza diagnostykę Ghost Hand tylko do odczytu.
 
 Wartości `YOUR_ACCOUNT_ID` nie wolno zostawić bez zastąpienia prawdziwym identyfikatorem konta Cloudflare. Kluczy API nie wysyła się w rozmowie ani nie zapisuje w plikach repozytorium.
 

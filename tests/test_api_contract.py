@@ -32,7 +32,7 @@ class ApiContractTests(unittest.TestCase):
         self.assertIn(payload["status"], ("ok", "degraded"))
         self.assertEqual(payload["service"], "nexus-ai")
         self.assertIn("models_configured", payload)
-        self.assertFalse(payload["ghost_hand"])
+        self.assertEqual(payload["ghost_hand_mode"], "diagnostics-only")
 
     def test_chat_contract_matches_android_client(self):
         with patch("backend.app.get_nexus_core", return_value=FakeNexusCore()):

@@ -58,6 +58,9 @@ jobs:
               "NEXUS_JUDGE_PROVIDER",
               "NEXUS_API_KEY",
               "NEXUS_RATE_LIMIT_PER_MINUTE",
+              "NEXUS_TRUST_PROXY",
+              "NEXUS_SKIP_SYNTHESIS_WHEN_CLEAR",
+              "NEXUS_GHOST_DIAGNOSTICS",
           }
           missing = required - keys
           assert not missing, missing
@@ -70,6 +73,9 @@ jobs:
               "CLOUDFLARE_API_TOKEN",
               "NEXUS_API_KEY",
               "NEXUS_RATE_LIMIT_PER_MINUTE",
+              "NEXUS_TRUST_PROXY",
+              "NEXUS_SKIP_SYNTHESIS_WHEN_CLEAR",
+              "NEXUS_GHOST_DIAGNOSTICS",
           ):
               assert re.search(rf"^{key}=", example, flags=re.M), key
           assert "OPENAI_API_KEY" not in example

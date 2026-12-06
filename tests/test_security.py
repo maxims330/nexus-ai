@@ -35,15 +35,18 @@ class SecurityTests(unittest.TestCase):
         payload = response.json()
         self.assertIn(payload["status"], ("ok", "degraded"))
         self.assertIn("models_configured", payload)
-        self.assertFalse(payload["ghost_hand"])
+        self.assertEqual(payload["ghost_hand_mode"], "diagnostics-only")
         self.assertIn("auth_required", payload)
+        self.assertIn("trust_proxy", payload)
 
-    def test_capabilities_marks_ghost_hand_unavailable(self):
+    def test_capabilities_marks_ghost_hand_diagnostics_only(self):
         response = self.client.get("/capabilities")
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertTrue(payload["chat"])
-        self.assertFalse(payload["ghost_hand"])
+        self.assertEqual(payload["ghost_hand_mode"], "diagnostics-only")
+        self.assertFalse(payload["grok_provider"])
+        self.assertFalse(payload["streaming"])
 
     def test_optional_api_key_rejects_wrong_key(self):
         with patch.dict(os.environ, {"NEXUS_API_KEY": "secret-key"}, clear=False):

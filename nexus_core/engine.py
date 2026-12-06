@@ -13,9 +13,14 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
+from nexus_core.health import GLOBAL_PROVIDER_HEALTH, ProviderHealth
+from nexus_core.scoring import rank_answers, should_skip_synthesis
+
 
 # OpenAI-compatible endpoints with free-access options. Model IDs and account
 # billing state must still be checked in each provider dashboard.
+# NOTE: api.x.ai (Grok) is intentionally absent — there is no standing free
+# Grok API tier; consumer X Premium is not an API entitlement.
 _ALLOWED_HOSTS = {
     "openrouter.ai",
     "api.groq.com",
@@ -83,17 +88,21 @@ class NexusCoreError(RuntimeError):
 
 
 class NexusCore:
-    """Ask configured free-tier models in parallel, then synthesize one answer."""
+    """Ask configured free-tier models in parallel, score, then synthesize."""
 
     def __init__(
         self,
         providers: Iterable[ProviderConfig],
         judge_provider: Optional[str] = None,
         max_tokens: int = 1200,
+        health: Optional[ProviderHealth] = None,
+        skip_synthesis_when_clear: bool = True,
     ) -> None:
         self.providers = list(providers)
         self.judge_provider = judge_provider
         self.max_tokens = max_tokens
+        self.health = health or GLOBAL_PROVIDER_HEALTH
+        self.skip_synthesis_when_clear = skip_synthesis_when_clear
         if not self.providers:
             raise ValueError("Configure at least one free model")
         if len({p.name for p in self.providers}) != len(self.providers):
@@ -127,9 +136,11 @@ class NexusCore:
                 free_tier_only=item.get("free_tier_only") is True,
                 timeout_seconds=int(item.get("timeout_seconds", 35)),
             ))
+        skip_raw = (os.environ.get("NEXUS_SKIP_SYNTHESIS_WHEN_CLEAR") or "1").strip().lower()
         return cls(
             providers,
             judge_provider=os.environ.get("NEXUS_JUDGE_PROVIDER") or None,
+            skip_synthesis_when_clear=skip_raw not in {"0", "false", "no"},
         )
 
     @staticmethod
@@ -221,24 +232,61 @@ class NexusCore:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ]
+
+        active_providers = [p for p in self.providers if self.health.allow(p.name)]
+        skipped = [p.name for p in self.providers if p.name not in {x.name for x in active_providers}]
+        if not active_providers:
+            # All circuits open — try everyone once rather than hard-fail.
+            active_providers = list(self.providers)
+
         tasks = [
             asyncio.to_thread(self._chat_completion, provider, messages, self.max_tokens)
-            for provider in self.providers
+            for provider in active_providers
         ]
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
         answers: List[Dict[str, str]] = []
-        errors: List[Dict[str, str]] = []
-        for provider, result in zip(self.providers, results):
+        errors: List[Dict[str, Any]] = []
+        for name in skipped:
+            errors.append({
+                "model": name,
+                "error": "provider temporarily skipped by circuit breaker",
+            })
+        for provider, result in zip(active_providers, results):
             if isinstance(result, Exception):
+                self.health.record_failure(provider.name)
                 errors.append({"model": provider.name, "error": str(result)})
             else:
+                self.health.record_success(provider.name)
                 answers.append({"model": provider.name, "answer": result})
 
         if not answers:
             raise NexusCoreError("All free models failed: " + "; ".join(
                 item["model"] + ": " + item["error"] for item in errors
             ))
+
+        ranked = rank_answers(question, answers)
+        ranking_meta = [
+            {"model": row["model"], "score": row["scores"]["total"]} for row in ranked
+        ]
+
+        # Fast path: clear quality winner → skip judge round-trip (latency win).
+        if self.skip_synthesis_when_clear and should_skip_synthesis(ranked):
+            best = ranked[0]
+            return {
+                "answer": best["answer"],
+                "models_used": [item["model"] for item in answers],
+                "model_answers": answers,
+                "synthesis_model": None,
+                "selection_model": best["model"],
+                "selection_method": "local_score",
+                "ranking": ranking_meta,
+                "errors": errors,
+                "free_tier_notice": (
+                    "Działa wyłącznie na skonfigurowanych darmowych planach/modelach. "
+                    "Limity dostawców nadal obowiązują."
+                ),
+            }
 
         judge = next(
             (p for p in self.providers if p.name == self.judge_provider and
@@ -262,10 +310,12 @@ class NexusCore:
             {
                 "role": "user",
                 "content": (
-                    "PYTANIE:\n{}\n\nKONTEKST:\n{}\n\nODPOWIEDZI MODELI:\n{}"
+                    "PYTANIE:\n{}\n\nKONTEKST:\n{}\n\nRANKING LOKALNY:\n{}\n\n"
+                    "ODPOWIEDZI MODELI:\n{}"
                 ).format(
                     question,
                     context,
+                    json.dumps(ranking_meta, ensure_ascii=False),
                     json.dumps(answers, ensure_ascii=False),
                 ),
             },
@@ -275,16 +325,18 @@ class NexusCore:
                 self._chat_completion, judge, synthesis_messages, self.max_tokens
             )
             synthesis_model = judge.name
+            selection_method = "judge_synthesis"
+            selection_model = judge.name
         except Exception as exc:
-            # If synthesis fails, keep the most substantive successful answer
-            # (not merely the first provider in configuration order).
-            fallback = max(answers, key=lambda item: len((item.get("answer") or "").strip()))
-            final_answer = fallback["answer"]
+            best = ranked[0]
+            final_answer = best["answer"]
             synthesis_model = None
+            selection_method = "score_fallback"
+            selection_model = best["model"]
             errors.append({
                 "model": "nexus-synthesis",
                 "error": str(exc),
-                "fallback_model": fallback["model"],
+                "fallback_model": best["model"],
             })
 
         return {
@@ -292,6 +344,9 @@ class NexusCore:
             "models_used": [item["model"] for item in answers],
             "model_answers": answers,
             "synthesis_model": synthesis_model,
+            "selection_model": selection_model,
+            "selection_method": selection_method,
+            "ranking": ranking_meta,
             "errors": errors,
             "free_tier_notice": (
                 "Działa wyłącznie na skonfigurowanych darmowych planach/modelach. "
