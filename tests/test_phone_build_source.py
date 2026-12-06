@@ -16,7 +16,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.2.5"', text)
+        self.assertIn('__version__ = "0.3.0"', text)
         self.assertIn("/chat/stream", text)
         self.assertIn("_request_stream", text)
         self.assertIn("cancel_generation", text)
@@ -26,9 +26,17 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertTrue((ROOT / "phone" / "local_brain.py").is_file())
         self.assertIn("version_label", text)
         self.assertIn('KV.replace("__main__", __name__)', text)
+        self.assertIn("Personalizacja", text)
+        self.assertIn("parse_capabilities", text)
+        self.assertIn("via local:instant", text)
+        self.assertIn("providers_cooling", text)
         self.assertRegex(
             text,
-            r'text: "Ustawienia"[\s\S]{0,200}?background_color: C_PANEL',
+            r'text: "Ustawienia"[\s\S]{0,220}?background_color: app\.theme\.input',
+        )
+        self.assertNotRegex(
+            text,
+            r'text: "Ustawienia"[\s\S]{0,140}?background_color: app\.theme\.accent',
         )
         self.assertIn('elif "127.0.0.1" in base or "localhost" in base:', text)
 
@@ -48,7 +56,8 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = app.nexusai", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.2.5", text)
+        self.assertIn("version = 0.3.0", text)
+        self.assertIn("android.presplash_color = #09070A", text)
         self.assertIn("icon.filename", text)
         self.assertIn("presplash.filename", text)
         self.assertIn("nexus_icon.png", text)
@@ -59,9 +68,10 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertNotRegex(text, r"cp\s+-an\b")
         self.assertIn("cp -f phone/main.py", text)
         self.assertIn("cp -f phone/local_brain.py", text)
+        self.assertIn("cp -f phone/appearance.py", text)
         self.assertIn("scripts/sync_phone_zip.py --check", text)
         self.assertIn("app.nexusai.nexusai", text)
-        self.assertIn("versionName='0\\.2\\.5'", text)
+        self.assertIn("versionName='0\\.3\\.0'", text)
         self.assertIn("nexus_build_identity.txt", text)
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):

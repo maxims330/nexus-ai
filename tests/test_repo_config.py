@@ -10,7 +10,8 @@ class RepoConfigTests(unittest.TestCase):
     def test_versions_match_and_android_sdk_is_pinned(self):
         spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
         app = (ROOT / "backend" / "app.py").read_text(encoding="utf-8")
-        self.assertIn("version = 0.2.5", spec)
+        self.assertIn("version = 0.3.0", spec)
+        # Client personalization is 0.3.0. The server build stays 0.2.5.
         self.assertIn('APP_VERSION = "0.2.5"', app)
         self.assertIn("package.domain = app.nexusai", spec)
         self.assertIn("android.skip_update = True", spec)

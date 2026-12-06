@@ -55,7 +55,10 @@ class AndroidClientContractTests(unittest.TestCase):
     def test_client_can_send_optional_backend_api_key_header(self):
         self.assertIn("X-Nexus-Api-Key", self.main_source)
         self.assertIn('"api_key"', self.main_source)
-        self.assertIn('__version__ = "0.2.5"', self.main_source)
+        self.assertIn('__version__ = "0.3.0"', self.main_source)
+        self.assertIn("try_local_answer", self.main_source)
+        self.assertIn("_wake_backend", self.main_source)
+        self.assertIn("provenance", self.main_source)
 
     def test_client_prefers_sse_stream_with_chat_fallback(self):
         source = self.main_source

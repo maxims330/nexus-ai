@@ -1,0 +1,487 @@
+"""Theme catalog and settings migration for the NEXUS phone client.
+
+Pure Python on purpose: unit tests and the APK import this module without Kivy.
+Existing settings files keep every saved key; new appearance keys receive defaults.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+
+def _rgb(hex_color: str, alpha: float = 1.0) -> tuple:
+    h = hex_color.lstrip("#")
+    return (
+        int(h[0:2], 16) / 255.0,
+        int(h[2:4], 16) / 255.0,
+        int(h[4:6], 16) / 255.0,
+        alpha,
+    )
+
+
+# Default theme matches the presplash (#09070A) so the handoff stays seamless.
+THEMES = {
+    "crimson": {
+        "label": "Karmazyn",
+        "bg": _rgb("#09070A"),
+        "panel": _rgb("#1C1214"),
+        "assist": _rgb("#3A1218"),
+        "user": _rgb("#241C1E"),
+        "accent": _rgb("#C42534"),
+        "text": _rgb("#F6F1F1"),
+        "muted": _rgb("#B39A9C"),
+        "input": _rgb("#140C0E"),
+        "danger": _rgb("#A3202C"),
+    },
+    "amoled": {
+        "label": "AMOLED",
+        "bg": _rgb("#000000"),
+        "panel": _rgb("#101010"),
+        "assist": _rgb("#1A080A"),
+        "user": _rgb("#141414"),
+        "accent": _rgb("#E23A48"),
+        "text": _rgb("#FFFFFF"),
+        "muted": _rgb("#9A9A9A"),
+        "input": _rgb("#0A0A0A"),
+        "danger": _rgb("#C81E2C"),
+    },
+    "light": {
+        "label": "Jasny",
+        "bg": _rgb("#F6F3F1"),
+        "panel": _rgb("#FFFFFF"),
+        "assist": _rgb("#F8E8E8"),
+        "user": _rgb("#E7E2DE"),
+        "accent": _rgb("#B42330"),
+        "text": _rgb("#1C1214"),
+        "muted": _rgb("#6E5C5E"),
+        "input": _rgb("#E7DEDA"),
+        "danger": _rgb("#A3202C"),
+    },
+    "lagoon": {
+        "label": "Laguna",
+        "bg": _rgb("#071416"),
+        "panel": _rgb("#0E2426"),
+        "assist": _rgb("#12383A"),
+        "user": _rgb("#102426"),
+        "accent": _rgb("#2EC4B6"),
+        "text": _rgb("#E7F7F4"),
+        "muted": _rgb("#8FB8B2"),
+        "input": _rgb("#0A1C1E"),
+        "danger": _rgb("#E15A4A"),
+    },
+    "aurora": {
+        "label": "Zorza",
+        "bg": _rgb("#0C0A16"),
+        "panel": _rgb("#1A1630"),
+        "assist": _rgb("#2A2148"),
+        "user": _rgb("#1C1830"),
+        "accent": _rgb("#9B6BFF"),
+        "text": _rgb("#F4F1FB"),
+        "muted": _rgb("#A99BC4"),
+        "input": _rgb("#120E20"),
+        "danger": _rgb("#E25A78"),
+    },
+    "sand": {
+        "label": "Piasek",
+        "bg": _rgb("#F3EBDD"),
+        "panel": _rgb("#FFF8EE"),
+        "assist": _rgb("#F0E0CC"),
+        "user": _rgb("#E4D3BC"),
+        "accent": _rgb("#C4622D"),
+        "text": _rgb("#2A2118"),
+        "muted": _rgb("#7A6856"),
+        "input": _rgb("#EFE0CC"),
+        "danger": _rgb("#B6402E"),
+    },
+}
+
+ACCENTS = {
+    "theme": {"label": "Z motywu", "rgba": None},
+    "crimson": {"label": "Karmazyn", "rgba": _rgb("#C42534")},
+    "gold": {"label": "Złoto", "rgba": _rgb("#D9A441")},
+    "teal": {"label": "Morski", "rgba": _rgb("#1FA89A")},
+    "blue": {"label": "Błękit", "rgba": _rgb("#3D74E8")},
+    "violet": {"label": "Fiolet", "rgba": _rgb("#8A5CF6")},
+    "green": {"label": "Zieleń", "rgba": _rgb("#2E9E55")},
+}
+
+BUBBLE_STYLES = {
+    "rounded": {"label": "Zaokrąglone", "radius": 16},
+    "soft": {"label": "Miękkie", "radius": 10},
+    "pill": {"label": "Pigułka", "radius": 28},
+    "sharp": {"label": "Ostre", "radius": 2},
+}
+
+FONT_SCALES = {
+    "small": {"label": "Mała", "value": 0.88},
+    "normal": {"label": "Normalna", "value": 1.0},
+    "large": {"label": "Duża", "value": 1.16},
+    "xlarge": {"label": "Bardzo duża", "value": 1.32},
+}
+
+DENSITIES = {
+    "compact": {"label": "Zwarty", "value": 0.86},
+    "comfortable": {"label": "Wygodny", "value": 1.0},
+    "spacious": {"label": "Przestronny", "value": 1.18},
+}
+
+BACKGROUNDS = {
+    "none": {"label": "Jednolite"},
+    "gradient": {"label": "Gradient"},
+    "glow": {"label": "Poświata"},
+}
+
+_DEFAULT_URL = "http://10.0.2.2:8000"
+_LIMITS = {
+    "assistant_name": 32,
+    "personality": 80,
+    "custom_instructions": 2000,
+    "api_key": 256,
+    "api_url": 500,
+    "active_conversation_id": 64,
+    "preferred_mode": 64,
+    "preferred_model": 80,
+}
+
+
+def default_settings() -> dict:
+    return {
+        "assistant_name": "NEXUS",
+        "personality": "Przyjazny i konkretny",
+        "custom_instructions": "",
+        "api_url": _DEFAULT_URL,
+        "api_key": "",
+        "active_conversation_id": "",
+        "theme_id": "crimson",
+        "accent_id": "theme",
+        "bubble_style": "rounded",
+        "font_scale": "normal",
+        "density": "comfortable",
+        "background": "none",
+        "preferred_mode": "auto",
+        "preferred_model": "",
+    }
+
+
+def _as_limited_str(value, default: str, limit: int, *, empty_default: bool = False) -> str:
+    if not isinstance(value, str):
+        return default
+    text = value[:limit]
+    if empty_default and not text.strip():
+        return default
+    return text
+
+
+def migrate_settings(raw) -> dict:
+    """Return a complete settings dict. Does not mutate ``raw``.
+
+    Unknown keys are kept so a newer or older file is not stripped.
+    Invalid appearance values fall back to defaults; legacy strings stay.
+    """
+    merged = default_settings()
+    if not isinstance(raw, dict):
+        return merged
+
+    for key, value in raw.items():
+        if key not in merged:
+            merged[key] = value
+
+    merged["assistant_name"] = _as_limited_str(
+        raw.get("assistant_name", merged["assistant_name"]),
+        merged["assistant_name"],
+        _LIMITS["assistant_name"],
+        empty_default=True,
+    ).strip() or "NEXUS"
+    merged["personality"] = _as_limited_str(
+        raw.get("personality", merged["personality"]),
+        merged["personality"],
+        _LIMITS["personality"],
+        empty_default=True,
+    )
+    merged["custom_instructions"] = _as_limited_str(
+        raw.get("custom_instructions", ""),
+        "",
+        _LIMITS["custom_instructions"],
+    )
+    url = raw.get("api_url", merged["api_url"])
+    if isinstance(url, str) and url.strip():
+        merged["api_url"] = url.strip()[: _LIMITS["api_url"]]
+    merged["api_key"] = _as_limited_str(raw.get("api_key", ""), "", _LIMITS["api_key"])
+    merged["active_conversation_id"] = _as_limited_str(
+        raw.get("active_conversation_id", ""),
+        "",
+        _LIMITS["active_conversation_id"],
+    )
+
+    theme_id = raw.get("theme_id", merged["theme_id"])
+    merged["theme_id"] = theme_id if theme_id in THEMES else "crimson"
+    accent_id = raw.get("accent_id", merged["accent_id"])
+    merged["accent_id"] = accent_id if accent_id in ACCENTS else "theme"
+    bubble = raw.get("bubble_style", merged["bubble_style"])
+    merged["bubble_style"] = bubble if bubble in BUBBLE_STYLES else "rounded"
+    font_scale = raw.get("font_scale", merged["font_scale"])
+    merged["font_scale"] = font_scale if font_scale in FONT_SCALES else "normal"
+    density = raw.get("density", merged["density"])
+    merged["density"] = density if density in DENSITIES else "comfortable"
+    background = raw.get("background", merged["background"])
+    merged["background"] = background if background in BACKGROUNDS else "none"
+
+    mode = raw.get("preferred_mode", merged["preferred_mode"])
+    merged["preferred_mode"] = _as_limited_str(mode, "auto", _LIMITS["preferred_mode"], empty_default=True)
+    model = raw.get("preferred_model", "")
+    merged["preferred_model"] = _as_limited_str(model, "", _LIMITS["preferred_model"]).strip()
+    return merged
+
+
+def load_settings_file(path) -> tuple:
+    """Load and migrate settings.
+
+    Returns ``(settings, rewrite)``. Corrupt or missing files do not request
+    a rewrite, so a bad file is left on disk. A readable dict that lacks new
+    keys sets ``rewrite`` so the caller can fill defaults once.
+    """
+    path = Path(path)
+    try:
+        raw_text = path.read_text(encoding="utf-8")
+    except OSError:
+        return default_settings(), False
+    try:
+        raw = json.loads(raw_text)
+    except ValueError:
+        return default_settings(), False
+    migrated = migrate_settings(raw)
+    rewrite = isinstance(raw, dict) and migrated != raw
+    return migrated, rewrite
+
+
+def dump_settings(settings) -> str:
+    return json.dumps(migrate_settings(settings), ensure_ascii=False, indent=2) + "\n"
+
+
+def on_accent_color(rgba) -> tuple:
+    r, g, b = rgba[:3]
+    luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    if luminance >= 0.60:
+        return (0.11, 0.09, 0.09, 1.0)
+    return (0.98, 0.96, 0.96, 1.0)
+
+
+def mix(a, b, t: float) -> tuple:
+    return tuple(a[i] + (b[i] - a[i]) * t for i in range(4))
+
+
+def resolve_appearance(settings) -> dict:
+    clean = migrate_settings(settings if isinstance(settings, dict) else {})
+    theme = THEMES[clean["theme_id"]]
+    if clean["accent_id"] == "theme":
+        accent = theme["accent"]
+    else:
+        accent = ACCENTS[clean["accent_id"]]["rgba"]
+    font_scale = FONT_SCALES[clean["font_scale"]]["value"]
+    density = DENSITIES[clean["density"]]["value"]
+    return {
+        "theme_id": clean["theme_id"],
+        "theme_label": theme["label"],
+        "accent_id": clean["accent_id"],
+        "accent_label": ACCENTS[clean["accent_id"]]["label"],
+        "bg": theme["bg"],
+        "panel": theme["panel"],
+        "assist": theme["assist"],
+        "user": theme["user"],
+        "accent": accent,
+        "accent_text": on_accent_color(accent),
+        "text": theme["text"],
+        "muted": theme["muted"],
+        "input": theme["input"],
+        "danger": theme["danger"],
+        "font_scale": font_scale,
+        "density": density,
+        "control_scale": density * max(1.0, font_scale),
+        "bubble_radius": BUBBLE_STYLES[clean["bubble_style"]]["radius"],
+        "bubble_label": BUBBLE_STYLES[clean["bubble_style"]]["label"],
+        "background": clean["background"],
+    }
+
+
+def appearance_summary(settings) -> str:
+    view = resolve_appearance(settings)
+    return "{} · {} · dymki: {}".format(
+        view["theme_label"], view["accent_label"], view["bubble_label"]
+    )
+
+
+def _as_options(value) -> list:
+    if isinstance(value, dict):
+        value = value.get("items") or value.get("values") or []
+    if not isinstance(value, list):
+        return []
+    options = []
+    seen = set()
+    for item in value:
+        ident = None
+        label = None
+        if isinstance(item, str) and item.strip():
+            ident = item.strip()
+            label = ident
+        elif isinstance(item, dict):
+            raw_id = item.get("id") or item.get("name") or item.get("model")
+            raw_label = item.get("label") or item.get("title") or item.get("name") or raw_id
+            if isinstance(raw_id, str) and raw_id.strip():
+                ident = raw_id.strip()
+                label = str(raw_label).strip() if raw_label is not None else ident
+        if not ident or ident in seen:
+            continue
+        seen.add(ident)
+        options.append({"id": ident[:80], "label": (label or ident)[:80]})
+    return options
+
+
+def parse_capabilities(payload) -> dict:
+    """Normalize GET /capabilities. Missing model lists are not an error.
+
+    The current NEXUS CORE payload advertises synthesis, streaming, provenance
+    and Local Instant Brain, and does not offer a single-model picker.
+    """
+    result = {
+        "ok": False,
+        "choice": False,
+        "modes": [],
+        "models": [],
+        "multi_model": False,
+        "stream": False,
+        "local_instant": False,
+        "provenance": False,
+        "ghost_hand": False,
+        "notes": [],
+        "summary": "Serwer nie zwrócił opisu możliwości.",
+        "pending": False,
+    }
+    if not isinstance(payload, dict):
+        return result
+    root = payload.get("capabilities") if isinstance(payload.get("capabilities"), dict) else payload
+    if not isinstance(root, dict):
+        return result
+    result["ok"] = True
+    result["modes"] = _as_options(root.get("modes") or root.get("chat_modes"))
+    result["models"] = _as_options(
+        root.get("models") or root.get("available_models") or root.get("providers")
+    )
+    result["choice"] = bool(
+        result["modes"]
+        or result["models"]
+        or root.get("model_choice")
+        or root.get("supports_model_choice")
+    )
+    result["multi_model"] = bool(root.get("multi_model_synthesis") or root.get("nexus_core"))
+    result["stream"] = bool(root.get("stream") or root.get("streaming"))
+    result["local_instant"] = bool(root.get("local_instant_brain"))
+    result["provenance"] = bool(root.get("provenance"))
+    result["ghost_hand"] = bool(root.get("ghost_hand"))
+    for key in ("local_instant_note", "streaming_note", "ghost_hand_note", "note"):
+        note = root.get(key)
+        if isinstance(note, str) and note.strip():
+            result["notes"].append(note.strip())
+    if result["choice"]:
+        result["summary"] = "Serwer pozwala wybrać tryb lub model. Zapis działa od razu."
+    elif result["multi_model"]:
+        result["summary"] = (
+            "Ten backend łączy odpowiedzi kilku modeli i nie udostępnia wyboru "
+            "jednego modelu. Local Instant Brain i tak działa na telefonie."
+        )
+    else:
+        result["summary"] = (
+            "Serwer nie publikuje listy modeli. Czat zostaje przy domyślnej ścieżce."
+        )
+    return result
+
+
+def describe_capabilities(parsed) -> list:
+    if not isinstance(parsed, dict):
+        return ["Brak danych o serwerze."]
+    lines = []
+    summary = parsed.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        lines.append(summary.strip())
+    if parsed.get("pending"):
+        return lines or ["Sprawdzam /capabilities…"]
+    if not parsed.get("ok"):
+        return lines or ["Nie udało się odczytać /capabilities."]
+    if parsed.get("local_instant"):
+        lines.append("Local Instant Brain: włączony (0 quota, także offline).")
+    if parsed.get("stream"):
+        lines.append("Streaming: włączony. Stop przerywa generowanie.")
+    if parsed.get("provenance"):
+        lines.append("Pochodzenie odpowiedzi: włączone (etykieta „via …”).")
+    if parsed.get("multi_model"):
+        lines.append("Synteza wielu modeli: włączona.")
+    if parsed.get("choice"):
+        lines.append("Wybór modelu: dostępny na tym serwerze.")
+    else:
+        lines.append("Wybór pojedynczego modelu: serwer go nie udostępnia.")
+    if parsed.get("ghost_hand"):
+        lines.append("Ghost Hand: włączony.")
+    for note in parsed.get("notes") or []:
+        if note not in lines:
+            lines.append(note)
+    return lines
+
+
+def preference_fields(settings, capabilities) -> dict:
+    """Extra chat fields only when /capabilities says the server accepts a choice.
+
+    The current backend ignores unknown fields, but we still omit them unless
+    a model or mode list (or an explicit flag) is advertised.
+    """
+    if not isinstance(capabilities, dict) or not capabilities.get("choice"):
+        return {}
+    clean = migrate_settings(settings if isinstance(settings, dict) else {})
+    extra = {}
+    modes = {item["id"] for item in capabilities.get("modes") or []}
+    models = {item["id"] for item in capabilities.get("models") or []}
+    mode = clean.get("preferred_mode") or "auto"
+    model = clean.get("preferred_model") or ""
+    if mode and mode != "auto" and (not modes or mode in modes):
+        extra["preferred_mode"] = mode
+    if model and (not models or model in models):
+        extra["preferred_model"] = model
+    return extra
+
+
+def attach_active_conversation(conversations, active):
+    """Make sure the live conversation object is the one that gets saved.
+
+    ``persist`` rebuilds the stored list. If the on-screen conversation is a
+    previous object, new messages would be dropped.
+    """
+    if not isinstance(conversations, list):
+        conversations = []
+    if not isinstance(active, dict) or not active.get("id"):
+        return list(conversations)
+    active_id = active.get("id")
+    updated = []
+    found = False
+    for conv in conversations:
+        if isinstance(conv, dict) and conv.get("id") == active_id:
+            updated.append(active)
+            found = True
+        else:
+            updated.append(conv)
+    if not found:
+        updated.insert(0, active)
+    return updated
+
+
+def kept_message(message):
+    """Keep a stored chat message, including its provenance label."""
+    if (
+        isinstance(message, dict)
+        and message.get("role") in ("user", "assistant")
+        and isinstance(message.get("content"), str)
+    ):
+        return message
+    return None
+
+
+def brand_hex() -> str:
+    bg = THEMES["crimson"]["bg"]
+    return "#{:02X}{:02X}{:02X}".format(*(round(channel * 255) for channel in bg[:3]))
