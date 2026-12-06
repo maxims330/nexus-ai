@@ -361,7 +361,27 @@ jobs:
           adb shell dumpsys activity activities > activity_state.txt
           grep -E 'mResumedActivity|ResumedActivity' activity_state.txt | grep -F 'app.nexusai.nexusai'
           adb shell dumpsys window windows > window_state.txt
-          grep -E 'mCurrentFocus|mFocusedApp' window_state.txt | grep -F 'app.nexusai.nexusai'
+          # Android 30 does not consistently expose mCurrentFocus/mFocusedApp.
+          # Inspect the actual NEXUS Window block instead, then require a drawn,
+          # on-screen and visible surface before accepting the emulator smoke.
+          python3 - <<'PY'
+          from pathlib import Path
+          lines = Path("window_state.txt").read_text(encoding="utf-8", errors="replace").splitlines()
+          start = next((i for i, line in enumerate(lines) if "Window{" in line and "app.nexusai.nexusai/" in line), None)
+          assert start is not None, "NEXUS application window missing from dumpsys window"
+          end = next((i for i in range(start + 1, len(lines)) if "Window #" in lines[i]), len(lines))
+          block = "\\n".join(lines[start:end])
+          required = {
+              "package=app.nexusai.nexusai": "NEXUS window package",
+              "mHasSurface=true": "NEXUS window surface",
+              "mDrawState=HAS_DRAWN": "NEXUS window draw state",
+              "isOnScreen=true": "NEXUS window on-screen state",
+              "isVisible=true": "NEXUS window visibility",
+          }
+          for needle, label in required.items():
+              assert needle in block, f"{label} not verified in NEXUS window block"
+          print("NEXUS window verified: surface exists, frame drawn, on-screen and visible")
+          PY
 
           adb exec-out screencap -p > nexus-emulator-screen.png
           test -s nexus-emulator-screen.png
