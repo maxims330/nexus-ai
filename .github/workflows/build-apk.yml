@@ -365,7 +365,7 @@ jobs:
 
           adb exec-out screencap -p > nexus-emulator-screen.png
           test -s nexus-emulator-screen.png
-          python3 - <<'PY'
+          /usr/bin/python3 - <<'PY'
           from PIL import Image
           image = Image.open("nexus-emulator-screen.png").convert("RGB")
           assert image.width >= 300 and image.height >= 500, image.size
