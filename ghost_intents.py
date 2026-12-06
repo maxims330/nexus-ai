@@ -23,8 +23,8 @@ _CAPABILITY_QUESTION_RE = re.compile(
     r"działa|dziala|umie|robi)\b"
 )
 _SOFTWARE_SCOPE_RE = re.compile(
-    r"(?i)\b(?:nexus|aplikacj\w*|apk|android|backend|serwer|"
-    r"repo(?:zytorium)?|projekt(?:u)?|kod(?:zie|u)?|czat(?:u)?|"
+    r"(?i)\b(?:nexus\w*|aplikacj\w*|apk|android|backend\w*|serwer\w*|"
+    r"repo(?:zytorium)?|projekt\w*|kod(?:zie|u)?|czat\w*|"
     r"workflow|build(?:zie|a)?|api|program(?:u|ie)?)\b"
 )
 _REPAIR_COMMAND_RE = re.compile(
