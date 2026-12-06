@@ -56,10 +56,12 @@ class AndroidClientContractTests(unittest.TestCase):
         self.assertIn("new_conversation", source)
         self.assertIn("C_ACCENT", source)
         self.assertIn("HISTORY_SEND_LIMIT", source)
-        self.assertIn("NexusAvatar", source)
+        self.assertIn("NexusOrb", source)
+        self.assertIn("NexusAvatar", source)  # alias for Orb
         self.assertIn("toggle_models_panel", source)
         self.assertIn("cancel_generation", source)
         self.assertIn("CyberBackdrop", source)
+        self.assertIn("Neon Pulse", source)
 
     def test_client_prefers_sse_stream_with_chat_fallback(self):
         source = self.main_source

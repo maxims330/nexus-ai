@@ -1,7 +1,8 @@
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -12,6 +13,8 @@ import requests
 from kivy.app import App
 from kivy.animation import Animation
 from kivy.clock import Clock
+from kivy.core.clipboard import Clipboard
+from kivy.core.window import Window
 from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle
 from kivy.lang import Builder
 from kivy.metrics import dp
@@ -22,6 +25,9 @@ from kivy.uix.label import Label
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import FadeTransition, Screen, ScreenManager
 from kivy.uix.widget import Widget
+
+# Soft keyboard must push the layout up on Android — never cover the composer.
+Window.softinput_mode = "pan"
 
 APP_DIR = Path(os.environ.get("NEXUS_DATA_DIR", str(Path.home() / ".nexus_ai")))
 APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -44,25 +50,28 @@ DEFAULT_SETTINGS = {
     "work_mode": "auto",
 }
 
-# Dark cyberpunk palette (hex → rgba).
+# NEXUS // NEON PULSE – DARK EDITION palette (hex → rgba).
 C_BG = (0.020, 0.020, 0.027, 1)          # #050507
-C_PANEL = (0.043, 0.043, 0.063, 1)       # #0B0B10
-C_VIOLET_DEEP = (0.086, 0.051, 0.141, 1) # #160D24
-C_ACCENT = (0.659, 0.333, 0.969, 1)      # #A855F7 neon violet
+C_PANEL = (0.051, 0.039, 0.075, 1)       # #0D0A13
+C_SURFACE = (0.082, 0.063, 0.114, 1)     # #15101D
+C_VIOLET_DEEP = (0.141, 0.071, 0.220, 1) # #241238
+C_ACCENT = (0.659, 0.333, 0.969, 1)      # #A855F7
 C_ACCENT_SOFT = (0.753, 0.518, 0.988, 1) # #C084FC
-C_CYAN = (0.0, 0.898, 1.0, 1)            # #00E5FF
-C_ASSIST = (0.086, 0.051, 0.141, 0.92)
-C_USER = (0.055, 0.055, 0.078, 1)
+C_CYAN = (0.0, 0.898, 1.0, 1)            # #00E5FF — rare accent only
+C_ASSIST = (0.051, 0.039, 0.075, 0.55)
+C_USER = (0.082, 0.063, 0.114, 1)
 C_TEXT = (0.957, 0.941, 0.980, 1)        # #F4F0FA
 C_MUTED = (0.522, 0.502, 0.580, 1)       # #858094
-C_ONLINE = (0.0, 0.898, 1.0, 1)
-C_OFFLINE = (0.659, 0.333, 0.969, 0.55)
-C_BORDER = (0.659, 0.333, 0.969, 0.35)
+C_ONLINE = (0.753, 0.518, 0.988, 1)
+C_OFFLINE = (0.522, 0.502, 0.580, 0.7)
+C_BORDER = (0.659, 0.333, 0.969, 0.28)
+C_WARN = (0.720, 0.560, 0.320, 0.85)     # soft amber for ERROR (no red flash)
 
 KV = r"""
 #:import dp kivy.metrics.dp
 #:import C_BG __main__.C_BG
 #:import C_PANEL __main__.C_PANEL
+#:import C_SURFACE __main__.C_SURFACE
 #:import C_VIOLET_DEEP __main__.C_VIOLET_DEEP
 #:import C_ASSIST __main__.C_ASSIST
 #:import C_USER __main__.C_USER
@@ -80,68 +89,104 @@ KV = r"""
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(10)]
+            radius: [dp(12)]
         Color:
             rgba: C_BORDER
         Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(12))
             width: 1
+
+<NeonField>:
+    size_hint_y: None
+    height: dp(52)
+    canvas.before:
+        Color:
+            rgba: C_PANEL
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
+        Color:
+            rgba: C_BORDER
+        Line:
+            rounded_rectangle: (self.x + 0.5, self.y + 0.5, self.width - 1, self.height - 1, dp(14))
+            width: 1.15
+    TextInput:
+        id: field
+        hint_text: "Napisz do NEXUS..."
+        hint_text_color: C_MUTED
+        multiline: False
+        foreground_color: C_TEXT
+        cursor_color: C_ACCENT
+        background_color: (0, 0, 0, 0)
+        background_normal: ""
+        background_active: ""
+        padding: dp(14), dp(14)
+        on_text_validate: app.send_message()
 
 <ChatBubble>:
     size_hint_y: None
-    height: self.texture_size[1] + dp(22)
-    text_size: self.width - dp(24), None
-    padding: dp(12), dp(10)
+    height: self.texture_size[1] + dp(20)
+    text_size: self.width - dp(28), None
+    padding: dp(14), dp(10)
     halign: "left"
     valign: "middle"
     color: C_TEXT
     opacity: 0
+    markup: True
     canvas.before:
         Color:
-            rgba: C_ASSIST if self.role == "assistant" else C_USER
+            rgba: C_USER if self.role == "user" else C_ASSIST
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(10)]
+            radius: [dp(12)]
         Color:
-            rgba: (C_ACCENT[0], C_ACCENT[1], C_ACCENT[2], 0.45) if self.role == "assistant" else (0, 0, 0, 0)
+            rgba: (C_ACCENT[0], C_ACCENT[1], C_ACCENT[2], 0.22) if self.role == "user" else (0, 0, 0, 0)
         Line:
-            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(10))
-            width: 1.1
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(12))
+            width: 1
+        Color:
+            rgba: (C_ACCENT[0], C_ACCENT[1], C_ACCENT[2], 0.85) if self.role == "assistant" else (0, 0, 0, 0)
+        RoundedRectangle:
+            pos: (self.x + dp(4), self.y + dp(8))
+            size: (dp(3), max(self.height - dp(16), dp(8)))
+            radius: [dp(2)]
 
 <SplashScreen>:
     name: "splash"
     CyberBackdrop:
         id: backdrop
         animated: False
-        intensity: 0.55
+        intensity: 0.7
     BoxLayout:
         orientation: "vertical"
         padding: dp(32)
-        spacing: dp(10)
+        spacing: dp(8)
         Widget:
-            size_hint_y: 0.28
-        NexusMark:
+            size_hint_y: 0.26
+        NexusOrb:
             id: mark
             size_hint: None, None
-            size: dp(96), dp(96)
+            size: dp(108), dp(108)
             pos_hint: {"center_x": 0.5}
+            state: "idle"
         Label:
             id: brand
             text: "NEXUS"
-            font_size: "42sp"
+            font_size: "40sp"
             bold: True
             color: C_TEXT
             size_hint_y: None
-            height: dp(52)
+            height: dp(48)
             opacity: 0
         Label:
             id: tagline
-            text: "Osobisty asystent AI"
-            color: C_MUTED
-            font_size: "14sp"
+            text: "NEON PULSE"
+            color: C_ACCENT_SOFT
+            font_size: "13sp"
             size_hint_y: None
-            height: dp(26)
+            height: dp(22)
             opacity: 0
         Label:
             id: init_status
@@ -160,16 +205,17 @@ KV = r"""
             height: dp(18)
             opacity: 0
         Widget:
-            size_hint_y: 0.32
+            size_hint_y: 0.34
 
 <ChatScreen>:
     name: "chat"
     status_text: "Gotowy"
-    link_status: "OFFLINE"
+    link_status: "Brak łącza"
+    model_label: ""
     models_expanded: False
     CyberBackdrop:
         animated: False
-        intensity: 0.35
+        intensity: 0.38
     BoxLayout:
         orientation: "vertical"
         padding: dp(12)
@@ -225,21 +271,33 @@ KV = r"""
                 on_release: app.open_settings()
         BoxLayout:
             size_hint_y: None
-            height: dp(36) if app.settings.get("show_avatar", True) else 0
+            height: dp(40) if app.settings.get("show_avatar", True) else 0
             opacity: 1 if app.settings.get("show_avatar", True) else 0
             spacing: dp(8)
-            NexusAvatar:
+            NexusOrb:
                 id: avatar
                 size_hint_x: None
-                width: dp(36)
-            Label:
-                id: avatar_state
-                text: "gotowy"
-                color: C_MUTED
-                font_size: "11sp"
-                halign: "left"
-                valign: "middle"
-                text_size: self.size
+                width: dp(40)
+            BoxLayout:
+                orientation: "vertical"
+                spacing: dp(1)
+                Label:
+                    id: avatar_state
+                    text: "gotowy"
+                    color: C_MUTED
+                    font_size: "11sp"
+                    halign: "left"
+                    valign: "bottom"
+                    text_size: self.size
+                Label:
+                    id: model_chip
+                    text: root.model_label
+                    color: C_ACCENT_SOFT
+                    font_size: "10sp"
+                    halign: "left"
+                    valign: "top"
+                    text_size: self.size
+                    opacity: 0.85
             Button:
                 text: "Modele ▾" if not root.models_expanded else "Modele ▴"
                 size_hint_x: None
@@ -252,21 +310,29 @@ KV = r"""
         ScrollView:
             id: models_scroll
             size_hint_y: None
-            height: dp(108) if root.models_expanded else 0
+            height: dp(116) if root.models_expanded else 0
             opacity: 1 if root.models_expanded else 0
             do_scroll_x: False
             bar_width: dp(2)
+            bar_color: C_ACCENT
+            canvas.before:
+                Color:
+                    rgba: C_PANEL if root.models_expanded else (0, 0, 0, 0)
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(10)]
             BoxLayout:
                 id: models_list
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
                 spacing: dp(4)
-                padding: dp(4)
+                padding: dp(8)
         Label:
             text: root.status_text
             size_hint_y: None
-            height: dp(20)
+            height: dp(18)
             color: C_MUTED
             font_size: "11sp"
             halign: "left"
@@ -287,21 +353,24 @@ KV = r"""
             size_hint_y: None
             height: dp(52)
             spacing: dp(6)
-            TextInput:
-                id: message_input
-                hint_text: "Napisz do NEXUS..."
-                hint_text_color: C_MUTED
-                multiline: False
-                foreground_color: C_TEXT
-                cursor_color: C_ACCENT
-                background_color: C_PANEL
-                padding: dp(12), dp(12)
-                on_text_validate: app.send_message()
+            NeonField:
+                id: message_field
+            Button:
+                id: voice_btn
+                text: "MIC"
+                size_hint_x: None
+                width: dp(48)
+                font_size: "11sp"
+                background_normal: ""
+                background_color: C_SURFACE
+                color: C_MUTED
+                opacity: 0.55
+                on_release: app.voice_placeholder()
             Button:
                 id: cancel_btn
                 text: "Stop"
                 size_hint_x: None
-                width: dp(64)
+                width: dp(60)
                 background_normal: ""
                 background_color: C_VIOLET_DEEP
                 color: C_ACCENT_SOFT
@@ -311,7 +380,7 @@ KV = r"""
             Button:
                 text: "Wyślij"
                 size_hint_x: None
-                width: dp(86)
+                width: dp(82)
                 background_normal: ""
                 background_color: C_ACCENT
                 color: C_TEXT
@@ -321,7 +390,7 @@ KV = r"""
     name: "history"
     CyberBackdrop:
         animated: False
-        intensity: 0.3
+        intensity: 0.32
     BoxLayout:
         orientation: "vertical"
         padding: dp(12)
@@ -333,6 +402,15 @@ KV = r"""
                 text: "Rozmowy"
                 bold: True
                 color: C_TEXT
+                font_size: "18sp"
+            Button:
+                text: "Nowa"
+                size_hint_x: None
+                width: dp(72)
+                background_normal: ""
+                background_color: C_VIOLET_DEEP
+                color: C_ACCENT_SOFT
+                on_release: app.new_conversation()
             Button:
                 text: "Wróć"
                 size_hint_x: None
@@ -342,6 +420,9 @@ KV = r"""
                 color: C_TEXT
                 on_release: app.open_chat()
         ScrollView:
+            do_scroll_x: False
+            bar_width: dp(2)
+            bar_color: C_ACCENT
             BoxLayout:
                 id: conversation_list
                 orientation: "vertical"
@@ -353,9 +434,11 @@ KV = r"""
     name: "settings"
     CyberBackdrop:
         animated: False
-        intensity: 0.3
+        intensity: 0.32
     ScrollView:
         do_scroll_x: False
+        bar_width: dp(2)
+        bar_color: C_ACCENT
         BoxLayout:
             orientation: "vertical"
             padding: dp(14)
@@ -368,6 +451,7 @@ KV = r"""
                 height: dp(34)
                 bold: True
                 color: C_TEXT
+                font_size: "18sp"
             Label:
                 id: build_info
                 text: ""
@@ -386,6 +470,7 @@ KV = r"""
                 size_hint_y: None
                 height: dp(40)
                 foreground_color: C_TEXT
+                cursor_color: C_ACCENT
                 background_color: C_PANEL
             Label:
                 text: "Osobowość"
@@ -425,6 +510,7 @@ KV = r"""
                 size_hint_y: None
                 height: dp(90)
                 foreground_color: C_TEXT
+                cursor_color: C_ACCENT
                 background_color: C_PANEL
             Label:
                 text: "Adres backendu (HTTPS w produkcji)"
@@ -437,6 +523,7 @@ KV = r"""
                 size_hint_y: None
                 height: dp(40)
                 foreground_color: C_TEXT
+                cursor_color: C_ACCENT
                 background_color: C_PANEL
             Label:
                 text: "Opcjonalny klucz dostępu (NEXUS_API_KEY)"
@@ -450,9 +537,10 @@ KV = r"""
                 size_hint_y: None
                 height: dp(40)
                 foreground_color: C_TEXT
+                cursor_color: C_ACCENT
                 background_color: C_PANEL
             Label:
-                text: "Wygląd"
+                text: "Wygląd Neon Pulse"
                 size_hint_y: None
                 height: dp(18)
                 color: C_MUTED
@@ -469,7 +557,7 @@ KV = r"""
                     on_release: app.toggle_reduce_animations()
                 Button:
                     id: avatar_toggle
-                    text: "Avatar: ON"
+                    text: "Orb: ON"
                     background_normal: ""
                     background_color: C_VIOLET_DEEP
                     color: C_TEXT
@@ -523,22 +611,70 @@ KV = r"""
 """
 
 
+class NeonField(BoxLayout):
+    """Composer shell with a quiet violet edge."""
+
+    pass
+
+
 class ChatBubble(Label):
     role = StringProperty("assistant")
+    raw_text = StringProperty("")
 
     def __init__(self, **kwargs):
+        raw = kwargs.pop("raw_text", kwargs.get("text", ""))
+        kwargs["text"] = format_message_markup(raw)
         super().__init__(**kwargs)
+        self.raw_text = raw
         self.bind(texture_size=self._fit_height, width=self._fit_text)
 
     def _fit_text(self, *_args):
-        self.text_size = (max(self.width - dp(24), 1), None)
+        self.text_size = (max(self.width - dp(28), 1), None)
 
     def _fit_height(self, *_args):
-        self.height = self.texture_size[1] + dp(22)
+        self.height = self.texture_size[1] + dp(20)
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos) and touch.is_double_tap:
+            try:
+                Clipboard.copy(self.raw_text or self.text)
+                app = App.get_running_app()
+                if app is not None and hasattr(app, "chat_screen"):
+                    app.chat_screen.status_text = "Skopiowano"
+            except Exception:
+                pass
+            return True
+        return super().on_touch_down(touch)
+
+
+_CODE_FENCE_RE = re.compile(r"```(?:\w+)?\n?(.*?)```", re.DOTALL)
+_INLINE_CODE_RE = re.compile(r"`([^`]+)`")
+_BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
+
+
+def format_message_markup(text):
+    """Lightweight Markdown → Kivy markup. Escapes brackets first."""
+    if not text:
+        return ""
+    safe = (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("[", "&bl;")
+        .replace("]", "&br;")
+    )
+
+    def code_block(match):
+        body = match.group(1).strip("\n")
+        return "[color=#C084FC]{}[/color]".format(body)
+
+    safe = _CODE_FENCE_RE.sub(code_block, safe)
+    safe = _INLINE_CODE_RE.sub(r"[color=#C084FC]\1[/color]", safe)
+    safe = _BOLD_RE.sub(r"[b]\1[/b]", safe)
+    return safe.replace("&bl;", "[").replace("&br;", "]")
 
 
 class CyberBackdrop(Widget):
-    """Quiet black + violet atmosphere: soft bloom and a faint tech grid."""
+    """Black field with a soft violet bloom and a faint tech grid."""
 
     animated = BooleanProperty(False)
     intensity = NumericProperty(0.4)
@@ -549,9 +685,9 @@ class CyberBackdrop(Widget):
         with self.canvas.before:
             self._bg_c = Color(0.020, 0.020, 0.027, 1)
             self._bg = Rectangle(pos=self.pos, size=self.size)
-            self._glow_c = Color(0.086, 0.051, 0.141, 0.42)
+            self._glow_c = Color(0.141, 0.071, 0.220, 0.45)
             self._glow = Ellipse(pos=self.pos, size=self.size)
-            self._grid_c = Color(0.659, 0.333, 0.969, 0.045)
+            self._grid_c = Color(0.659, 0.333, 0.969, 0.04)
             for _ in range(24):
                 line = Line(points=[0, 0, 0, 0], width=1)
                 self._grid_lines.append(line)
@@ -563,12 +699,12 @@ class CyberBackdrop(Widget):
         intensity = float(self.intensity)
         self._bg.pos = (x, y)
         self._bg.size = (w, h)
-        self._glow_c.a = 0.28 + 0.25 * intensity
-        self._grid_c.a = 0.03 + 0.04 * intensity
-        gw, gh = w * 1.15, h * 0.62
-        self._glow.pos = (x + (w - gw) / 2, y + h * 0.28)
+        self._glow_c.a = 0.22 + 0.28 * intensity
+        self._grid_c.a = 0.025 + 0.035 * intensity
+        gw, gh = w * 1.1, h * 0.55
+        self._glow.pos = (x + (w - gw) / 2, y + h * 0.3)
         self._glow.size = (gw, gh)
-        step = max(dp(36), min(w, h) / 11.0)
+        step = max(dp(38), min(w, h) / 11.0)
         idx = 0
         vx = x
         while vx <= x + w and idx < len(self._grid_lines):
@@ -585,63 +721,81 @@ class CyberBackdrop(Widget):
             idx += 1
 
 
-class NexusMark(Widget):
-    pulse = NumericProperty(1.0)
+class NexusOrb(Widget):
+    """Futuristic energy orb — identity mark for NEXUS.
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        with self.canvas:
-            self._glow = Color(0.659, 0.333, 0.969, 0.42)
-            self._outer = Ellipse(pos=self.pos, size=self.size)
-            Color(0.020, 0.020, 0.027, 1)
-            self._inner = Ellipse(pos=self.pos, size=self.size)
-            self._core = Color(0.753, 0.518, 0.988, 0.9)
-            self._dot = Ellipse(pos=self.pos, size=self.size)
-        self.bind(pos=self._sync, size=self._sync, pulse=self._sync)
-
-    def _sync(self, *_args):
-        w, h = self.size
-        scale = self.pulse
-        ow, oh = w * scale, h * scale
-        ox = self.x + (w - ow) / 2
-        oy = self.y + (h - oh) / 2
-        self._outer.pos = (ox, oy)
-        self._outer.size = (ow, oh)
-        inset = min(ow, oh) * 0.18
-        self._inner.pos = (ox + inset, oy + inset)
-        self._inner.size = (ow - 2 * inset, oh - 2 * inset)
-        dw = min(ow, oh) * 0.22
-        self._dot.pos = (self.center_x - dw / 2, self.center_y - dw / 2)
-        self._dot.size = (dw, dw)
-
-
-class NexusAvatar(Widget):
-    """Compact holographic avatar with discrete visual states."""
+    States: idle | thinking | generating | error | offline
+    Effects stay low-intensity; animations can be disabled in settings.
+    """
 
     state = StringProperty("idle")
     pulse = NumericProperty(1.0)
+    energy = NumericProperty(0.55)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        self._pulse_ev = None
         with self.canvas:
-            self._ring_c = Color(0.659, 0.333, 0.969, 0.8)
-            self._ring = Ellipse(pos=self.pos, size=self.size)
-            Color(0.020, 0.020, 0.027, 1)
+            self._halo_c = Color(0.659, 0.333, 0.969, 0.18)
+            self._halo = Ellipse(pos=self.pos, size=self.size)
+            self._outer_c = Color(0.659, 0.333, 0.969, 0.55)
+            self._outer = Ellipse(pos=self.pos, size=self.size)
+            self._shell_c = Color(0.020, 0.020, 0.027, 0.92)
+            self._shell = Ellipse(pos=self.pos, size=self.size)
+            self._mid_c = Color(0.141, 0.071, 0.220, 0.85)
+            self._mid = Ellipse(pos=self.pos, size=self.size)
+            self._core_c = Color(0.753, 0.518, 0.988, 0.75)
             self._core = Ellipse(pos=self.pos, size=self.size)
-            self._eye_c = Color(0.0, 0.898, 1.0, 0.9)
-            self._eye = Ellipse(pos=self.pos, size=self.size)
-        self.bind(pos=self._sync, size=self._sync, pulse=self._sync, state=self._on_state)
+            self._spark_c = Color(0.957, 0.941, 0.980, 0.35)
+            self._spark = Ellipse(pos=self.pos, size=self.size)
+        self.bind(
+            pos=self._sync,
+            size=self._sync,
+            pulse=self._sync,
+            energy=self._sync,
+            state=self._on_state,
+        )
+        Clock.schedule_once(self._on_state, 0)
 
     def _on_state(self, *_args):
-        mapping = {
-            "idle": (0.659, 0.333, 0.969, 0.65),
-            "listening": (0.753, 0.518, 0.988, 0.85),
-            "analyzing": (0.659, 0.333, 0.969, 0.9),
-            "generating": (0.753, 0.518, 0.988, 0.95),
-            "error": (0.522, 0.502, 0.580, 0.55),
-        }
-        self._ring_c.rgba = mapping.get(self.state, mapping["idle"])
-        self._eye_c.rgba = (0.753, 0.518, 0.988, 0.85) if self.state != "error" else (0.522, 0.502, 0.580, 0.65)
+        state = self.state
+        # Outer ring / core colour mapping — no aggressive blink.
+        if state == "offline":
+            self._halo_c.rgba = (0.522, 0.502, 0.580, 0.08)
+            self._outer_c.rgba = (0.522, 0.502, 0.580, 0.28)
+            self._mid_c.rgba = (0.082, 0.063, 0.114, 0.7)
+            self._core_c.rgba = (0.522, 0.502, 0.580, 0.35)
+            self._spark_c.a = 0.12
+            self.energy = 0.25
+        elif state == "error":
+            self._halo_c.rgba = (0.720, 0.560, 0.320, 0.14)
+            self._outer_c.rgba = (0.720, 0.560, 0.320, 0.55)
+            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.75)
+            self._core_c.rgba = (0.720, 0.560, 0.320, 0.55)
+            self._spark_c.a = 0.22
+            self.energy = 0.4
+        elif state == "generating":
+            self._halo_c.rgba = (0.753, 0.518, 0.988, 0.28)
+            self._outer_c.rgba = (0.753, 0.518, 0.988, 0.75)
+            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.9)
+            self._core_c.rgba = (0.753, 0.518, 0.988, 0.92)
+            self._spark_c.a = 0.45
+            self.energy = 0.9
+        elif state == "thinking":
+            self._halo_c.rgba = (0.659, 0.333, 0.969, 0.24)
+            self._outer_c.rgba = (0.659, 0.333, 0.969, 0.7)
+            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.88)
+            self._core_c.rgba = (0.753, 0.518, 0.988, 0.8)
+            self._spark_c.a = 0.38
+            self.energy = 0.72
+        else:  # idle
+            self._halo_c.rgba = (0.659, 0.333, 0.969, 0.16)
+            self._outer_c.rgba = (0.659, 0.333, 0.969, 0.55)
+            self._mid_c.rgba = (0.141, 0.071, 0.220, 0.82)
+            self._core_c.rgba = (0.753, 0.518, 0.988, 0.7)
+            self._spark_c.a = 0.28
+            self.energy = 0.55
+        self._sync()
 
     def _sync(self, *_args):
         w, h = self.size
@@ -649,14 +803,32 @@ class NexusAvatar(Widget):
         ow, oh = w * scale, h * scale
         ox = self.x + (w - ow) / 2
         oy = self.y + (h - oh) / 2
-        self._ring.pos = (ox, oy)
-        self._ring.size = (ow, oh)
-        inset = min(ow, oh) * 0.2
-        self._core.pos = (ox + inset, oy + inset)
-        self._core.size = (ow - 2 * inset, oh - 2 * inset)
-        dw = min(ow, oh) * 0.18
-        self._eye.pos = (self.center_x - dw / 2, self.center_y - dw / 2)
-        self._eye.size = (dw, dw)
+        # Soft outer halo
+        hw, hh = ow * 1.28, oh * 1.28
+        self._halo.pos = (self.center_x - hw / 2, self.center_y - hh / 2)
+        self._halo.size = (hw, hh)
+        self._outer.pos = (ox, oy)
+        self._outer.size = (ow, oh)
+        inset = min(ow, oh) * 0.12
+        self._shell.pos = (ox + inset, oy + inset)
+        self._shell.size = (ow - 2 * inset, oh - 2 * inset)
+        mid = min(ow, oh) * 0.28
+        self._mid.pos = (self.center_x - mid / 2, self.center_y - mid / 2)
+        self._mid.size = (mid, mid)
+        core = min(ow, oh) * (0.12 + 0.08 * float(self.energy))
+        self._core.pos = (self.center_x - core / 2, self.center_y - core / 2)
+        self._core.size = (core, core)
+        spark = min(ow, oh) * 0.045
+        self._spark.pos = (
+            self.center_x - spark / 2 + min(ow, oh) * 0.08,
+            self.center_y - spark / 2 + min(ow, oh) * 0.1,
+        )
+        self._spark.size = (spark, spark)
+
+
+# Backward-compatible alias used by older tests / docs.
+NexusAvatar = NexusOrb
+NexusMark = NexusOrb
 
 
 class SplashScreen(Screen):
@@ -666,6 +838,7 @@ class SplashScreen(Screen):
 class ChatScreen(Screen):
     status_text = StringProperty("Gotowy")
     link_status = StringProperty("Brak łącza")
+    model_label = StringProperty("")
     models_expanded = BooleanProperty(False)
 
 
@@ -705,9 +878,10 @@ class NexusApp(App):
         self._cancel_event = threading.Event()
         self._provider_snapshot = {}
         self._capabilities = {}
+        self._orb_pulse_ev = None
         self._ensure_active_conversation()
         Builder.load_string(KV.replace("__main__", __name__))
-        duration = 0.08 if self.settings.get("reduce_animations") else 0.28
+        duration = 0.08 if self.settings.get("reduce_animations") else 0.26
         self.sm = ScreenManager(transition=FadeTransition(duration=duration))
         self.splash = SplashScreen()
         self.chat_screen = ChatScreen()
@@ -715,7 +889,7 @@ class NexusApp(App):
         self.settings_screen = SettingsScreen()
         for screen in (self.splash, self.chat_screen, self.history_screen, self.settings_screen):
             self.sm.add_widget(screen)
-        Clock.schedule_once(self._run_splash, 0.12)
+        Clock.schedule_once(self._run_splash, 0.1)
         Clock.schedule_interval(self._poll_link_status, 20)
         return self.sm
 
@@ -772,17 +946,61 @@ class NexusApp(App):
             json.dumps(self.conversations, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
+    def _message_input(self):
+        return self.chat_screen.ids.message_field.ids.field
+
     def _set_avatar(self, state, label=None):
+        """Drive the orb from real app phases. Never invent GENERATING."""
         if not self.settings.get("show_avatar", True):
             return
+        # Normalize legacy names → Neon Pulse states.
+        mapping = {
+            "idle": "idle",
+            "listening": "thinking",
+            "analyzing": "thinking",
+            "thinking": "thinking",
+            "generating": "generating",
+            "error": "error",
+            "offline": "offline",
+        }
+        orb_state = mapping.get(state, "idle")
+        # If backend is down and we are idle, show offline orb.
+        if orb_state == "idle" and self.chat_screen.link_status != "Połączono":
+            orb_state = "offline"
         avatar = self.chat_screen.ids.avatar
-        avatar.state = state
+        avatar.state = orb_state
         if label is not None:
             self.chat_screen.ids.avatar_state.text = label
-        if self._anim_allowed() and state in ("analyzing", "generating", "listening"):
-            Animation(pulse=1.12, duration=0.35, t="in_out_sine").start(avatar)
-        else:
+        self._restart_orb_pulse(orb_state)
+
+    def _restart_orb_pulse(self, state):
+        if self._orb_pulse_ev is not None:
+            try:
+                self._orb_pulse_ev.cancel()
+            except Exception:
+                pass
+            self._orb_pulse_ev = None
+        Animation.cancel_all(self.chat_screen.ids.avatar, "pulse")
+        avatar = self.chat_screen.ids.avatar
+        if not self._anim_allowed() or state in ("offline", "error"):
             avatar.pulse = 1.0
+            return
+        # Soft breathe: idle slow, thinking clearer, generating slightly brighter.
+        amp = {"idle": 1.04, "thinking": 1.07, "generating": 1.09}.get(state, 1.04)
+        period = {"idle": 3.6, "thinking": 2.7, "generating": 2.1}.get(state, 3.2)
+        half = period / 2.0
+
+        def tick(_dt):
+            if not self._anim_allowed():
+                avatar.pulse = 1.0
+                return False
+            target = amp if avatar.pulse < (1.0 + amp) / 2 else 1.0
+            Animation(pulse=target, duration=half, t="in_out_sine").start(avatar)
+            return True
+
+        avatar.pulse = 1.0
+        Animation(pulse=amp, duration=half, t="in_out_sine").start(avatar)
+        self._orb_pulse_ev = Clock.schedule_interval(tick, period)
 
     def _run_splash(self, *_args):
         mark = self.splash.ids.mark
@@ -791,26 +1009,30 @@ class NexusApp(App):
         init_status = self.splash.ids.init_status
         version = self.splash.ids.version_label
         version.text = "v{}".format(__version__)
-        init_status.text = "Uruchamianie..."
+        init_status.text = "Aktywacja..."
+        mark.state = "idle"
         if self._anim_allowed():
-            Animation(pulse=1.08, duration=0.55, t="out_quad").start(mark)
-            Animation(opacity=1, duration=0.45).start(brand)
-            Animation(opacity=1, duration=0.55).start(tagline)
-            Animation(opacity=1, duration=0.5).start(init_status)
-            Animation(opacity=1, duration=0.6).start(version)
-            Clock.schedule_once(
-                lambda _dt: setattr(init_status, "text", "Gotowy"),
-                0.7,
-            )
+            mark.pulse = 0.85
+            mark.energy = 0.2
+            Animation(pulse=1.06, energy=0.7, duration=0.7, t="out_quad").start(mark)
+            Animation(opacity=1, duration=0.4).start(brand)
+            Animation(opacity=1, duration=0.5).start(tagline)
+            Animation(opacity=1, duration=0.45).start(init_status)
+            Animation(opacity=1, duration=0.55).start(version)
+            Clock.schedule_once(lambda _dt: setattr(init_status, "text", "Gotowy"), 0.65)
+            Clock.schedule_once(lambda _dt: setattr(mark, "state", "thinking"), 0.35)
+            Clock.schedule_once(lambda _dt: setattr(mark, "state", "idle"), 0.85)
         else:
             brand.opacity = tagline.opacity = init_status.opacity = version.opacity = 1
             mark.pulse = 1.0
+            mark.energy = 0.55
             init_status.text = "Gotowy"
-        Clock.schedule_once(lambda _dt: self._finish_splash(), 1.15)
+        Clock.schedule_once(lambda _dt: self._finish_splash(), 1.05)
 
     def _finish_splash(self):
         self.open_chat()
         self.render_history()
+        self._set_avatar("idle", "gotowy")
         threading.Thread(target=self._refresh_backend_meta, daemon=True).start()
 
     def open_chat(self):
@@ -823,7 +1045,7 @@ class NexusApp(App):
             title = conv.get("title") or "Rozmowa"
             count = len(conv.get("messages") or [])
             stamp = format_ts(conv.get("updated_at") or conv.get("created_at"))
-            row = BoxLayout(size_hint_y=None, height=dp(52), spacing=dp(6))
+            row = BoxLayout(size_hint_y=None, height=dp(56), spacing=dp(6))
             btn = Button(
                 text="{}  ·  {} msg\n{}".format(title[:42], count, stamp),
                 background_normal="",
@@ -905,10 +1127,9 @@ class NexusApp(App):
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
     def add_bubble(self, text, role, animate=True):
-        # Chat-style alignment: assistant left, user right.
         row = BoxLayout(size_hint_y=None, height=dp(1), spacing=dp(4), padding=(dp(2), 0))
-        bubble = ChatBubble(text=text, role=role, size_hint_x=0.82)
-        spacer = Widget(size_hint_x=0.18)
+        bubble = ChatBubble(text=text, raw_text=text, role=role, size_hint_x=0.86)
+        spacer = Widget(size_hint_x=0.14)
         if role == "user":
             row.add_widget(spacer)
             row.add_widget(bubble)
@@ -924,7 +1145,7 @@ class NexusApp(App):
         self.chat_screen.ids.messages.add_widget(row)
         if animate and self._anim_allowed():
             bubble.opacity = 0
-            Animation(opacity=1, duration=0.22, t="out_quad").start(bubble)
+            Animation(opacity=1, duration=0.2, t="out_quad").start(bubble)
         else:
             bubble.opacity = 1
 
@@ -936,9 +1157,9 @@ class NexusApp(App):
         ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
         ids.api_key.text = self.settings.get("api_key", "")
         ids.work_mode.text = self.settings.get("work_mode", "auto")
-        ids.build_info.text = "NEXUS {} · czarno-fioletowy cybertech".format(__version__)
+        ids.build_info.text = "NEXUS {} · Neon Pulse Dark Edition".format(__version__)
         ids.anim_toggle.text = "Animacje: OFF" if self.settings.get("reduce_animations") else "Animacje: ON"
-        ids.avatar_toggle.text = "Avatar: ON" if self.settings.get("show_avatar", True) else "Avatar: OFF"
+        ids.avatar_toggle.text = "Orb: ON" if self.settings.get("show_avatar", True) else "Orb: OFF"
         ids.diag_out.text = ""
         self.sm.current = "settings"
 
@@ -948,13 +1169,19 @@ class NexusApp(App):
         self.settings_screen.ids.anim_toggle.text = (
             "Animacje: OFF" if self.settings["reduce_animations"] else "Animacje: ON"
         )
+        # Refresh orb breathing with new preference.
+        current = self.chat_screen.ids.avatar.state if self.settings.get("show_avatar", True) else "idle"
+        self._restart_orb_pulse(current)
 
     def toggle_avatar(self):
         self.settings["show_avatar"] = not bool(self.settings.get("show_avatar", True))
         self.persist()
         self.settings_screen.ids.avatar_toggle.text = (
-            "Avatar: ON" if self.settings["show_avatar"] else "Avatar: OFF"
+            "Orb: ON" if self.settings["show_avatar"] else "Orb: OFF"
         )
+
+    def voice_placeholder(self):
+        self.chat_screen.status_text = "Głos — wkrótce"
 
     def save_settings(self):
         ids = self.settings_screen.ids
@@ -1009,7 +1236,6 @@ class NexusApp(App):
                 payload = response.json()
                 findings = payload.get("findings") or payload.get("report") or payload
                 text = json.dumps(findings, ensure_ascii=False)[:700]
-            # Never echo api keys if somehow present.
             if api_key:
                 text = text.replace(api_key, "***")
         except Exception as exc:
@@ -1095,7 +1321,6 @@ class NexusApp(App):
                 payload = health.json() if health.headers.get("content-type", "").startswith("application/json") else {}
                 providers = payload.get("provider_health") or {}
                 if not payload.get("models_configured", True):
-                    # Reachable but not ready — still show as ONLINE host, note in status later.
                     pass
             caps_resp = requests.get(base + "/capabilities", headers=headers, timeout=8)
             if caps_resp.status_code == 200:
@@ -1106,14 +1331,36 @@ class NexusApp(App):
         self._capabilities = caps if isinstance(caps, dict) else {}
 
         def apply(_dt):
+            was_online = self.chat_screen.link_status == "Połączono"
             self.chat_screen.link_status = "Połączono" if online else "Brak łącza"
+            # Active model chip — only from real capability/provider data.
+            label = ""
+            if online:
+                if isinstance(caps, dict) and caps.get("active_model"):
+                    label = str(caps.get("active_model"))[:28]
+                elif providers:
+                    ready = [n for n, info in providers.items() if not info.get("open")]
+                    if ready:
+                        label = ready[0][:28]
+                mode = self.settings.get("work_mode") or "auto"
+                if label:
+                    label = "{} · {}".format(label, mode)
+                else:
+                    label = "tryb {}".format(mode)
+            self.chat_screen.model_label = label
             if self.chat_screen.models_expanded:
                 self._render_models_panel()
+            # Reflect connectivity on orb when idle / not generating.
+            if not self.request_in_progress:
+                if online and not was_online:
+                    self._set_avatar("idle", "gotowy")
+                elif not online:
+                    self._set_avatar("offline", "offline")
 
         Clock.schedule_once(apply, 0)
 
     def send_message(self):
-        field = self.chat_screen.ids.message_input
+        field = self._message_input()
         message = field.text.strip()
         if not message:
             return
@@ -1133,9 +1380,8 @@ class NexusApp(App):
         self.request_in_progress = True
         self._cancel_event.clear()
         self._set_cancel_enabled(True)
-        self._set_avatar("listening", "słucha")
+        self._set_avatar("thinking", "myśli")
         self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
-        Clock.schedule_once(lambda _dt: self._set_avatar("analyzing", "myśli"), 0.2)
         threading.Thread(target=self._request_reply, args=(message,), daemon=True).start()
 
     def _set_cancel_enabled(self, enabled):
@@ -1313,7 +1559,7 @@ class NexusApp(App):
         self.request_in_progress = False
         self._set_cancel_enabled(False)
         self.chat_screen.status_text = message
-        self._set_avatar("error", "brak połączenia")
+        self._set_avatar("error", "błąd")
         self.chat_screen.link_status = "Brak łącza"
 
     def confirm_clear_history(self):

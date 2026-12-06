@@ -1,4 +1,4 @@
-"""Guardrails: canonical phone/ source, ZIP sync, package identity, no cp -an trap."""
+"""Guardrails: canonical phone/ source, ZIP sync, package identity, Neon Pulse UI."""
 import hashlib
 import re
 import unittest
@@ -16,7 +16,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.3.2"', text)
+        self.assertIn('__version__ = "0.4.0"', text)
         self.assertIn("/chat/stream", text)
         self.assertIn("_request_stream", text)
         self.assertIn("version_label", text)
@@ -46,7 +46,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = org.example", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.3.2", text)
+        self.assertIn("version = 0.4.0", text)
         self.assertIn("icon.filename", text)
         self.assertIn("presplash.filename", text)
         self.assertIn("nexus_icon.png", text)
@@ -58,20 +58,28 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("cp -f phone/main.py", text)
         self.assertIn("scripts/sync_phone_zip.py --check", text)
         self.assertIn("org.example.nexusai", text)
-        self.assertIn("versionName='0\\.3\\.0'", text)
+        self.assertIn("versionName='0\\.4\\.0'", text)
         self.assertIn("nexus_build_identity.txt", text)
 
-    def test_cyberpunk_palette_and_hud_features(self):
+    def test_neon_pulse_palette_and_orb(self):
         text = PHONE_MAIN.read_text(encoding="utf-8")
         self.assertIn("C_ACCENT = (0.659, 0.333, 0.969, 1)", text)
+        self.assertIn("C_PANEL = (0.051, 0.039, 0.075, 1)", text)
+        self.assertIn("C_SURFACE = (0.082, 0.063, 0.114, 1)", text)
         self.assertIn("C_CYAN = (0.0, 0.898, 1.0, 1)", text)
-        self.assertIn("NexusAvatar", text)
+        self.assertIn("NexusOrb", text)
         self.assertIn("toggle_models_panel", text)
         self.assertIn("cancel_generation", text)
         self.assertIn("CyberBackdrop", text)
         self.assertIn("reduce_animations", text)
         self.assertIn("/health", text)
         self.assertIn("/capabilities", text)
+        self.assertIn('Window.softinput_mode = "pan"', text)
+        self.assertIn("format_message_markup", text)
+        self.assertIn("voice_placeholder", text)
+        # Orb states wired to real phases.
+        for state in ("idle", "thinking", "generating", "error", "offline"):
+            self.assertIn('"{}"'.format(state), text)
         # No crimson-primary UI leftovers as the main accent.
         self.assertNotIn("C_ACCENT = (0.72, 0.08, 0.14, 1)", text)
 
@@ -83,6 +91,27 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertGreater(icon.stat().st_size, 4000)
         self.assertGreater(splash.stat().st_size, 4000)
         self.assertEqual(icon.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+
+
+class NeonPulseUnitTests(unittest.TestCase):
+    def test_format_message_markup_bold_and_code(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("phone_main", PHONE_MAIN)
+        mod = importlib.util.module_from_spec(spec)
+        # Avoid launching Kivy window during import side-effects where possible.
+        # Window.softinput_mode is set at import — fine for headless with SDL.
+        try:
+            spec.loader.exec_module(mod)
+        except Exception as exc:
+            # If display is missing, skip interactive import checks.
+            self.skipTest("kivy import unavailable: {}".format(exc))
+        out = mod.format_message_markup("Hello **world** and `x=1`")
+        self.assertIn("[b]world[/b]", out)
+        self.assertIn("[color=#C084FC]x=1[/color]", out)
+        fenced = mod.format_message_markup("before\n```\nprint(1)\n```\nafter")
+        self.assertIn("print(1)", fenced)
+        self.assertIn("#C084FC", fenced)
 
 
 if __name__ == "__main__":
