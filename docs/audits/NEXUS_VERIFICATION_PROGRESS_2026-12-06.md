@@ -8,7 +8,7 @@ This is a source-level and CI verification snapshot, not a claim that the full N
 
 - PR: https://github.com/maxims330/nexus-ai/pull/53
 - Branch: `integration/ghost-hand-safe-foundation`
-- Implementation snapshot verified by CI: `14eb1512387e0c6ac16d143cbb7aba08f83b6197`
+- Implementation snapshot verified by CI: `c2b73fba437f4abf20c965da1278d5f96c0d3730`
 - PR remains open, draft, and unmerged.
 
 ## Changes in this PR
@@ -24,16 +24,16 @@ This is a source-level and CI verification snapshot, not a claim that the full N
 ## Latest verification
 
 GitHub Actions workflow: **NEXUS CORE tests**  
-Run: https://github.com/maxims330/nexus-ai/actions/runs/47656422215  
+Run: https://github.com/maxims330/nexus-ai/actions/runs/47656573803  
 Tested commit: `14eb1512387e0c6ac16d143cbb7aba08f83b6197`
 
 - Ghost Hand classifier dependency-isolation check: passed.
 - Python compile step: passed.
-- Full discovered test suite: **126 tests passed**, 3 skipped because optional Android/Kivy test dependencies were unavailable in that CI environment.
-- All five intent endpoint tests and all six diagnostics endpoint tests: passed.
+- Full discovered test suite: **127 tests passed**, 3 skipped because optional Android/Kivy test dependencies were unavailable in that CI environment.
+- All five intent endpoint tests and all seven diagnostics endpoint tests: passed, including a route-to-real-diagnosis-adapter integration test with a fake core.
 - Overall workflow: **success**.
 
-The CI failures on runs #230 and #231 exposed a real import-time ordering bug: the diagnostics route referenced its authentication dependency before that function was defined. The dependency was moved above endpoint registration. Run #232 then passed on the corrected commit. Earlier failures #219 and #224 also caught a trailing-newline test mismatch and a Polish classifier inflection regression; both were corrected and retained in regression tests.
+The CI failures on runs #230 and #231 exposed a real import-time ordering bug: the diagnostics route referenced its authentication dependency before that function was defined. The dependency was moved above endpoint registration. Run #232 then passed on the corrected commit. Run #234 revalidated the current code snapshot with 127 passing tests. Earlier failures #219 and #224 also caught a trailing-newline test mismatch and a Polish classifier inflection regression; both were corrected and retained in regression tests.
 
 ## Still blocked and deliberately not enabled
 
