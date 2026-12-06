@@ -7,10 +7,21 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from nexus_core.engine import NexusCore, NexusCoreError, ProviderConfig, _open
+from nexus_core.engine import (
+    NexusCore,
+    NexusCoreError,
+    ProviderConfig,
+    _clear_health_for_tests,
+    _is_available,
+    _mark_rate_limited,
+    _open,
+)
 
 
 class NexusCoreTests(unittest.TestCase):
+    def setUp(self):
+        _clear_health_for_tests()
+
     def provider(self, name="test"):
         return ProviderConfig(
             name=name,
@@ -137,6 +148,8 @@ class NexusCoreTests(unittest.TestCase):
             [self.provider("fast"), self.provider("slow")],
             soft_deadline_seconds=1,
             min_answers_before_synthesis=1,
+            extra_answer_wait_seconds=0,
+            race_size=2,
         )
 
         def fake_chat(provider, messages, max_tokens):
@@ -151,13 +164,110 @@ class NexusCoreTests(unittest.TestCase):
         started = time_mod.monotonic()
         result = asyncio.run(core.answer("Pytanie testowe"))
         elapsed = time_mod.monotonic() - started
-        self.assertEqual(result["answer"], "Synteza z szybkich")
+        # One answer → fast_single path (no judge) after soft deadline / zero grace.
+        self.assertEqual(result["answer"], "Szybka odpowiedź")
         self.assertEqual(result["models_used"], ["fast"])
+        self.assertEqual(result["mode"], "fast_single")
         self.assertGreaterEqual(result["soft_deadline_skipped"], 1)
         self.assertTrue(
             any("soft-deadline skip" in item["error"] for item in result["errors"])
         )
         self.assertLess(elapsed, 2.5)
+
+    def test_single_answer_skips_judge_for_speed(self):
+        core = NexusCore(
+            [self.provider("only")],
+            race_size=1,
+            extra_answer_wait_seconds=0,
+        )
+        calls = {"n": 0}
+
+        def fake_chat(provider, messages, max_tokens):
+            calls["n"] += 1
+            if "modułem syntezy" in messages[0]["content"].lower():
+                raise AssertionError("judge should be skipped")
+            return "Jedyna odpowiedź"
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Pytanie"))
+        self.assertEqual(result["answer"], "Jedyna odpowiedź")
+        self.assertIsNone(result["synthesis_model"])
+        self.assertEqual(result["mode"], "fast_single")
+        self.assertEqual(calls["n"], 1)
+
+    def test_race_size_limits_how_many_models_are_called(self):
+        providers = [self.provider("a"), self.provider("b"), self.provider("c")]
+        core = NexusCore(
+            providers,
+            race_size=2,
+            extra_answer_wait_seconds=0,
+            min_answers_before_synthesis=2,
+        )
+        called = []
+
+        def fake_chat(provider, messages, max_tokens):
+            called.append(provider.name)
+            if "modułem syntezy" in messages[0]["content"].lower():
+                return "Synteza"
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        result = asyncio.run(core.answer("Pytanie"))
+        raced = [name for name in called if name != result.get("synthesis_model")]
+        # At most race_size direct model calls before optional judge.
+        self.assertLessEqual(len(set(result["raced_models"])), 2)
+        self.assertEqual(len(set(result["raced_models"])), 2)
+        self.assertTrue(set(result["models_used"]).issubset(set(result["raced_models"])))
+
+    def test_rate_limit_cools_provider_and_backup_wave_runs(self):
+        core = NexusCore(
+            [self.provider("hot"), self.provider("backup")],
+            race_size=1,
+            extra_answer_wait_seconds=0,
+            cooldown_seconds=30,
+        )
+        _mark_rate_limited("hot", 30)
+        self.assertFalse(_is_available("hot"))
+
+        def fake_chat(provider, messages, max_tokens):
+            if provider.name == "hot":
+                raise NexusCoreError("hot returned HTTP 429")
+            if "modułem syntezy" in messages[0]["content"].lower():
+                raise AssertionError("single backup answer should skip judge")
+            return "Z backupu"
+
+        core._chat_completion = fake_chat
+        # Force selection to try hot first via cooldown — available pool is backup only.
+        result = asyncio.run(core.answer("Pytanie"))
+        self.assertEqual(result["answer"], "Z backupu")
+        self.assertEqual(result["models_used"], ["backup"])
+
+    def test_http_429_marks_cooldown_without_retry(self):
+        core = NexusCore([self.provider("groq")], cooldown_seconds=45)
+        attempts = {"count": 0}
+
+        def fake_open(request, timeout):
+            attempts["count"] += 1
+            raise urllib.error.HTTPError(
+                url="https://api.groq.com/openai/v1/chat/completions",
+                code=429,
+                msg="Too Many Requests",
+                hdrs=None,
+                fp=io.BytesIO(b"rate limited"),
+            )
+
+        with patch("nexus_core.engine._open", side_effect=fake_open), \
+                patch("nexus_core.engine.time.sleep") as sleep:
+            with self.assertRaises(NexusCoreError) as error:
+                core._chat_completion(
+                    core.providers[0],
+                    [{"role": "user", "content": "ping"}],
+                    64,
+                )
+        self.assertIn("429", str(error.exception))
+        self.assertEqual(attempts["count"], 1)
+        sleep.assert_not_called()
+        self.assertFalse(_is_available("groq"))
 
     def test_accepts_all_six_verified_free_model_ids(self):
         providers = [
@@ -246,10 +356,10 @@ class NexusCoreTests(unittest.TestCase):
             if attempts["count"] == 1:
                 raise urllib.error.HTTPError(
                     url="https://api.groq.com/openai/v1/chat/completions",
-                    code=429,
-                    msg="Too Many Requests",
+                    code=503,
+                    msg="Service Unavailable",
                     hdrs=None,
-                    fp=io.BytesIO(b"rate limited gsk_secret_should_not_leak"),
+                    fp=io.BytesIO(b"upstream busy gsk_secret_should_not_leak"),
                 )
             return FakeResponse()
 

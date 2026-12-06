@@ -17,14 +17,15 @@
 
 ## Current free provider configuration
 
-Default deploy template uses **six** free models in parallel:
+Default deploy template keeps a **pool of six** free models, but races only **two** healthy ones per question:
 
 - Groq Free: GPT-OSS 120B, GPT-OSS 20B, Qwen 3.8 27B.
 - Cloudflare Workers AI Free: GLM 4.7 Flash, Gemma 4 26B A4B IT, Nemotron 3 120B A12B.
-- Soft deadline (`NEXUS_SOFT_DEADLINE_SECONDS`, default 20s) starts synthesis once enough answers arrive, so one slow free model does not stall the chat.
+- Soft deadline (default 12s) + short grace after the first answer; single-answer path skips the judge.
+- HTTP 429 puts that provider on cooldown so the next chat turn uses someone else from the pool.
 - OpenRouter is optional and accepts only `:free` model IDs or `openrouter/free`.
 
-No paid fallback is implemented. Free quotas and provider model availability can change. Six models burn quota faster than three.
+No paid fallback is implemented. Free quotas still exist — NEXUS only spreads load and fails soft when one provider is limited.
 
 ## Not on main
 

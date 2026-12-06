@@ -4,9 +4,10 @@
 
 - APK Android komunikuje się z backendem przez HTTPS.
 - Backend FastAPI działa na darmowej usłudze Render.
-- NEXUS CORE odpytuje równolegle do sześciu darmowych modeli (3 Groq + 3 Cloudflare Workers AI).
-- Soft deadline pozwala zacząć syntezę z szybszymi odpowiedziami, zamiast czekać na najwolniejszy model.
-- Jeden z odpowiadających modeli tworzy końcową syntezę.
+- NEXUS CORE trzyma pulę do sześciu darmowych modeli (3 Groq + 3 Cloudflare), ale na pytanie odpala krótki wyścig (`NEXUS_RACE_SIZE`, domyślnie 2).
+- Soft deadline + krótki grace po pierwszej odpowiedzi: bez czekania na najwolniejszy model.
+- Po HTTP 429 model dostaje cooldown, a kolejne pytanie idzie na innych z puli.
+- Synteza tylko gdy jest więcej niż jedna odpowiedź; przy jednej — szybka ścieżka.
 - Klucze API znajdują się wyłącznie w zmiennych środowiskowych backendu. Nie są umieszczane w APK ani repozytorium.
 
 ## Ważne ograniczenie darmowego hostingu
@@ -102,8 +103,11 @@ Dodatkowo:
 - `GROQ_API_KEY`: klucz z konta Groq pozostającego na Free Tier, bez metody płatności.
 - `CLOUDFLARE_API_TOKEN`: token Cloudflare z uprawnieniem Workers AI. Konto ma pozostać na Workers Free.
 - `NEXUS_JUDGE_PROVIDER`: `groq-oss-120b`.
-- `NEXUS_SOFT_DEADLINE_SECONDS`: po tylu sekundach synteza może ruszyć bez czekania na najwolniejsze modele (domyślnie `20`).
-- `NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS`: minimalna liczba odpowiedzi przed early-synthesis (domyślnie `2`).
+- `NEXUS_RACE_SIZE`: ile modeli z puli odpala się na jedno pytanie (domyślnie `2`).
+- `NEXUS_SOFT_DEADLINE_SECONDS`: maksymalny czas czekania na wyścig (domyślnie `12`).
+- `NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS`: minimum odpowiedzi, by uznać wyścig za gotowy (domyślnie `1`).
+- `NEXUS_EXTRA_ANSWER_WAIT_SECONDS`: ile jeszcze czekać po pierwszej odpowiedzi na kolejne (domyślnie `2`).
+- `NEXUS_PROVIDER_COOLDOWN_SECONDS`: cooldown po HTTP 429 (domyślnie `60`).
 - `NEXUS_API_KEY` (opcjonalnie): gdy ustawiony, `/chat` wymaga nagłówka `X-Nexus-Api-Key` albo `Authorization: Bearer`. Puste = dostęp bez klucza, zgodny ze starszymi APK.
 - `NEXUS_RATE_LIMIT_PER_MINUTE`: limit żądań `/chat` na adres IP (domyślnie `30`).
 - `NEXUS_TRUST_PROXY`: w Blueprint ustawione na `true`, bo Render dopisuje adres klienta na końcu `X-Forwarded-For`. Lokalnie zostaw puste.
@@ -116,4 +120,4 @@ Render poda adres HTTPS usługi. Ten adres trzeba wpisać w aplikacji NEXUS w Us
 
 ## Limity i koszty
 
-Każde pytanie wysyła po jednym żądaniu do każdego skonfigurowanego modelu (domyślnie 6), a potem jedno żądanie syntezy. To zużywa darmowe limity szybciej niż wariant 3-modelowy. Soft deadline ogranicza czas oczekiwania, ale nie zmniejsza liczby odpalonych żądań. Po wyczerpaniu limitu NEXUS ma zwrócić błąd lub odpowiedź częściową, nigdy płatny fallback. Darmowe limity i dostępność modeli mogą się zmieniać.
+Każde pytanie wysyła zwykle `NEXUS_RACE_SIZE` żądań (domyślnie 2), czasem syntezę, a przy totalnej porażce falę zapasową. To zużywa limity wolniej niż odpalanie całej szóstki naraz. Po wyczerpaniu limitu u wszystkich modeli NEXUS zwraca błąd — nigdy płatny fallback. Darmowe limity i dostępność modeli mogą się zmieniać.

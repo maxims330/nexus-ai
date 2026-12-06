@@ -72,8 +72,11 @@ NEXUS_FREE_MODELS='[
   }
 ]'
 NEXUS_JUDGE_PROVIDER=groq-oss-120b
-NEXUS_SOFT_DEADLINE_SECONDS=20
-NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS=2
+NEXUS_RACE_SIZE=2
+NEXUS_SOFT_DEADLINE_SECONDS=12
+NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS=1
+NEXUS_EXTRA_ANSWER_WAIT_SECONDS=2
+NEXUS_PROVIDER_COOLDOWN_SECONDS=60
 GROQ_API_KEY=...
 CLOUDFLARE_API_TOKEN=...
 ```
@@ -82,9 +85,11 @@ Nie wklejaj kluczy do kodu, commitów ani APK. Wstawia się je później jako se
 
 ## Jak działa pojedyncza odpowiedź
 
-Przy sześciu modelach NEXUS odpala zapytania równolegle, a potem jedno do modelu-sędziego. To zużywa limity darmowych usług szybciej niż konfiguracja 3-modelowa. Nie ma płatnego fallbacku. Gdy wszystkie modele zawiodą, backend zwraca błąd zamiast po cichu uruchamiać płatny model.
+Pula może mieć 6 darmowych modeli, ale każde pytanie odpala tylko `NEXUS_RACE_SIZE` zdrowych (domyślnie 2). Dzięki temu czat jest szybszy i limity mniej bolą. Gdy odpowie tylko jeden model, synteza jest pomijana. Przy dwóch lub więcej odpowiedziach jeden model-sędzia łączy wynik. Nie ma płatnego fallbacku.
 
-**Soft deadline (szybkość na darmowym planie):** po `NEXUS_SOFT_DEADLINE_SECONDS` synteza rusza, jeśli zbierze się co najmniej `NEXUS_MIN_ANSWERS_BEFORE_SYNTHESIS` odpowiedzi. Wolniejsze modele są pomijane (`soft-deadline skip`) zamiast blokować czat. Hard timeout per model (`timeout_seconds`) nadal obowiązuje.
+**Soft deadline + grace:** po pierwszej odpowiedzi NEXUS czeka jeszcze krótko (`NEXUS_EXTRA_ANSWER_WAIT_SECONDS`) na drugą, ale nie dłużej niż `NEXUS_SOFT_DEADLINE_SECONDS`. Wolniejsze modele dostają `soft-deadline skip`.
+
+**Cooldownity (429):** model dostaje cooldown (`NEXUS_PROVIDER_COOLDOWN_SECONDS`). Kolejne pytanie bierze innych z puli; jeśli pierwsza fala padnie, jest fala zapasowa. Limity darmowe nadal istnieją — NEXUS tylko stara się, żeby jeden 429 nie blokował całej aplikacji.
 
 Chwilowe błędy HTTP (408, 429, 500, 502, 503, 504) i błędy sieci są ponawiane raz. Przekierowania są odrzucane, żeby klucz API nie poszedł na inny adres. Treść odpowiedzi błędu dostawcy nie wraca do aplikacji — klient dostaje krótki status. Gdy synteza się nie uda, zostaje bezpośrednia odpowiedź modelu-sędziego, a nie najdłuższy tekst.
 
