@@ -2908,9 +2908,21 @@ class NexusApp(App):
         except requests.RequestException:
             return None
         if response.status_code in (404, 405):
+            # This endpoint is unavailable; release the pooled connection before fallback.
+            try:
+                response.close()
+            except Exception:
+                pass
             return None
         if response.status_code >= 400:
-            response.raise_for_status()
+            # raise_for_status() raises before the streaming finally block below.
+            try:
+                response.raise_for_status()
+            finally:
+                try:
+                    response.close()
+                except Exception:
+                    pass
 
         self._stream_response = response
         Clock.schedule_once(lambda _dt: self._begin_stream_bubble(), 0)
