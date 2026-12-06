@@ -43,6 +43,8 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("apply_theme", text)
         self.assertIn("speech_form", text)
         self.assertIn("models_status", text)
+        self.assertIn("chat_font_size", text)
+        self.assertIn("if self._cancel_event.is_set():", text)
         self.assertRegex(
             text,
             r'GhostButton:[\s\S]{0,120}?text: "Ustawienia"',

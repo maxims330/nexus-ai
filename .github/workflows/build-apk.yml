@@ -184,7 +184,16 @@ jobs:
           leaked = [n for n in members if n.startswith(("backend/", "nexus_core/", "tests/", "_nexus_source/"))]
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
-          for needle in ("0.3.0", "/chat/stream", "cancel_generation", "SplashScreen", "conversations.json"):
+          for needle in (
+              "0.3.0",
+              "/chat/stream",
+              "cancel_generation",
+              "SplashScreen",
+              "conversations.json",
+              "PERSONALIZACJA",
+              "THEME_PRESETS",
+              "try_local_answer",
+          ):
               assert needle in text, needle
           identity = Path("nexus_build_identity.txt").read_text(encoding="utf-8")
           assert "git_sha=" in identity

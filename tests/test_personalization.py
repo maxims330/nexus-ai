@@ -80,6 +80,7 @@ class PersonalizationUnitTests(unittest.TestCase):
         text = (ROOT / "phone" / "main.py").read_text(encoding="utf-8")
         self.assertIn('text: "PERSONALIZACJA"', text)
         self.assertIn("id: theme", text)
+        self.assertIn("id: chat_font_size", text)
         self.assertIn("id: speech_form", text)
         self.assertIn("id: models_status", text)
         self.assertIn("app.c_accent", text)

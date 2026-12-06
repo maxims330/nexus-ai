@@ -696,7 +696,7 @@ KV = r"""
                 FieldLabel:
                     text: "Rozmiar tekstu czatu"
                 Spinner:
-                    id: font_size
+                    id: chat_font_size
                     text: "Normalny"
                     values: ("Normalny", "Duży")
                     size_hint_y: None
@@ -1174,6 +1174,14 @@ class NexusApp(App):
     def _finish_splash(self):
         self.open_chat()
         self.render_history()
+        # Real phones cannot reach the Android-emulator loopback default.
+        url = (self.settings.get("api_url") or "").strip()
+        if any(h in url for h in ("10.0.2.2", "10.0.3.2", "127.0.0.1", "localhost")):
+            self.chat_screen.link_text = "Ustaw HTTPS backendu w Ustawieniach (nie emulator)"
+            if not self._backend_awake:
+                self.chat_screen.status_text = (
+                    "Local Brain OK lokalnie · ustaw adres serwera HTTPS"
+                )
 
     def open_chat(self):
         self.sm.current = "chat"
@@ -1477,7 +1485,9 @@ class NexusApp(App):
         ids.theme.text = self.settings.get("theme", DEFAULT_SETTINGS["theme"])
         if ids.theme.text not in THEME_NAMES:
             ids.theme.text = "Crimson Night"
-        ids.font_size.text = self.settings.get("font_size", DEFAULT_SETTINGS["font_size"])
+        ids.chat_font_size.text = self.settings.get(
+            "font_size", DEFAULT_SETTINGS["font_size"]
+        )
         ids.speech_form.text = self.settings.get(
             "speech_form", DEFAULT_SETTINGS["speech_form"]
         )
@@ -1570,7 +1580,11 @@ class NexusApp(App):
         if context not in ("8", "12", "16", "20"):
             context = "16"
         theme = ids.theme.text if ids.theme.text in THEME_PRESETS else "Crimson Night"
-        font_size = ids.font_size.text if ids.font_size.text in _FONT_SIZES else "Normalny"
+        font_size = (
+            ids.chat_font_size.text
+            if ids.chat_font_size.text in _FONT_SIZES
+            else "Normalny"
+        )
         speech_form = (
             ids.speech_form.text if ids.speech_form.text in _SPEECH_FORM_HINTS else "Na Ty"
         )
@@ -1988,6 +2002,7 @@ class NexusApp(App):
     def _chat_payload(self, message):
         history = (self.active.get("messages") or [])[-self._context_limit():]
         # Strip client-only provenance before sending to the API.
+        # Drop the trailing copy of the current user turn — body.message carries it.
         clean_history = []
         for item in history:
             if not isinstance(item, dict):
@@ -2000,6 +2015,12 @@ class NexusApp(App):
             if not content:
                 continue
             clean_history.append({"role": role, "content": content[:4000]})
+        if (
+            clean_history
+            and clean_history[-1].get("role") == "user"
+            and clean_history[-1].get("content") == (message or "").strip()[:4000]
+        ):
+            clean_history = clean_history[:-1]
         return {
             "message": message,
             "history": clean_history,
@@ -2015,6 +2036,7 @@ class NexusApp(App):
             Clock.schedule_once(lambda _dt: self._show_error(error), 0)
             return
         if self._cancel_event.is_set():
+            Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
             return
         payload = self._chat_payload(message)
         headers = self._auth_headers()
@@ -2023,6 +2045,7 @@ class NexusApp(App):
             if self.settings.get("streaming_enabled", True):
                 answer = self._request_stream(base, payload, headers)
             if self._cancel_event.is_set():
+                Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
                 return
             if not answer:
                 # Classic /chat when streaming off or endpoint missing.
@@ -2034,6 +2057,7 @@ class NexusApp(App):
                 )
                 answer = self._request_blocking(base, payload, headers)
             if self._cancel_event.is_set():
+                Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
                 return
             if not answer:
                 raise ValueError("Serwer zwrócił pustą odpowiedź.")
@@ -2199,6 +2223,11 @@ class NexusApp(App):
         return final_reply or "".join(assembled).strip() or None
 
     def _show_reply(self, answer):
+        # Cancel wins the race: do not append a second assistant turn.
+        if self._cancel_event.is_set():
+            self.request_in_progress = False
+            self._set_cancel_enabled(False)
+            return
         self.request_in_progress = False
         self._set_cancel_enabled(False)
         display = answer
@@ -2239,6 +2268,14 @@ class NexusApp(App):
         self.chat_screen.ids.scroll.scroll_y = 0
 
     def _show_error(self, message):
+        # Cancel already set status to "Anulowano" — don't overwrite with a late error.
+        if self._cancel_event.is_set():
+            self.request_in_progress = False
+            self._set_cancel_enabled(False)
+            self._stream_bubble = None
+            self._stream_text = ""
+            self._last_provenance = ""
+            return
         self.request_in_progress = False
         self._set_cancel_enabled(False)
         if self._stream_bubble is not None and not (self._stream_text or "").strip():
