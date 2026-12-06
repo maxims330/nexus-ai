@@ -12,10 +12,10 @@ from ghost_intents import (
 class GhostIntentTests(unittest.TestCase):
     def test_capability_questions_are_informational_not_executable(self):
         questions = (
-            "Czy masz wbudowaną funkcję auto-naprawy?",
-            "Czy potrafisz samodzielnie poprawiać błędy w swoim kodzie?",
-            "Co potrafi Ghost Hand?",
-            "Jak działa Ghost Hand?",
+            "Czy masz wbudowaną funkcję auto-naprawy w NEXUS?",
+            "Czy NEXUS potrafi samodzielnie poprawiać błędy w swoim kodzie?",
+            "Co potrafi Ghost Hand w NEXUS?",
+            "Jak działa Ghost Hand w NEXUS?",
             "Czy NEXUS ma automatyczną naprawę?",
         )
         for message in questions:
@@ -23,13 +23,13 @@ class GhostIntentTests(unittest.TestCase):
                 self.assertEqual(classify_ghost_intent(message), "capability")
                 self.assertFalse(needs_ghost_hand(message))
 
-    def test_explicit_software_repairs_are_detected(self):
+    def test_explicit_nexus_software_repairs_are_detected(self):
         repairs = (
             "NEXUS, napraw błąd w czacie",
-            "Mam błąd w aplikacji Android",
+            "Mam błąd w aplikacji NEXUS na Androidzie",
             "Backend NEXUS nie działa",
-            "Napraw crash w APK",
-            "Proszę naprawić problem w workflow build",
+            "NEXUS, napraw crash w APK",
+            "NEXUS, proszę naprawić problem w workflow build",
         )
         for message in repairs:
             with self.subTest(message=message):
@@ -46,12 +46,28 @@ class GhostIntentTests(unittest.TestCase):
         )
         for message in ordinary:
             with self.subTest(message=message):
+                self.assertIsNone(classify_ghost_intent(message))
                 self.assertFalse(needs_ghost_hand(message))
 
-    def test_explicit_software_feature_requests_are_detected(self):
+    def test_third_party_software_questions_are_not_captured(self):
+        ordinary = (
+            "Jak naprawić bug w kodzie Pythona?",
+            "Mam błąd w kodzie Arduino",
+            "Dodaj endpoint do mojego API w Django",
+            "Jak działa automatyczna naprawa w Photoshopie?",
+            "Zbuduj build dla Androida w Gradle",
+            "Czy masz auto-naprawę w samochodzie?",
+            "Dodaj API do listy zakupów",
+        )
+        for message in ordinary:
+            with self.subTest(message=message):
+                self.assertIsNone(classify_ghost_intent(message))
+                self.assertFalse(needs_ghost_hand(message))
+
+    def test_explicit_nexus_feature_requests_are_detected(self):
         features = (
             "NEXUS, dodaj funkcję eksportu rozmów do aplikacji",
-            "Zaimplementuj moduł diagnostyczny w backendzie",
+            "NEXUS, zaimplementuj moduł diagnostyczny w backendzie",
             "Dodaj endpoint do API NEXUS",
         )
         for message in features:
@@ -60,8 +76,15 @@ class GhostIntentTests(unittest.TestCase):
                 self.assertTrue(needs_ghost_hand(message))
 
     def test_everyday_add_requests_are_not_captured(self):
+        self.assertIsNone(classify_ghost_intent("Dodaj mleko do listy zakupów"))
+        self.assertIsNone(classify_ghost_intent("Stwórz listę zakupów"))
         self.assertFalse(needs_ghost_hand("Dodaj mleko do listy zakupów"))
         self.assertFalse(needs_ghost_hand("Stwórz listę zakupów"))
+
+    def test_confirmation_has_priority_over_capability(self):
+        message = "Jak działa Ghost Hand w NEXUS? potwierdź plan_id: 9188d18d65b1"
+        self.assertEqual(classify_ghost_intent(message), "confirmation")
+        self.assertTrue(needs_ghost_hand(message))
 
     def test_only_exact_plan_confirmation_is_executable(self):
         self.assertEqual(
@@ -69,11 +92,11 @@ class GhostIntentTests(unittest.TestCase):
             "confirmation",
         )
         self.assertFalse(needs_ghost_hand("Potwierdź, że to działa"))
-        self.assertFalse(needs_ghost_hand("Co to jest plan_id w API?"))
+        self.assertIsNone(classify_ghost_intent("Co to jest plan_id w API?"))
 
     def test_unrelated_chat_is_not_routed(self):
         self.assertIsNone(classify_ghost_intent("Cześć, jak się masz?"))
-        self.assertFalse(needs_ghost_hand("Opowiedz mi o planie naprawy miasta"))
+        self.assertIsNone(classify_ghost_intent("Opowiedz mi o planie naprawy miasta"))
 
 
 if __name__ == "__main__":
