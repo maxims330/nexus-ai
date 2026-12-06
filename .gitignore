@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local secrets and env files (keep .env.example)
+.env
+.env.local
+.env.*.local
+
+# Test / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Android / Buildozer artifacts (APK builds)
+.bin/
+bin/
+.buildozer/
+*.apk
+*.aab
+
+# Local Render / deploy helpers that may hold secrets
+.render/
+manual-env-vars.json
+.env-values.json

@@ -21,6 +21,22 @@ Plik `render.yaml` definiuje:
 - test zdrowia pod adresem `/health`,
 - sekrety/zmienne do uzupełnienia w panelu Render.
 
+Szablon lokalny bez tajnych wartości: `.env.example` (nazwy zgodne z `NexusCore.from_env()`).
+
+## Checklista przed pierwszym Blueprint Sync na Render
+
+Te kroki wykonuje właściciel repozytorium w panelu Render. Sam commit `render.yaml` **nie** wdraża usługi.
+
+1. Utwórz Blueprint z pliku `render.yaml` (plan Free), bez podpinania płatności.
+2. Przy pierwszym tworzeniu uzupełnij w Dashboard wartości `sync: false`:
+   - `NEXUS_FREE_MODELS` (JSON jak poniżej; zamień `YOUR_ACCOUNT_ID`),
+   - `GROQ_API_KEY`,
+   - `CLOUDFLARE_API_TOKEN`.
+3. Potwierdź, że `NEXUS_JUDGE_PROVIDER` wskazuje istniejące `name` z listy modeli (domyślnie `groq-oss-120b`).
+4. Po udanym deployu sprawdź `GET https://<host>/health`.
+5. Dopiero po zielonym HTTPS wpisz adres usługi w Ustawieniach APK jako adres API.
+6. Nie uznawaj Rendera za działający wyłącznie na podstawie obecności `render.yaml` w repozytorium.
+
 ## Zmienne środowiskowe
 
 W panelu Render należy ustawić:

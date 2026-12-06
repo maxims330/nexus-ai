@@ -1,3 +1,8 @@
+# Render Blueprint for the NEXUS AI FastAPI backend only.
+# Do not put API keys or tokens in this file.
+# Values marked sync: false are set in the Render Dashboard
+# (prompted on first Blueprint create; later edits are manual).
+# This file prepares the service definition; it does not deploy by itself.
 services:
   - type: web
     name: nexus-ai-backend
@@ -6,7 +11,7 @@ services:
     buildCommand: pip install -r backend/requirements.txt
     startCommand: uvicorn backend.app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeployTrigger: commit
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.11
