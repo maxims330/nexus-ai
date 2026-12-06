@@ -74,3 +74,11 @@ This phase does not add a Ghost Hand endpoint, issue session tokens, create
 worktrees, apply patches, push branches, change secrets, or deploy anything.
 It establishes and tests the routing contract before executable functionality
 is introduced.
+
+
+## Verified port audit
+
+The source-level blockers found in the Ghost Hand implementation are recorded in
+[`docs/audits/GHOST_HAND_PORT_AUDIT_2026-12-06.md`](../audits/GHOST_HAND_PORT_AUDIT_2026-12-06.md).
+Do not merge or deploy the legacy controller until those blockers have been
+addressed and the full regression and Android build gates pass.
