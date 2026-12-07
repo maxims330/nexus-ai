@@ -39,11 +39,15 @@ _SECRET_ENV_NAMES = (
     "OPENROUTER_API_KEY",
     "NEXUS_API_KEY",
 )
+_URL_RE = re.compile(r"(?i)https?://[^\s\"'<>]+")
+
 
 
 def redact_text(text: str) -> str:
     cleaned = _SECRET_RE.sub("[REDACTED]", text)
+    cleaned = _URL_RE.sub("[REDACTED_URL]", cleaned)
     for name in _SECRET_ENV_NAMES:
+        cleaned = cleaned.replace(name, "[REDACTED_ENV]")
         secret = os.environ.get(name) or ""
         if len(secret) >= 8 and secret in cleaned:
             cleaned = cleaned.replace(secret, "[REDACTED]")

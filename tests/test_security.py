@@ -150,11 +150,17 @@ class SecurityTests(unittest.TestCase):
                         {"model": "https://api.groq.com", "answer": "Odpowiedź testowa"}
                     ],
                     "synthesis_model": "sk-abcdef123456789",
-                    "errors": [{
-                        "model": "https://api.groq.com",
-                        "error": "https://api.groq.com returned HTTP 429",
-                        "fallback_model": "GROQ_API_KEY",
-                    }],
+                    "errors": [
+                        {
+                            "model": "https://api.groq.com",
+                            "error": "https://api.groq.com returned HTTP 429",
+                            "fallback_model": "GROQ_API_KEY",
+                        },
+                        {
+                            "model": "openai/gpt-oss-20b",
+                            "error": "request to https://api.groq.com failed; GROQ_API_KEY missing",
+                        },
+                    ],
                 }
 
         with patch("backend.app.get_nexus_core", return_value=HostileNexusCore()):
@@ -168,6 +174,9 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(payload["synthesis_model"], "provider-1")
         self.assertEqual(payload["errors"][0]["model"], "provider-1")
         self.assertEqual(payload["errors"][0]["fallback_model"], "provider-1")
+        self.assertEqual(payload["errors"][1]["model"], "openai/gpt-oss-20b")
+        self.assertNotIn("api.groq.com", payload["errors"][1]["error"])
+        self.assertNotIn("GROQ_API_KEY", payload["errors"][1]["error"])
 
     def test_model_pool_status_lists_names_without_secrets(self):
         from backend.security import model_pool_status
