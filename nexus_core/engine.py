@@ -382,8 +382,13 @@ class NexusCore:
         groq_rank = 0 if provider.host == "api.groq.com" else 1
         return (groq_rank, provider.timeout_seconds, provider.name)
 
-    def _select_race_providers(self, race_size: Optional[int] = None) -> List[ProviderConfig]:
-        """Primary = fastest healthy model; backups rotate among the rest."""
+    def _select_race_providers(
+        self,
+        race_size: Optional[int] = None,
+        *,
+        rotate_backups: bool = True,
+    ) -> List[ProviderConfig]:
+        """Primary is fastest; precise mode keeps the fastest subset deterministic."""
         global _RACE_ROTATION
         available = [p for p in self.providers if _is_available(p.name)]
         pool = available or list(self.providers)
@@ -398,10 +403,13 @@ class NexusCore:
         rest = ordered[1:]
         if not rest:
             return [primary]
-        start = _RACE_ROTATION % len(rest)
-        _RACE_ROTATION = (_RACE_ROTATION + 1) % len(rest)
-        rotated = rest[start:] + rest[:start]
-        return [primary] + rotated[: size - 1]
+        if rotate_backups:
+            start = _RACE_ROTATION % len(rest)
+            _RACE_ROTATION = (_RACE_ROTATION + 1) % len(rest)
+            ordered_backups = rest[start:] + rest[:start]
+        else:
+            ordered_backups = rest
+        return [primary] + ordered_backups[: size - 1]
 
     def _launch(self, provider: ProviderConfig, messages: List[Dict[str, str]]) -> Future:
         return _PROVIDER_POOL.submit(
@@ -577,7 +585,9 @@ class NexusCore:
         effective_race = self.race_size if race_size is None else race_size
         budget_seconds = self.soft_deadline_seconds if soft_deadline is None else soft_deadline
         request_deadline = time.monotonic() + budget_seconds
-        raced = self._select_race_providers(effective_race)
+        raced = self._select_race_providers(
+            effective_race, rotate_backups=(race_size is None)
+        )
         answers, errors = self._collect_from_providers(
             raced,
             messages,
@@ -727,7 +737,7 @@ class NexusCore:
         """Map user-facing quality to race/synthesis knobs (thread-safe, no self mutate)."""
         q = (quality or "fast").strip().lower()
         if q in {"precise", "dokladny", "dokładny", "accurate", "synteza"}:
-            race = min(4, max(2, provider_count))
+            race = min(3, max(2, provider_count))
             return {
                 "quality": "precise",
                 "race_size": race,

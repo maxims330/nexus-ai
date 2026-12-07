@@ -381,9 +381,44 @@ class NexusCoreTests(unittest.TestCase):
         core = NexusCore(providers)
         self.assertEqual(len(core.providers), 2)
 
+    def test_precise_race_keeps_fastest_subset_deterministic(self):
+        providers = [
+            ProviderConfig(
+                "groq-fast", "https://api.groq.com/openai/v1", "key",
+                "openai/gpt-oss-20b", True, timeout_seconds=20,
+            ),
+            ProviderConfig(
+                "groq-slow", "https://api.groq.com/openai/v1", "key",
+                "qwen/qwen3-32b", True, timeout_seconds=25,
+            ),
+            ProviderConfig(
+                "cloudflare", "https://api.cloudflare.com/client/v4/accounts/test/ai/v1", "key",
+                "@cf/zai-org/glm-4.7-flash", True, timeout_seconds=30,
+            ),
+            ProviderConfig(
+                "openrouter", "https://openrouter.ai/api/v1", "key",
+                "openrouter/free", True, timeout_seconds=40,
+            ),
+        ]
+        core = NexusCore(providers, race_size=2)
+        first = [p.name for p in core._select_race_providers(3, rotate_backups=False)]
+        second = [p.name for p in core._select_race_providers(3, rotate_backups=False)]
+        self.assertEqual(first, ["groq-fast", "groq-slow", "cloudflare"])
+        self.assertEqual(second, first)
+        self.assertNotEqual(
+            [p.name for p in core._select_race_providers(3, rotate_backups=True)],
+            [p.name for p in core._select_race_providers(3, rotate_backups=True)],
+        )
+
     def test_precise_quality_launches_parallel_and_synthesizes(self):
         core = NexusCore(
-            [self.provider("one"), self.provider("two"), self.provider("three")],
+            [
+                self.provider("one"),
+                self.provider("two"),
+                self.provider("three"),
+                self.provider("four"),
+                self.provider("five"),
+            ],
             race_size=2,
             hedge_delay_seconds=5,
             extra_answer_wait_seconds=0,
