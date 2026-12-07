@@ -143,7 +143,7 @@ CRASH_LOG_FILE = APP_DIR / "last_crash.txt"
 # Render Free cold start (~60s) + hedged free models + one soft retry budget.
 CHAT_TIMEOUT_SECONDS = 210
 HISTORY_SEND_LIMIT = 16
-HEALTH_WAKE_TIMEOUT_SECONDS = 8
+HEALTH_WAKE_TIMEOUT_SECONDS = 75
 
 _PRODUCTION_API_URL = "https://nexus-ai-backend-4z66.onrender.com"
 _LEGACY_EMULATOR_URLS = (

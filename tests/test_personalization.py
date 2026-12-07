@@ -1,6 +1,7 @@
 """Phone personalization: themes, speech knobs, settings merge."""
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -74,6 +75,25 @@ class PersonalizationUnitTests(unittest.TestCase):
         )
         self.assertEqual(self.phone._QUALITY_API["Dokładny"], "precise")
         self.assertEqual(self.phone._QUALITY_API["Szybki"], "fast")
+
+    def test_backend_wake_waits_long_enough_for_render_cold_start(self):
+        self.assertGreaterEqual(self.phone.HEALTH_WAKE_TIMEOUT_SECONDS, 60)
+        app = self.phone.NexusApp.__new__(self.phone.NexusApp)
+        app.settings = {
+            "api_url": "https://nexus-ai-backend-4z66.onrender.com"
+        }
+        response = Mock(status_code=200)
+        response.json.return_value = {"models": [], "models_ready": False}
+        with patch.object(self.phone.requests, "get", return_value=response) as request:
+            with patch.object(self.phone.Clock, "schedule_once"):
+                app._wake_backend()
+        request.assert_called_once()
+        self.assertEqual(
+            request.call_args.kwargs["timeout"],
+            self.phone.HEALTH_WAKE_TIMEOUT_SECONDS,
+        )
+        self.assertFalse(request.call_args.kwargs["allow_redirects"])
+        self.assertTrue(app._backend_awake)
 
     def test_compose_instructions_includes_speech_personalization(self):
         app = self.phone.NexusApp.__new__(self.phone.NexusApp)
