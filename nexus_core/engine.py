@@ -504,7 +504,10 @@ class NexusCore:
             wait_timeout = remaining if remaining > 0 else 0.05
             if not answers and not_started and hedge_delay_s > 0:
                 wait_timeout = min(wait_timeout, max(hedge_at - now, 0.01))
-            if first_answer_at is not None:
+            # Apply the grace window only after the required answer count
+            # has been reached. Missing independent answers still get the
+            # remaining hard-deadline budget.
+            if first_answer_at is not None and len(answers) >= min_ready:
                 grace_left = extra_wait_s - (now - first_answer_at)
                 if grace_left >= 0:
                     wait_timeout = min(wait_timeout, max(grace_left, 0.01))
@@ -515,8 +518,7 @@ class NexusCore:
                 return_when=FIRST_COMPLETED,
             )
             if not done:
-                if answers:
-                    break
+                # The first answer alone is not enough to end precise mode.
                 continue
             for future in done:
                 provider = future_map[future]

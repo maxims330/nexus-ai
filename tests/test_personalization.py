@@ -78,6 +78,13 @@ class PersonalizationUnitTests(unittest.TestCase):
 
     def test_backend_wake_waits_long_enough_for_render_cold_start(self):
         self.assertGreaterEqual(self.phone.HEALTH_WAKE_TIMEOUT_SECONDS, 60)
+        self.assertEqual(self.phone.HEALTH_WAKE_ATTEMPTS, 3)
+        self.assertEqual(self.phone.HEALTH_WAKE_TIMEOUT, (8, 20))
+        total_budget = (
+            self.phone.HEALTH_WAKE_ATTEMPTS * sum(self.phone.HEALTH_WAKE_TIMEOUT)
+            + 2 + 4
+        )
+        self.assertGreaterEqual(total_budget, 75)
         app = self.phone.NexusApp.__new__(self.phone.NexusApp)
         app.settings = {
             "api_url": "https://nexus-ai-backend-4z66.onrender.com"
@@ -90,7 +97,7 @@ class PersonalizationUnitTests(unittest.TestCase):
         request.assert_called_once()
         self.assertEqual(
             request.call_args.kwargs["timeout"],
-            self.phone.HEALTH_WAKE_TIMEOUT_SECONDS,
+            self.phone.HEALTH_WAKE_TIMEOUT,
         )
         self.assertFalse(request.call_args.kwargs["allow_redirects"])
         self.assertTrue(app._backend_awake)

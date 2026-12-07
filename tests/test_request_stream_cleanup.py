@@ -65,6 +65,7 @@ class StreamResponseCleanupTests(unittest.TestCase):
         exec(compile(ast.Module(body=[METHOD], type_ignores=[]), "phone/main.py", "exec"), namespace)
         harness = SimpleNamespace(
             _stream_response=None,
+            _mark_backend_online=lambda: None,
             _cancel_event=SimpleNamespace(is_set=lambda: False),
             chat_screen=SimpleNamespace(status_text=""),
             settings={"show_provenance": False},

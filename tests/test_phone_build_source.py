@@ -149,6 +149,13 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn('gh api "repos/$REPO/actions/variables"', signing_text)
         self.assertIn("does not match the repository's existing signing identity", signing_text)
         self.assertIn("HAS_KEY_SECRET", signing_text)
+        phone_text = PHONE_MAIN.read_text(encoding="utf-8")
+        self.assertNotIn('payload.get("missing_key_envs")', phone_text)
+        self.assertIn("_mark_backend_online", phone_text)
+        self.assertIn("timeout=HEALTH_WAKE_TIMEOUT", phone_text)
+        self.assertIn("HEALTH_WAKE_ATTEMPTS = 3", phone_text)
+        self.assertIn("Łączenie z backendem", phone_text)
+        self.assertIn('self._set_connection_ui("Gotowy", "online")', phone_text)
         self.assertTrue((ROOT / "docs" / "ANDROID_SIGNING.md").is_file())
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):

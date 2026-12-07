@@ -100,6 +100,23 @@ class LocalBrainUnitTests(unittest.TestCase):
             now = lb._now_pl()
         self.assertIsNotNone(now.tzinfo)
 
+    def test_polish_decimal_commas_and_percent_of_math(self):
+        cases = (
+            ("1,5+2,5", "4"),
+            ("oblicz 1,5*2", "3"),
+            ("ile to 20% z 150?", "30"),
+            ("policz 12,5% z 200", "25"),
+            ("calculate 20% of 150", "30"),
+            ("oblicz 20 procent z 150", "30"),
+        )
+        for prompt, expected in cases:
+            with self.subTest(prompt=prompt):
+                result = try_local_answer(prompt)
+                self.assertIsNotNone(result)
+                self.assertEqual(result["local_kind"], "math")
+                self.assertIn(expected, result["answer"])
+                self.assertEqual(result["models_used"], ["local:instant"])
+
     def test_unsafe_math_falls_through(self):
         self.assertIsNone(try_local_answer("oblicz __import__('os').system('x')"))
         self.assertIsNone(try_local_answer("napisz wiersz o morzu"))

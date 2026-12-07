@@ -381,6 +381,36 @@ class NexusCoreTests(unittest.TestCase):
         core = NexusCore(providers)
         self.assertEqual(len(core.providers), 2)
 
+    def test_precise_waits_for_required_answers_beyond_first_answer_grace(self):
+        import time
+
+        core = NexusCore(
+            [self.provider("fast"), self.provider("slow")],
+            race_size=2,
+            min_answers_before_synthesis=2,
+            extra_answer_wait_seconds=0.05,
+            hedge_delay_seconds=0,
+            soft_deadline_seconds=1,
+            cache_ttl_seconds=0,
+        )
+
+        def fake_chat(provider, messages, max_tokens):
+            if provider.name == "slow":
+                time.sleep(0.2)
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        answers, errors = core._collect_from_providers(
+            core.providers,
+            [{"role": "user", "content": "test"}],
+            min_answers=2,
+            extra_wait=0.05,
+            hedge_delay=0,
+            soft_deadline=1,
+        )
+        self.assertEqual({item["model"] for item in answers}, {"fast", "slow"})
+        self.assertFalse(any("soft-deadline skip" in item["error"] for item in errors))
+
     def test_precise_quality_launches_parallel_and_synthesizes(self):
         core = NexusCore(
             [self.provider("one"), self.provider("two"), self.provider("three")],
