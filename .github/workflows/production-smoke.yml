@@ -3,8 +3,20 @@ name: NEXUS production backend smoke
 on:
   push:
     branches:
+      - main
       - audit/stable-model-health-diagnostics
   workflow_dispatch:
+    inputs:
+      run_fast_provider_smoke:
+        description: "Send one real request through the free fast model path"
+        required: false
+        default: false
+        type: boolean
+      run_precise_provider_smoke:
+        description: "Send one real request through multi-model synthesis"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -61,7 +73,7 @@ jobs:
       # Run only on an explicitly marked commit. This sends one non-local prompt
       # through the live free-tier provider pool and verifies the SSE final event.
       - name: Verify live fast free-model SSE response
-        if: contains(github.event.head_commit.message, '[provider-smoke]')
+        if: contains(github.event.head_commit.message, '[provider-smoke]') || inputs.run_fast_provider_smoke
         env:
           NEXUS_BASE_URL: https://nexus-ai-backend-4z66.onrender.com
         run: |
@@ -92,7 +104,7 @@ jobs:
 
       # One explicit commit marker exercises precise multi-model synthesis once.
       - name: Verify live precise multi-model synthesis
-        if: contains(github.event.head_commit.message, '[provider-precise-smoke]')
+        if: contains(github.event.head_commit.message, '[provider-precise-smoke]') || inputs.run_precise_provider_smoke
         env:
           NEXUS_BASE_URL: https://nexus-ai-backend-4z66.onrender.com
         run: |
