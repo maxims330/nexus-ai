@@ -78,6 +78,8 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("apply_theme", text)
         self.assertIn("speech_form", text)
         self.assertIn("models_status", text)
+        self.assertIn("missing_key_env_count", text)
+        self.assertNotIn('payload.get("missing_key_envs")', text)
         self.assertIn("chat_font_size", text)
         self.assertIn("if self._cancel_event.is_set():", text)
         self.assertRegex(

@@ -2570,7 +2570,9 @@ class NexusApp(App):
                     models = payload.get("models") or []
                     models_count = payload.get("models_count", len(models) if isinstance(models, list) else 0)
                     models_ready = payload.get("models_ready", payload.get("models_configured"))
-                    missing = payload.get("missing_key_envs") or []
+                    missing_count = payload.get("missing_key_env_count", 0)
+                    if isinstance(missing_count, bool) or not isinstance(missing_count, int):
+                        missing_count = 0
                     text = (
                         "Status: OK · engine={} · local_brain={} · cooling={} · modele={}/{}"
                     ).format(
@@ -2592,8 +2594,8 @@ class NexusApp(App):
                         )
                     else:
                         models_line = "Modele AI: brak NEXUS_FREE_MODELS na serwerze"
-                    if missing and not models_ready:
-                        models_line += " · brakuje: {}".format(", ".join(missing[:4]))
+                    if missing_count and not models_ready:
+                        models_line += " · brakujące klucze: {}".format(missing_count)
                     link = "online"
                     self._backend_awake = True
             except requests.RequestException as exc:
