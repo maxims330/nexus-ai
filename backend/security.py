@@ -135,7 +135,7 @@ _SECRET_LIKE_MODEL_RE = re.compile(
     r"bearer\s|api[_-]?key|access[_-]?token|secret)"
 )
 _HOST_LIKE_MODEL_RE = re.compile(
-    r"(?i)^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$"
+    r"(?i)^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d{1,5})?$"
 )
 
 

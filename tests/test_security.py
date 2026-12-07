@@ -76,6 +76,7 @@ class SecurityTests(unittest.TestCase):
         hostile_names = [
             "https://api.groq.com",
             "api.groq.com",
+            "api.groq.com:443",
             "GROQ_API_KEY",
             "sk-abcdef123456789",
             "bad\\nlabel",
