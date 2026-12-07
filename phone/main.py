@@ -1726,6 +1726,7 @@ class NexusApp(App):
 
     def open_chat(self):
         self.sm.current = "chat"
+        print("NEXUS_SCREEN_CHAT", flush=True)
         self._restore_draft()
 
     def _restore_draft(self, *_args):
@@ -1782,6 +1783,7 @@ class NexusApp(App):
         return "\n".join(lines)
 
     def open_history(self):
+        print("NEXUS_SCREEN_HISTORY", flush=True)
         container = self.history_screen.ids.conversation_list
         container.clear_widgets()
         if not self.conversations:
@@ -1936,6 +1938,7 @@ class NexusApp(App):
         self.chat_screen.status_text = "Przełączono rozmowę"
 
     def new_conversation(self):
+        print("NEXUS_NEW_CONVERSATION", flush=True)
         self.active = self._create_conversation(title="Nowa rozmowa")
         self._clear_composer()
         self.open_chat()
@@ -2231,6 +2234,7 @@ class NexusApp(App):
             )
 
     def open_personalize(self):
+        print("NEXUS_SCREEN_PERSONALIZE", flush=True)
         self._fill_personalize_fields()
         self.show_personalize_section(getattr(self, "_personalize_section", "look"))
         self.sm.current = "personalize"
@@ -2301,6 +2305,7 @@ class NexusApp(App):
         ids.quota_guard.text = self._bool_spinner(self.settings.get("quota_guard", True))
 
     def open_settings(self):
+        print("NEXUS_SCREEN_SETTINGS", flush=True)
         self._normalize_settings()
         ids = self.settings_screen.ids
         ids.assistant_name.text = str(self.settings.get("assistant_name", "NEXUS"))
@@ -2722,6 +2727,7 @@ class NexusApp(App):
         popup.open()
 
     def _dispatch_message(self, message):
+        print("NEXUS_MESSAGE_DISPATCHED", flush=True)
         field = self.chat_screen.ids.message_input
         field.text = ""
         self._save_draft("")
@@ -2758,6 +2764,7 @@ class NexusApp(App):
                 message_preview=message,
             )
             self.chat_screen.status_text = "Local Instant Brain"
+            print("NEXUS_LOCAL_REPLY_COMPLETE", flush=True)
             self.chat_screen.ids.scroll.scroll_y = 0
             return
 
@@ -3110,6 +3117,9 @@ class NexusApp(App):
         self._last_provenance = ""
         self._request_started_at = 0.0
         self.chat_screen.status_text = "Gotowy"
+        print("NEXUS_REMOTE_REPLY_COMPLETE chars={} test_token={}".format(
+            len(answer), "NEXUS_EMULATOR_REPLY_OK" in answer
+        ), flush=True)
         self.chat_screen.ids.scroll.scroll_y = 0
 
     def _show_error(self, message):
