@@ -549,10 +549,10 @@ KV = r"""
                 width: dp(58)
                 on_release: app.open_history()
             GhostButton:
-                text: "Opcje"
+                text: "Ustawienia"
                 font_size: "10sp"
                 size_hint_x: None
-                width: dp(48)
+                width: dp(72)
                 on_release: app.open_settings()
         Widget:
             size_hint_y: None
