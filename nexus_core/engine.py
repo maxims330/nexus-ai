@@ -386,8 +386,9 @@ class NexusCore:
         """Primary = fastest healthy model; backups rotate among the rest."""
         global _RACE_ROTATION
         available = [p for p in self.providers if _is_available(p.name)]
-        pool = available or list(self.providers)
-        ordered = sorted(pool, key=self._provider_sort_key)
+        # A cooldown is a hard stop, not merely a ranking hint. If every
+        # provider is cooling down, do not hammer them again on the next turn.
+        ordered = sorted(available, key=self._provider_sort_key)
         if not ordered:
             return []
         effective = self.race_size if race_size is None else race_size
@@ -578,6 +579,18 @@ class NexusCore:
         budget_seconds = self.soft_deadline_seconds if soft_deadline is None else soft_deadline
         request_deadline = time.monotonic() + budget_seconds
         raced = self._select_race_providers(effective_race)
+        if not raced:
+            # All providers are cooling down. Return a bounded diagnostic and
+            # preserve the free quota instead of sending another guaranteed 429.
+            errors = [
+                {
+                    "model": provider.name,
+                    "error": "cooldown active; provider request skipped",
+                }
+                for provider in self.providers
+            ]
+            return [], errors, []
+
         answers, errors = self._collect_from_providers(
             raced,
             messages,
@@ -597,11 +610,6 @@ class NexusCore:
             p for p in sorted(self.providers, key=self._provider_sort_key)
             if p.name not in raced_names and _is_available(p.name)
         ]
-        if not backups:
-            backups = [
-                p for p in sorted(self.providers, key=self._provider_sort_key)
-                if p.name not in raced_names
-            ]
         remaining_budget = request_deadline - time.monotonic()
         if backups and remaining_budget > 0:
             wave = backups[: effective_race]
