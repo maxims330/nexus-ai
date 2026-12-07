@@ -142,7 +142,7 @@ class SecurityTests(unittest.TestCase):
         for forbidden in ("https://api.groq.com", "GROQ_API_KEY", "sk-abcdef123456789"):
             self.assertNotIn(forbidden, response.text)
         payload = response.json()
-        self.assertEqual(payload["models_used"], ["provider-1", "provider-1"])
+        self.assertEqual(payload["models_used"], ["provider-1", "provider-2"])
         self.assertEqual(payload["model_answers"][0]["model"], "provider-1")
         self.assertEqual(payload["synthesis_model"], "provider-1")
         self.assertEqual(payload["errors"][0]["model"], "provider-1")
