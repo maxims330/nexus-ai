@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import threading
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -196,7 +197,11 @@ def _sse(event: str, payload: dict) -> str:
     )
 
 
-async def run_chat(body: ChatRequest) -> ChatResponse:
+async def run_chat(
+    body: ChatRequest,
+    *,
+    cancel_event: threading.Event | None = None,
+) -> ChatResponse:
     """Shared chat execution for /chat and /chat/stream."""
     local = try_local_answer(
         body.message,
@@ -246,12 +251,14 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
         quality = "fast"
 
     try:
-        result = await nexus.answer(
-            body.message,
-            context=context,
-            instructions=instructions,
-            quality=quality,
-        )
+        answer_kwargs = {
+            "context": context,
+            "instructions": instructions,
+            "quality": quality,
+        }
+        if cancel_event is not None:
+            answer_kwargs["cancel_event"] = cancel_event
+        result = await nexus.answer(body.message, **answer_kwargs)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Nieprawidłowe żądanie czatu.") from exc
     except NexusCoreError as exc:
@@ -296,6 +303,7 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
     thread finish on their own timeout; urllib cannot be interrupted.
     """
     task: asyncio.Task | None = None
+    cancel_event = threading.Event()
     try:
         yield _sse("status", {"phase": "started", "message": "NEXUS start"})
         if await request.is_disconnected():
@@ -333,12 +341,13 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
         )
         if await request.is_disconnected():
             return
-        task = asyncio.create_task(run_chat(body))
+        task = asyncio.create_task(run_chat(body, cancel_event=cancel_event))
         loop = asyncio.get_running_loop()
         started = loop.time()
         last_tick = started
         while not task.done():
             if await request.is_disconnected():
+                cancel_event.set()
                 task.cancel()
                 try:
                     await task
@@ -391,6 +400,7 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
         yield _sse("final", response.model_dump())
     finally:
         if task is not None and not task.done():
+            cancel_event.set()
             task.cancel()
 
 

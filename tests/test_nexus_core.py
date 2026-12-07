@@ -514,6 +514,57 @@ class NexusCoreTests(unittest.TestCase):
         self.assertFalse(_is_available("primary"))
         self.assertFalse(_is_available("cooling-backup"))
 
+    def test_cancelled_precise_request_does_not_launch_backup_wave(self):
+        import threading
+        import time as time_mod
+
+        providers = [
+            self.provider("first"),
+            self.provider("second"),
+            self.provider("backup"),
+        ]
+        core = NexusCore(
+            providers,
+            race_size=2,
+            min_answers_before_synthesis=2,
+            cache_ttl_seconds=0,
+        )
+        core._select_race_providers = lambda _size, **_kwargs: providers[:2]
+        calls = []
+        cancel_event = threading.Event()
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            if provider.name == "first":
+                return "Pierwsza odpowiedź"
+            if provider.name == "second":
+                time_mod.sleep(0.25)
+                return "Spóźniona odpowiedź"
+            return "Nie powinno być wywołane"
+
+        core._chat_completion = fake_chat
+        timer = threading.Timer(0.04, cancel_event.set)
+        timer.start()
+        started = time_mod.monotonic()
+        try:
+            answers, errors, raced = core._collect_parallel_answers_sync(
+                [{"role": "user", "content": "cancel quota test"}],
+                race_size=2,
+                min_answers=2,
+                extra_wait=0.01,
+                hedge_delay=0,
+                soft_deadline=1,
+                cancel_event=cancel_event,
+            )
+        finally:
+            timer.cancel()
+        elapsed = time_mod.monotonic() - started
+
+        self.assertIn("first", calls)
+        self.assertNotIn("backup", calls)
+        self.assertEqual({item["model"] for item in answers}, {"first"})
+        self.assertLess(elapsed, 0.2)
+
     def test_precise_partial_first_wave_uses_backup_providers(self):
         providers = [
             self.provider("first"),

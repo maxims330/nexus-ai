@@ -425,6 +425,7 @@ class NexusCore:
         extra_wait: Optional[float] = None,
         hedge_delay: Optional[float] = None,
         soft_deadline: Optional[int] = None,
+        cancel_event: Optional[threading.Event] = None,
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]]]:
         """Collect answers from a race subset.
 
@@ -434,7 +435,7 @@ class NexusCore:
         """
         answers: List[Dict[str, str]] = []
         errors: List[Dict[str, str]] = []
-        if not providers:
+        if not providers or (cancel_event is not None and cancel_event.is_set()):
             return answers, errors
 
         providers = list(providers)
@@ -457,7 +458,7 @@ class NexusCore:
         )
         # Accuracy mode: launch every raced provider immediately for synthesis.
         if min_ready > 1 and not_started:
-            while not_started:
+            while not_started and not (cancel_event is not None and cancel_event.is_set()):
                 backup = not_started.pop(0)
                 fut = self._launch(backup, messages)
                 future_map[fut] = backup
@@ -469,6 +470,8 @@ class NexusCore:
         started_names = {future_map[f].name for f in future_map}
 
         while pending or not_started:
+            if cancel_event is not None and cancel_event.is_set():
+                break
             now = time.monotonic()
             remaining = deadline - now
 
@@ -489,8 +492,9 @@ class NexusCore:
                 not_started
                 and not answers
                 and now >= hedge_at
+                and not (cancel_event is not None and cancel_event.is_set())
             ):
-                while not_started:
+                while not_started and not (cancel_event is not None and cancel_event.is_set()):
                     backup = not_started.pop(0)
                     fut = self._launch(backup, messages)
                     future_map[fut] = backup
@@ -498,9 +502,9 @@ class NexusCore:
                     started_names.add(backup.name)
 
             if not pending:
-                if not_started and not answers:
+                if not_started and not answers and not (cancel_event is not None and cancel_event.is_set()):
                     # Primary finished with error before hedge — start backups now.
-                    while not_started:
+                    while not_started and not (cancel_event is not None and cancel_event.is_set()):
                         backup = not_started.pop(0)
                         fut = self._launch(backup, messages)
                         future_map[fut] = backup
@@ -519,6 +523,8 @@ class NexusCore:
                 grace_left = extra_wait_s - (now - first_answer_at)
                 if grace_left >= 0:
                     wait_timeout = min(wait_timeout, max(grace_left, 0.01))
+            if cancel_event is not None:
+                wait_timeout = min(wait_timeout, 0.1)
 
             done, pending = wait(
                 pending,
@@ -562,6 +568,7 @@ class NexusCore:
         extra_wait: Optional[float] = None,
         hedge_delay: Optional[float] = None,
         soft_deadline: Optional[int] = None,
+        cancel_event: Optional[threading.Event] = None,
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]], List[str]]:
         """Race a healthy subset; if empty, try one backup wave."""
         return await asyncio.to_thread(
@@ -572,6 +579,7 @@ class NexusCore:
             extra_wait=extra_wait,
             hedge_delay=hedge_delay,
             soft_deadline=soft_deadline,
+            cancel_event=cancel_event,
         )
 
     def _collect_parallel_answers_sync(
@@ -583,7 +591,10 @@ class NexusCore:
         extra_wait: Optional[float] = None,
         hedge_delay: Optional[float] = None,
         soft_deadline: Optional[int] = None,
+        cancel_event: Optional[threading.Event] = None,
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]], List[str]]:
+        if cancel_event is not None and cancel_event.is_set():
+            return [], [], []
         effective_race = self.race_size if race_size is None else race_size
         budget_seconds = self.soft_deadline_seconds if soft_deadline is None else soft_deadline
         request_deadline = time.monotonic() + budget_seconds
@@ -619,8 +630,11 @@ class NexusCore:
             extra_wait=extra_wait,
             hedge_delay=hedge_delay,
             soft_deadline=first_wave_budget,
+            cancel_event=cancel_event,
         )
 
+        if cancel_event is not None and cancel_event.is_set():
+            return answers, errors, raced_names
         needed_answers = max(0, required_answers - len(answers))
         if needed_answers == 0:
             return answers, errors, raced_names
@@ -641,6 +655,7 @@ class NexusCore:
                 extra_wait=extra_wait,
                 hedge_delay=hedge_delay,
                 soft_deadline=remaining_budget,
+                cancel_event=cancel_event,
             )
             answers.extend(more_answers)
             errors.extend(more_errors)
@@ -793,6 +808,7 @@ class NexusCore:
         context: str = "",
         instructions: str = "",
         quality: str = "fast",
+        cancel_event: Optional[threading.Event] = None,
     ) -> Dict[str, Any]:
         question = (question or "").strip()
         if not question:
@@ -832,7 +848,10 @@ class NexusCore:
             extra_wait=knobs["extra_wait"],
             hedge_delay=knobs["hedge_delay"],
             soft_deadline=knobs["soft_deadline"],
+            cancel_event=cancel_event,
         )
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError
 
         if not answers:
             summary = "; ".join(item["model"] + ": " + item["error"] for item in errors)
@@ -878,6 +897,9 @@ class NexusCore:
             }
             _cache_put(cache_key, result, self.cache_ttl_seconds)
             return result
+
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError
 
         judge = next(
             (p for p in self.providers if p.name == self.judge_provider and

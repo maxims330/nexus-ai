@@ -34,7 +34,7 @@ def parse_sse(body: str):
 
 
 class FakeNexusCore:
-    async def answer(self, question, *, context="", instructions="", quality="fast"):
+    async def answer(self, question, *, context="", instructions="", quality="fast", cancel_event=None):
         return {
             "answer": "Streaming działa poprawnie w NEXUS.",
             "models_used": ["groq"],
@@ -172,6 +172,8 @@ class StreamingTests(unittest.TestCase):
 
         body = asyncio.run(run())
         self.assertTrue(slow.cancelled)
+        self.assertIsNotNone(slow.cancel_event)
+        self.assertTrue(slow.cancel_event.is_set())
         self.assertIn("event: status", body)
         self.assertNotIn("event: final", body)
         self.assertNotIn("nie powinno dojść", body)
