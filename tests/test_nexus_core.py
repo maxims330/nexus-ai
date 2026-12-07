@@ -416,7 +416,7 @@ class NexusCoreTests(unittest.TestCase):
             "slow", "https://api.groq.com/openai/v1", "k", "m"
         ).timeout_seconds
         self.assertEqual(knobs["min_answers"], 2)
-        self.assertEqual(knobs["soft_deadline"], 70)
+        self.assertEqual(knobs["soft_deadline"], 80)
         self.assertGreaterEqual(knobs["soft_deadline"], timeout * 2)
 
     def test_precise_waits_for_required_answers_beyond_first_answer_grace(self):

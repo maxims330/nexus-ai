@@ -775,7 +775,7 @@ class NexusCore:
                 # intentionally waits longer so slower independent answers can join.
                 # Reserve one provider-timeout window for the primary race
                 # and one for backups if the race cannot collect enough answers.
-                "soft_deadline": 70,
+                "soft_deadline": 80,
             }
         return {
             "quality": "fast",
