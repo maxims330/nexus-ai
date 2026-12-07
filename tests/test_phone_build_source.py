@@ -49,6 +49,9 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("PersonalizeScreen", text)
         self.assertIn("open_personalize", text)
         self.assertIn("format_chat_text", text)
+        # Welcome copy is Markdown for format_chat_text, not pre-escaped Kivy markup.
+        self.assertIn('"**Cześć. Jestem {}.**\\n\\n"', text)
+        self.assertNotIn('"[b]Cześć. Jestem {}.[/b]\\\\n\\\\n"', text)
         appearance = (ROOT / "phone" / "appearance.py").read_text(encoding="utf-8")
         for name in ("Jasny", "Piasek", "Karmazyn"):
             self.assertIn(name, appearance)
