@@ -82,8 +82,11 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("if self._cancel_event.is_set():", text)
         self.assertRegex(
             text,
-            r'GhostButton:[\s\S]{0,120}?text: "Ustawienia"',
+            r'GhostButton:[\s\S]{0,120}?text: "Menu"',
         )
+        self.assertIn('hint_text: "Napisz wiadomość…"', text)
+        self.assertIn('size_hint_x: 0.90 if self.role == "user" else 0.96', text)
+        self.assertIn("from kivy.uix.scrollview import ScrollView", text)
         self.assertIn('elif "127.0.0.1" in base or "localhost" in base:', text)
 
     def test_zip_main_matches_phone_main_hash(self):
