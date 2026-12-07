@@ -391,8 +391,8 @@ class NexusCore:
         """Primary is fastest; precise mode keeps the fastest subset deterministic."""
         global _RACE_ROTATION
         available = [p for p in self.providers if _is_available(p.name)]
-        pool = available or list(self.providers)
-        ordered = sorted(pool, key=self._provider_sort_key)
+        # A cooldown is a hard stop, not merely a ranking hint.
+        ordered = sorted(available, key=self._provider_sort_key)
         if not ordered:
             return []
         effective = self.race_size if race_size is None else race_size
@@ -512,7 +512,10 @@ class NexusCore:
             wait_timeout = remaining if remaining > 0 else 0.05
             if not answers and not_started and hedge_delay_s > 0:
                 wait_timeout = min(wait_timeout, max(hedge_at - now, 0.01))
-            if first_answer_at is not None:
+            # Apply the grace window only after the required answer count
+            # has been reached. Missing independent answers still get the
+            # remaining hard-deadline budget.
+            if first_answer_at is not None and len(answers) >= min_ready:
                 grace_left = extra_wait_s - (now - first_answer_at)
                 if grace_left >= 0:
                     wait_timeout = min(wait_timeout, max(grace_left, 0.01))
@@ -523,8 +526,7 @@ class NexusCore:
                 return_when=FIRST_COMPLETED,
             )
             if not done:
-                if answers:
-                    break
+                # The first answer alone is not enough to end precise mode.
                 continue
             for future in done:
                 provider = future_map[future]
@@ -585,40 +587,57 @@ class NexusCore:
         effective_race = self.race_size if race_size is None else race_size
         budget_seconds = self.soft_deadline_seconds if soft_deadline is None else soft_deadline
         request_deadline = time.monotonic() + budget_seconds
+        required_answers = min(
+            self.min_answers_before_synthesis if min_answers is None else min_answers,
+            len(self.providers),
+        )
         raced = self._select_race_providers(
             effective_race, rotate_backups=(race_size is None)
         )
+        if not raced:
+            # All providers are cooling down. Do not send another guaranteed 429.
+            errors = [
+                {
+                    "model": provider.name,
+                    "error": "cooldown active; provider request skipped",
+                }
+                for provider in self.providers
+            ]
+            return [], errors, []
+
+        raced_names = [p.name for p in raced]
+        backups_exist = any(p.name not in raced_names and _is_available(p.name) for p in self.providers)
+        first_wave_budget = budget_seconds
+        if required_answers > 1 and backups_exist:
+            # Preserve half the precise-mode budget for untried providers.
+            first_wave_budget = budget_seconds * 0.5
+
         answers, errors = self._collect_from_providers(
             raced,
             messages,
             min_answers=min_answers,
             extra_wait=extra_wait,
             hedge_delay=hedge_delay,
-            soft_deadline=budget_seconds,
+            soft_deadline=first_wave_budget,
         )
-        raced_names = [p.name for p in raced]
 
-        if answers:
+        needed_answers = max(0, required_answers - len(answers))
+        if needed_answers == 0:
             return answers, errors, raced_names
 
-        # First wave failed (often 429). Try other providers that were not raced,
-        # preferring ones still outside cooldown.
+        # A partial first wave is not enough for precise synthesis. Try other
+        # providers that remain outside cooldown, without retrying cooled ones.
         backups = [
             p for p in sorted(self.providers, key=self._provider_sort_key)
             if p.name not in raced_names and _is_available(p.name)
         ]
-        if not backups:
-            backups = [
-                p for p in sorted(self.providers, key=self._provider_sort_key)
-                if p.name not in raced_names
-            ]
         remaining_budget = request_deadline - time.monotonic()
         if backups and remaining_budget > 0:
             wave = backups[: effective_race]
             more_answers, more_errors = self._collect_from_providers(
                 wave,
                 messages,
-                min_answers=min_answers,
+                min_answers=needed_answers,
                 extra_wait=extra_wait,
                 hedge_delay=hedge_delay,
                 soft_deadline=remaining_budget,
@@ -630,6 +649,14 @@ class NexusCore:
             errors.append({
                 "model": "nexus-core",
                 "error": "soft-deadline reached; backup wave skipped",
+            })
+
+        if len(answers) < required_answers:
+            errors.append({
+                "model": "nexus-core",
+                "error": "insufficient independent model answers: {} of {} required".format(
+                    len(answers), required_answers
+                ),
             })
 
         return answers, errors, raced_names
@@ -746,7 +773,9 @@ class NexusCore:
                 "hedge_delay": 0.0,
                 # Groq/Cloudflare free endpoints can exceed 18s; precise mode
                 # intentionally waits longer so slower independent answers can join.
-                "soft_deadline": 32,
+                # Reserve one provider-timeout window for the primary race
+                # and one for backups if the race cannot collect enough answers.
+                "soft_deadline": 70,
             }
         return {
             "quality": "fast",

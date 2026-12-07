@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -66,6 +66,86 @@ class PersistActiveRebindTests(unittest.TestCase):
                 msgs = [m["content"] for m in stored[0]["messages"]]
                 self.assertEqual(msgs, ["2+2", "3*7"])
                 self.assertIs(app.active, app.conversations[0])
+
+    def test_wake_backend_retries_transient_503_then_marks_online(self):
+        app = self.phone.NexusApp.__new__(self.phone.NexusApp)
+        app.settings = {"api_url": "https://example.com"}
+        app._backend_awake = False
+        app._last_cooling = 0
+        app._set_connection_ui = Mock()
+
+        unavailable = Mock(status_code=503)
+        available = Mock(status_code=200)
+        available.json.return_value = {
+            "models": ["model-a", "model-b"],
+            "models_ready": True,
+        }
+        with patch.object(
+            self.phone.requests, "get", side_effect=[unavailable, available]
+        ) as get, patch.object(self.phone.time, "sleep") as sleep, patch.object(
+            self.phone.Clock, "schedule_once"
+        ) as schedule:
+            app._wake_backend()
+
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once_with(2)
+        self.assertTrue(app._backend_awake)
+        schedule.call_args_list[-1].args[0](0)
+        status, link, models_line = app._set_connection_ui.call_args.args
+        self.assertIn("Online", status)
+        self.assertEqual(link, "online")
+        self.assertIn("Modele AI (2)", models_line)
+
+    def test_wake_backend_does_not_mark_http_4xx_as_online(self):
+        app = self.phone.NexusApp.__new__(self.phone.NexusApp)
+        app.settings = {"api_url": "https://example.com"}
+        app._backend_awake = False
+        app._set_connection_ui = Mock()
+        rejected = Mock(status_code=404)
+        with patch.object(self.phone.requests, "get", return_value=rejected), patch.object(
+            self.phone.Clock, "schedule_once"
+        ) as schedule:
+            app._wake_backend()
+        self.assertFalse(app._backend_awake)
+        rejected.close.assert_called_once()
+        schedule.call_args.args[0](0)
+        status, link = app._set_connection_ui.call_args.args
+        self.assertIn("404", status)
+        self.assertEqual(link, "błąd 404")
+
+    def test_wake_backend_retries_connection_error_and_stops_after_budget(self):
+        app = self.phone.NexusApp.__new__(self.phone.NexusApp)
+        app.settings = {"api_url": "https://example.com"}
+        app._backend_awake = False
+        app._set_connection_ui = Mock()
+        with patch.object(
+            self.phone.requests,
+            "get",
+            side_effect=self.phone.requests.ConnectionError("offline"),
+        ) as get, patch.object(self.phone.time, "sleep") as sleep, patch.object(
+            self.phone.Clock, "schedule_once"
+        ) as schedule:
+            app._wake_backend()
+
+        self.assertEqual(get.call_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [2, 4])
+        self.assertFalse(app._backend_awake)
+        schedule.call_args_list[-1].args[0](0)
+        status, link = app._set_connection_ui.call_args.args
+        self.assertIn("Local Brain", status)
+        self.assertEqual(link, "offline")
+
+    def test_successful_chat_response_marks_backend_online(self):
+        app = self.phone.NexusApp.__new__(self.phone.NexusApp)
+        app._backend_awake = False
+        app._set_connection_ui = Mock()
+        with patch.object(self.phone.Clock, "schedule_once") as schedule:
+            app._mark_backend_online()
+        self.assertTrue(app._backend_awake)
+        schedule.call_args.args[0](0)
+        app._set_connection_ui.assert_called_once_with(
+            "Online · serwer odpowiada", "online"
+        )
 
     def test_normalize_settings_coerces_font_size_and_url(self):
         phone_main = self.phone

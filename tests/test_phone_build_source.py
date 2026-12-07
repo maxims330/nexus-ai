@@ -80,6 +80,11 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("models_status", text)
         self.assertIn("missing_key_env_count", text)
         self.assertNotIn('payload.get("missing_key_envs")', text)
+        self.assertIn("_mark_backend_online", text)
+        self.assertIn("timeout=HEALTH_WAKE_TIMEOUT", text)
+        self.assertIn("HEALTH_WAKE_ATTEMPTS = 3", text)
+        self.assertIn("Łączenie z backendem", text)
+        self.assertIn('self._set_connection_ui("Gotowy", "online")', text)
         self.assertIn("chat_font_size", text)
         self.assertIn("if self._cancel_event.is_set():", text)
         self.assertRegex(

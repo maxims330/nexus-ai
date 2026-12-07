@@ -410,6 +410,148 @@ class NexusCoreTests(unittest.TestCase):
             [p.name for p in core._select_race_providers(3, rotate_backups=True)],
         )
 
+    def test_precise_deadline_reserves_two_provider_timeout_windows(self):
+        knobs = NexusCore._quality_knobs("precise", provider_count=9)
+        timeout = ProviderConfig(
+            "slow", "https://api.groq.com/openai/v1", "k", "m"
+        ).timeout_seconds
+        self.assertEqual(knobs["min_answers"], 2)
+        self.assertEqual(knobs["soft_deadline"], 70)
+        self.assertGreaterEqual(knobs["soft_deadline"], timeout * 2)
+
+    def test_precise_waits_for_required_answers_beyond_first_answer_grace(self):
+        import time
+
+        providers = [self.provider("fast"), self.provider("slow")]
+        core = NexusCore(providers, race_size=2, cache_ttl_seconds=0)
+
+        def fake_chat(provider, messages, max_tokens):
+            if provider.name == "slow":
+                time.sleep(0.2)
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        answers, errors = core._collect_from_providers(
+            providers,
+            [{"role": "user", "content": "test"}],
+            min_answers=2,
+            extra_wait=0.05,
+            hedge_delay=0,
+            soft_deadline=1,
+        )
+        self.assertEqual({item["model"] for item in answers}, {"fast", "slow"})
+        self.assertEqual(errors, [])
+
+    def test_precise_waits_for_slow_parallel_models_after_first_answer(self):
+        import time as time_mod
+
+        providers = [
+            self.provider("fast"),
+            self.provider("slow-one"),
+            self.provider("slow-two"),
+        ]
+        core = NexusCore(providers, race_size=3, cache_ttl_seconds=0)
+
+        def fake_chat(provider, messages, max_tokens):
+            delays = {"fast": 0.01, "slow-one": 0.14, "slow-two": 0.18}
+            time_mod.sleep(delays[provider.name])
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        started = time_mod.monotonic()
+        answers, errors = core._collect_from_providers(
+            providers,
+            [{"role": "user", "content": "precise parallel regression"}],
+            min_answers=3,
+            extra_wait=0.04,
+            hedge_delay=0.0,
+            soft_deadline=0.8,
+        )
+        elapsed = time_mod.monotonic() - started
+        self.assertEqual({item["model"] for item in answers}, {"fast", "slow-one", "slow-two"})
+        self.assertEqual(errors, [])
+        self.assertGreaterEqual(elapsed, 0.14)
+        self.assertLess(elapsed, 0.8)
+
+    def test_all_providers_in_cooldown_skips_every_provider_call(self):
+        core = NexusCore(
+            [self.provider("first"), self.provider("second")],
+            race_size=2,
+            cache_ttl_seconds=0,
+        )
+        _mark_rate_limited("first", 45)
+        _mark_rate_limited("second", 45)
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            return "Nie powinno zostać wywołane"
+
+        core._chat_completion = fake_chat
+        with self.assertRaises(NexusCoreError) as error:
+            asyncio.run(core.answer("Pytanie"))
+        self.assertEqual(calls, [])
+        self.assertIn("cooldown active", str(error.exception))
+
+    def test_backup_wave_never_retries_a_provider_already_in_cooldown(self):
+        core = NexusCore(
+            [self.provider("primary"), self.provider("cooling-backup")],
+            race_size=1,
+            cache_ttl_seconds=0,
+        )
+        _mark_rate_limited("cooling-backup", 45)
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            _mark_rate_limited(provider.name, 45)
+            raise NexusCoreError(provider.name + " returned HTTP 429")
+
+        core._chat_completion = fake_chat
+        with self.assertRaises(NexusCoreError):
+            asyncio.run(core.answer("Pytanie"))
+        self.assertEqual(calls, ["primary"])
+        self.assertFalse(_is_available("primary"))
+        self.assertFalse(_is_available("cooling-backup"))
+
+    def test_precise_partial_first_wave_uses_backup_providers(self):
+        providers = [
+            self.provider("first"),
+            self.provider("second"),
+            self.provider("backup"),
+            self.provider("backup-extra"),
+        ]
+        core = NexusCore(
+            providers,
+            race_size=2,
+            min_answers_before_synthesis=2,
+            soft_deadline_seconds=2,
+            cache_ttl_seconds=0,
+        )
+        core._select_race_providers = lambda _size, **_kwargs: providers[:2]
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            if provider.name == "second":
+                raise NexusCoreError("second provider failed")
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        answers, errors, raced = core._collect_parallel_answers_sync(
+            [{"role": "user", "content": "test"}],
+            race_size=2,
+            min_answers=2,
+            extra_wait=0,
+            hedge_delay=0,
+            soft_deadline=2,
+        )
+        self.assertIn("first", {item["model"] for item in answers})
+        self.assertIn("backup", {item["model"] for item in answers})
+        self.assertIn("backup", calls)
+        self.assertIn("backup", raced)
+        self.assertTrue(any(item["model"] == "second" for item in errors))
+
     def test_precise_quality_launches_parallel_and_synthesizes(self):
         core = NexusCore(
             [

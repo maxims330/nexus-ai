@@ -105,6 +105,7 @@ class RequestBoundaryTests(unittest.TestCase):
                         "streaming_enabled": True}
         app._cancel_event = SimpleNamespace(is_set=lambda: False)
         app._last_provenance = ""
+        app._mark_backend_online = lambda: None
         app.chat_screen = SimpleNamespace(status_text="")
         app._chat_payload = lambda message: {"message": message}
         app._auth_headers = lambda: _auth_headers_for_url(
