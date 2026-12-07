@@ -1652,24 +1652,52 @@ class NexusApp(App):
         return self.sm
 
     def _wake_backend(self):
-        """Best-effort /health ping so cold start overlaps with UI, not first chat."""
+        """Wake a sleeping Render service with bounded retries, without blocking the UI."""
         base = (self.settings.get("api_url") or "").rstrip("/")
         if not base:
             return
         try:
             _validate_api_base(base)
-            response = requests.get(
-                base + "/health",
-                timeout=HEALTH_WAKE_TIMEOUT_SECONDS,
-                allow_redirects=False,
+        except ValueError:
+            Clock.schedule_once(
+                lambda _dt: self._set_connection_ui(
+                    "Nieprawidłowy adres backendu — Local Brain działa lokalnie",
+                    "offline",
+                ),
+                0,
             )
-            if response.status_code < 500:
+            return
+
+        Clock.schedule_once(
+            lambda _dt: self._set_connection_ui("Łączenie z backendem…", "connecting"),
+            0,
+        )
+        response = None
+        for attempt in range(3):
+            try:
+                response = requests.get(
+                    base + "/health",
+                    timeout=(5, 15),
+                    allow_redirects=False,
+                )
+                if response.status_code >= 500:
+                    try:
+                        response.close()
+                    except Exception:
+                        pass
+                    response = None
+                    if attempt < 2:
+                        time.sleep(2 * (attempt + 1))
+                        continue
+                    break
                 self._backend_awake = True
                 cooling = None
                 models = []
                 models_ready = False
                 try:
                     payload = response.json()
+                    if not isinstance(payload, dict):
+                        payload = {}
                     cooling = payload.get("providers_cooling")
                     models = payload.get("models") or []
                     models_ready = bool(
@@ -1702,14 +1730,30 @@ class NexusApp(App):
                     lambda _dt, s=msg, l=link, m=models_line: self._set_connection_ui(s, l, m),
                     0,
                 )
-        except (requests.RequestException, ValueError):
-            Clock.schedule_once(
-                lambda _dt: self._set_connection_ui(
-                    "Offline / cold start — Local Brain działa lokalnie",
-                    "offline",
-                ),
-                0,
-            )
+                return
+            except requests.RequestException:
+                response = None
+                if attempt < 2:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                break
+
+        self._backend_awake = False
+        Clock.schedule_once(
+            lambda _dt: self._set_connection_ui(
+                "Offline / cold start — Local Brain działa lokalnie",
+                "offline",
+            ),
+            0,
+        )
+
+    def _mark_backend_online(self):
+        """Remember a successful HTTP connection even if the AI request itself fails."""
+        self._backend_awake = True
+        Clock.schedule_once(
+            lambda _dt: self._set_connection_ui("Online · serwer odpowiada", "online"),
+            0,
+        )
 
     def _set_connection_ui(self, status, link, models_line=None):
         self.chat_screen.status_text = status
@@ -3000,6 +3044,7 @@ class NexusApp(App):
             timeout=CHAT_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
+        self._mark_backend_online()
         if self._cancel_event.is_set():
             return None
         response.raise_for_status()
@@ -3023,6 +3068,7 @@ class NexusApp(App):
                 stream=True,
                 allow_redirects=False,
             )
+            self._mark_backend_online()
         except requests.RequestException:
             return None
         if response.status_code in (404, 405):
@@ -3186,7 +3232,7 @@ class NexusApp(App):
         self._stream_text = ""
         self._last_provenance = ""
         self._request_started_at = 0.0
-        self.chat_screen.status_text = "Gotowy"
+        self._set_connection_ui("Gotowy", "online")
         self.chat_screen.ids.scroll.scroll_y = 0
 
     def _show_error(self, message):
