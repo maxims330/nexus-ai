@@ -742,6 +742,48 @@ KV = r"""
                 Rectangle:
                     pos: self.pos
                     size: self.size
+        BoxLayout:
+            size_hint_y: None
+            height: dp(42)
+            spacing: dp(4)
+            padding: dp(3)
+            canvas.before:
+                Color:
+                    rgba: app.c_panel_hi
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(12)]
+            Button:
+                id: settings_tab_connection
+                text: "Serwer"
+                font_size: "10sp"
+                background_normal: ""
+                on_release: app.show_settings_section("connection")
+            Button:
+                id: settings_tab_assistant
+                text: "Asystent"
+                font_size: "10sp"
+                background_normal: ""
+                on_release: app.show_settings_section("assistant")
+            Button:
+                id: settings_tab_appearance
+                text: "Wygląd"
+                font_size: "10sp"
+                background_normal: ""
+                on_release: app.show_settings_section("appearance")
+            Button:
+                id: settings_tab_conversations
+                text: "Rozmowy"
+                font_size: "10sp"
+                background_normal: ""
+                on_release: app.show_settings_section("conversations")
+            Button:
+                id: settings_tab_about
+                text: "Info"
+                font_size: "10sp"
+                background_normal: ""
+                on_release: app.show_settings_section("about")
         ScrollView:
             do_scroll_x: False
             bar_width: dp(2)
@@ -752,164 +794,194 @@ KV = r"""
                 height: self.minimum_height
                 spacing: dp(8)
                 padding: dp(2), dp(8)
-                SectionLabel:
-                    text: "POŁĄCZENIE"
-                FieldLabel:
-                    text: "Adres serwera (HTTPS w produkcji)"
-                TextInput:
-                    id: api_url
-                    multiline: False
-                    size_hint_y: None
-                    height: dp(44)
-                    foreground_color: app.c_text
-                    background_color: app.c_panel_hi
-                    padding: dp(12), dp(12)
-                    font_size: "14sp"
-                    hint_text: "https://twoj-serwis.onrender.com"
-                FieldLabel:
-                    text: "Klucz dostępu (opcjonalnie, NEXUS_API_KEY)"
                 BoxLayout:
+                    id: section_connection
+                    orientation: "vertical"
                     size_hint_y: None
-                    height: dp(44)
-                    spacing: dp(6)
+                    height: self.minimum_height
+                    spacing: dp(8)
+                    SectionLabel:
+                        text: "POŁĄCZENIE"
+                    FieldLabel:
+                        text: "Adres serwera (HTTPS w produkcji)"
                     TextInput:
-                        id: api_key
+                        id: api_url
                         multiline: False
-                        password: True
+                        size_hint_y: None
+                        height: dp(44)
                         foreground_color: app.c_text
                         background_color: app.c_panel_hi
                         padding: dp(12), dp(12)
                         font_size: "14sp"
-                        hint_text: "Pozostaw puste, jeśli serwer jest otwarty"
-                    GhostButton:
-                        id: toggle_key_btn
-                        text: "Pokaż"
-                        size_hint_x: None
-                        width: dp(72)
+                        hint_text: "https://twoj-serwis.onrender.com"
+                    FieldLabel:
+                        text: "Klucz dostępu (opcjonalnie, NEXUS_API_KEY)"
+                    BoxLayout:
+                        size_hint_y: None
                         height: dp(44)
-                        on_release: app.toggle_api_key_visibility()
-                Label:
-                    id: connection_status
-                    text: root.connection_status
-                    size_hint_y: None
-                    height: dp(40)
-                    color: app.c_muted
-                    font_size: "12sp"
-                    halign: "left"
-                    text_size: self.size
-                    valign: "middle"
-                Label:
-                    id: models_status
-                    text: "Modele AI: nie sprawdzono (Testuj połączenie)"
-                    size_hint_y: None
-                    height: dp(88)
-                    color: app.c_muted
-                    font_size: "12sp"
-                    halign: "left"
-                    text_size: self.size
-                    valign: "top"
+                        spacing: dp(6)
+                        TextInput:
+                            id: api_key
+                            multiline: False
+                            password: True
+                            foreground_color: app.c_text
+                            background_color: app.c_panel_hi
+                            padding: dp(12), dp(12)
+                            font_size: "14sp"
+                            hint_text: "Pozostaw puste, jeśli serwer jest otwarty"
+                        GhostButton:
+                            id: toggle_key_btn
+                            text: "Pokaż"
+                            size_hint_x: None
+                            width: dp(72)
+                            height: dp(44)
+                            on_release: app.toggle_api_key_visibility()
+                    Label:
+                        id: connection_status
+                        text: root.connection_status
+                        size_hint_y: None
+                        height: dp(40)
+                        color: app.c_muted
+                        font_size: "12sp"
+                        halign: "left"
+                        text_size: self.size
+                        valign: "middle"
+                    Label:
+                        id: models_status
+                        text: "Modele AI: nie sprawdzono (Testuj połączenie)"
+                        size_hint_y: None
+                        height: dp(88)
+                        color: app.c_muted
+                        font_size: "12sp"
+                        halign: "left"
+                        text_size: self.size
+                        valign: "top"
+                    BoxLayout:
+                        size_hint_y: None
+                        height: dp(44)
+                        spacing: dp(8)
+                        GhostButton:
+                            text: "Testuj połączenie"
+                            height: dp(44)
+                            on_release: app.test_connection()
+                        AccentButton:
+                            text: "Zapisz połączenie"
+                            on_release: app.save_settings(stay=True)
+                    Label:
+                        text: "Klucze Groq / Cloudflare zostają wyłącznie na serwerze — nigdy w APK."
+                        size_hint_y: None
+                        height: dp(36)
+                        color: app.c_muted
+                        font_size: "11sp"
+                        halign: "left"
+                        text_size: self.size
                 BoxLayout:
+                    id: section_assistant
+                    orientation: "vertical"
                     size_hint_y: None
-                    height: dp(44)
+                    height: self.minimum_height
                     spacing: dp(8)
-                    GhostButton:
-                        text: "Testuj połączenie"
-                        height: dp(44)
-                        on_release: app.test_connection()
-                    AccentButton:
-                        text: "Zapisz połączenie"
-                        on_release: app.save_settings(stay=True)
-                Label:
-                    text: "Klucze Groq / Cloudflare zostają wyłącznie na serwerze — nigdy w APK."
-                    size_hint_y: None
-                    height: dp(36)
-                    color: app.c_muted
-                    font_size: "11sp"
-                    halign: "left"
-                    text_size: self.size
-                SectionLabel:
-                    text: "ASYSTENT"
-                FieldLabel:
-                    text: "Imię"
-                TextInput:
-                    id: assistant_name
-                    multiline: False
-                    size_hint_y: None
-                    height: dp(42)
-                    foreground_color: app.c_text
-                    background_color: app.c_panel_hi
-                FieldLabel:
-                    text: "Styl odpowiedzi"
-                Spinner:
-                    id: personality
-                    text: "Przyjazny i konkretny"
-                    values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Własne instrukcje (system)"
-                TextInput:
-                    id: custom_instructions
-                    size_hint_y: None
-                    height: dp(110)
-                    foreground_color: app.c_text
-                    background_color: app.c_panel_hi
-                    hint_text: "Np. unikaj lania wody, używaj list…"
-                SectionLabel:
-                    text: "PERSONALIZACJA"
-                Label:
-                    text: "Motyw, mowa i tryb modelu — ekran z zakładkami Wygląd / Czat / Model."
-                    size_hint_y: None
-                    height: dp(40)
-                    color: app.c_muted
-                    font_size: "11sp"
-                    halign: "left"
-                    text_size: self.size
-                AccentButton:
-                    text: "Otwórz personalizację"
-                    on_release: app.open_personalize()
-                SectionLabel:
-                    text: "ROZMOWY"
-                Button:
-                    text: "Wyczyść aktywną rozmowę"
-                    size_hint_y: None
-                    height: dp(44)
-                    background_normal: ""
-                    background_color: (0.16, 0.10, 0.24, 1)
-                    on_release: app.confirm_clear_history()
-                Button:
-                    text: "Usuń wszystkie rozmowy"
-                    size_hint_y: None
-                    height: dp(44)
-                    background_normal: ""
-                    background_color: (0.20, 0.11, 0.30, 1)
-                    on_release: app.confirm_delete_all_conversations()
-                SectionLabel:
-                    text: "O APLIKACJI"
-                Label:
-                    id: build_info
-                    text: ""
-                    size_hint_y: None
-                    height: dp(72)
-                    color: app.c_muted
-                    font_size: "12sp"
-                    halign: "left"
-                    text_size: self.size
-                    valign: "top"
+                    SectionLabel:
+                        text: "ASYSTENT"
+                    FieldLabel:
+                        text: "Imię"
+                    TextInput:
+                        id: assistant_name
+                        multiline: False
+                        size_hint_y: None
+                        height: dp(42)
+                        foreground_color: app.c_text
+                        background_color: app.c_panel_hi
+                    FieldLabel:
+                        text: "Styl odpowiedzi"
+                    Spinner:
+                        id: personality
+                        text: "Przyjazny i konkretny"
+                        values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Własne instrukcje (system)"
+                    TextInput:
+                        id: custom_instructions
+                        size_hint_y: None
+                        height: dp(110)
+                        foreground_color: app.c_text
+                        background_color: app.c_panel_hi
+                        hint_text: "Np. unikaj lania wody, używaj list…"
                 BoxLayout:
+                    id: section_appearance
+                    orientation: "vertical"
                     size_hint_y: None
-                    height: dp(48)
+                    height: self.minimum_height
                     spacing: dp(8)
+                    SectionLabel:
+                        text: "PERSONALIZACJA"
+                    Label:
+                        text: "Motyw, mowa i tryb modelu — ekran z zakładkami Wygląd / Czat / Model."
+                        size_hint_y: None
+                        height: dp(40)
+                        color: app.c_muted
+                        font_size: "11sp"
+                        halign: "left"
+                        text_size: self.size
                     AccentButton:
-                        text: "Zapisz wszystko"
-                        on_release: app.save_settings()
-                    GhostButton:
-                        text: "Do czatu"
+                        text: "Otwórz personalizację"
+                        on_release: app.open_personalize()
+                BoxLayout:
+                    id: section_conversations
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(8)
+                    SectionLabel:
+                        text: "ROZMOWY"
+                    Button:
+                        text: "Wyczyść aktywną rozmowę"
+                        size_hint_y: None
                         height: dp(44)
-                        on_release: app.open_chat()
+                        background_normal: ""
+                        background_color: (0.16, 0.10, 0.24, 1)
+                        on_release: app.confirm_clear_history()
+                    Button:
+                        text: "Usuń wszystkie rozmowy"
+                        size_hint_y: None
+                        height: dp(44)
+                        background_normal: ""
+                        background_color: (0.20, 0.11, 0.30, 1)
+                        on_release: app.confirm_delete_all_conversations()
+                BoxLayout:
+                    id: section_about
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height
+                    spacing: dp(8)
+                    SectionLabel:
+                        text: "O APLIKACJI"
+                    Label:
+                        id: build_info
+                        text: ""
+                        size_hint_y: None
+                        height: dp(72)
+                        color: app.c_muted
+                        font_size: "12sp"
+                        halign: "left"
+                        text_size: self.size
+                        valign: "top"
+                    BoxLayout:
+                        size_hint_y: None
+                        height: dp(48)
+                        spacing: dp(8)
+                        AccentButton:
+                            text: "Zapisz wszystko"
+                            on_release: app.save_settings()
+                        GhostButton:
+                            text: "Do czatu"
+                            height: dp(44)
+                            on_release: app.open_chat()
 
 <PersonalizeScreen>:
     name: "personalize"
@@ -1558,6 +1630,7 @@ class NexusApp(App):
         self.settings_screen = SettingsScreen()
         self.personalize_screen = PersonalizeScreen()
         self._personalize_section = "look"
+        self._settings_section = "connection"
         for screen in (
             self.splash,
             self.chat_screen,
@@ -2283,6 +2356,26 @@ class NexusApp(App):
         ids.pinned_facts.text = self.settings.get("pinned_facts", "")
         ids.quota_guard.text = self._bool_spinner(self.settings.get("quota_guard", True))
 
+    def show_settings_section(self, section):
+        """Show one focused settings panel and collapse the rest."""
+        allowed = ("connection", "assistant", "appearance", "conversations", "about")
+        if section not in allowed:
+            section = "connection"
+        self._settings_section = section
+        ids = self.settings_screen.ids
+        for name in allowed:
+            box = ids["section_{}".format(name)]
+            active = name == section
+            box.opacity = 1 if active else 0
+            box.disabled = not active
+            box.size_hint_y = None
+            box.height = box.minimum_height if active else 0
+        for name in allowed:
+            btn = ids["settings_tab_{}".format(name)]
+            active = name == section
+            btn.background_color = list(self.c_accent) if active else (0, 0, 0, 0)
+            btn.color = list(self.c_on_accent) if active else list(self.c_muted)
+
     def open_settings(self):
         self._normalize_settings()
         ids = self.settings_screen.ids
@@ -2300,6 +2393,7 @@ class NexusApp(App):
             "Local Instant Brain · pinezki · paszport · personalizacja motywów/mowy\n"
             "Preferencje AI zapisują się lokalnie (nie zmieniają sekretów serwera)."
         ).format(__version__)
+        self.show_settings_section(getattr(self, "_settings_section", "connection"))
         self.sm.current = "settings"
         # Persist composer draft when leaving chat for settings.
         self._save_draft(self.chat_screen.ids.message_input.text)
