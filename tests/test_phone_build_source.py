@@ -157,6 +157,23 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn('self._set_connection_ui("Gotowy", "online")', text)
         self.assertTrue((ROOT / "docs" / "ANDROID_SIGNING.md").is_file())
 
+    def test_production_smoke_separates_fast_stream_from_precise_synthesis(self):
+        workflow = (ROOT / ".github" / "workflows" / "production-smoke.yml").read_text(
+            encoding="utf-8"
+        )
+        fast = workflow.split("name: Verify live free-model SSE response", 1)[1].split(
+            "# One explicit commit marker", 1
+        )[0]
+        self.assertIn('"quality":"fast"', fast)
+        self.assertIn("len(models) >= 1", fast)
+        self.assertNotIn("len(models) >= 2", fast)
+        self.assertNotIn('final.get("synthesis_model")', fast)
+
+        precise = workflow.split("name: Verify live precise multi-model synthesis", 1)[1]
+        self.assertIn('"quality":"precise"', precise)
+        self.assertIn("len(models) >= 2", precise)
+        self.assertIn('final.get("synthesis_model")', precise)
+
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
         icon = ROOT / "phone" / "assets" / "nexus_icon.png"
         splash = ROOT / "phone" / "assets" / "nexus_presplash.png"

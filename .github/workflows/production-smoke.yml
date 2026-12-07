@@ -84,10 +84,9 @@ jobs:
           reply = final.get("reply")
           models = final.get("models_used")
           assert isinstance(reply, str) and len(reply.strip()) >= 20, "live model reply is empty or too short"
-          assert isinstance(models, list) and len(models) >= 2, "precise mode did not collect multiple provider answers"
+          assert isinstance(models, list) and len(models) >= 1, "fast mode did not use a free provider"
           assert "local:instant" not in models, "prompt unexpectedly used Local Instant Brain"
-          assert isinstance(final.get("synthesis_model"), str) and final["synthesis_model"], "multi-model synthesis did not complete"
-          print("Live precise multi-model SSE OK: {} provider(s), synthesis={}, {} reply characters".format(len(models), final["synthesis_model"], len(reply)))
+          print("Live fast free-model SSE OK: {} provider(s), {} reply characters".format(len(models), len(reply)))
           PY
 
       # One explicit commit marker exercises precise multi-model synthesis once.
