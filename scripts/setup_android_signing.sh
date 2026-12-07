@@ -3,14 +3,22 @@ set -euo pipefail
 umask 077
 
 REPO="maxims330/nexus-ai"
-KEYSTORE="$(mktemp --suffix=.p12 "${TMPDIR:-/tmp}/nexus-ai-release.XXXXXX")"
+KEYSTORE_DIR="$HOME/.nexus-ai/keys"
+KEYSTORE="$KEYSTORE_DIR/nexus-ai-release.p12"
 PASSWORD=""
 
 cleanup() {
-  rm -f "$KEYSTORE"
   unset PASSWORD KEYSTORE NEXUS_KEYSTORE_PASSWORD
 }
 trap cleanup EXIT
+
+mkdir -p "$KEYSTORE_DIR"
+chmod 700 "$KEYSTORE_DIR"
+if [ -e "$KEYSTORE" ]; then
+  echo "A signing key already exists at $KEYSTORE. Refusing to replace it." >&2
+  echo "Do not generate a new key for an app that already uses the existing one." >&2
+  exit 1
+fi
 
 command -v keytool >/dev/null || { echo "keytool is required (use GitHub Codespaces with Java installed)." >&2; exit 1; }
 command -v gh >/dev/null || { echo "GitHub CLI (gh) is required." >&2; exit 1; }

@@ -19,11 +19,15 @@ Open the repository in Codespaces, open its terminal, and run:
 bash scripts/setup_android_signing.sh
 ```
 
-The script creates a private PKCS#12 signing key and uses the authenticated
-GitHub CLI to save it directly as repository Actions secrets. It does not print
-the private key or password. Keep the generated key backed up somewhere safe.
-If it is lost, future APK updates signed with that key will no longer install
-over the current app.
+The script creates a private PKCS#12 signing key at
+`~/.nexus-ai/keys/nexus-ai-release.p12` inside the Codespace and uses the
+authenticated GitHub CLI to save it directly as repository Actions secrets.
+It does not print the private key or password. The script refuses to overwrite
+an existing key, so rerunning it cannot silently break future updates.
+
+Download a secure backup of that keystore from the Codespace and keep it
+somewhere private. If both the file and the GitHub secret are lost, future APK
+updates signed with that key will no longer install over the current app.
 
 The script creates these repository secrets:
 
