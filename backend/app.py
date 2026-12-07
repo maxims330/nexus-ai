@@ -62,8 +62,8 @@ def sanitize_provider_errors(errors: list) -> list[dict]:
             continue
         model = item.get("model")
         error = item.get("error")
-        if isinstance(model, str) and model and isinstance(error, str):
-            valid.append((model, error, item.get("fallback_model")))
+        if isinstance(model, str) and model.strip() and isinstance(error, str):
+            valid.append((model.strip(), error, item.get("fallback_model")))
 
     labels = public_model_labels([model for model, _error, _fallback in valid])
     label_by_name = {}
@@ -193,8 +193,8 @@ def _model_answers(raw) -> list[dict]:
             continue
         model = item.get("model")
         answer = item.get("answer")
-        if isinstance(model, str) and isinstance(answer, str) and model and answer.strip():
-            valid.append((model, answer[:8000]))
+        if isinstance(model, str) and isinstance(answer, str) and model.strip() and answer.strip():
+            valid.append((model.strip(), answer[:8000]))
     labels = public_model_labels([model for model, _answer in valid])
     return [
         {"model": label, "answer": answer}

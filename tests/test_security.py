@@ -151,6 +151,7 @@ class SecurityTests(unittest.TestCase):
                     "model_answers": [
                         {"model": "https://api.groq.com", "answer": "Odpowiedź testowa"},
                         {"model": "GROQ_API_KEY", "answer": "Druga odpowiedź"},
+                        {"model": " ", "answer": "Pusta etykieta"},
                     ],
                     "synthesis_model": "sk-abcdef123456789",
                     "errors": [
@@ -168,6 +169,7 @@ class SecurityTests(unittest.TestCase):
                             "error": "request to https://api.groq.com failed; GROQ_API_KEY missing",
                         },
                         {"model": "", "error": "empty model should be discarded"},
+                        {"model": " ", "error": "whitespace model should be discarded"},
                     ],
                 }
 
