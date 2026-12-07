@@ -77,6 +77,8 @@ class SecurityTests(unittest.TestCase):
             "https://api.groq.com",
             "api.groq.com",
             "api.groq.com:443",
+            "api.groq.com/v1",
+            "api.groq.com:443/v1",
             "GROQ_API_KEY",
             "sk-abcdef123456789",
             "bad\\nlabel",
