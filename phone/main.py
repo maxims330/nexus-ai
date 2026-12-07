@@ -1792,35 +1792,60 @@ class NexusApp(App):
         container = self.history_screen.ids.conversation_list
         container.clear_widgets()
         if not self.conversations:
-            container.add_widget(
-                Label(
-                    text="Brak zapisanych rozmów.",
-                    color=C_MUTED,
-                    size_hint_y=None,
-                    height="40dp",
-                )
+            empty = Label(
+                text="Nie masz jeszcze zapisanych rozmów.\nNowa rozmowa zaczyna się na ekranie czatu.",
+                color=C_MUTED,
+                size_hint_y=None,
+                height=dp(64),
+                halign="left",
+                valign="middle",
             )
+            empty.bind(size=lambda widget, size: setattr(widget, "text_size", size))
+            container.add_widget(empty)
         for conv in self.conversations:
             title = conv.get("title") or "Rozmowa"
             count = len(conv.get("messages") or [])
-            row = BoxLayout(size_hint_y=None, height="52dp", spacing=8)
+            row = BoxLayout(
+                size_hint_y=None,
+                height=dp(64),
+                spacing=dp(8),
+                padding=(dp(10), dp(6)),
+            )
+            with row.canvas.before:
+                Color(*C_LINE)
+                RoundedRectangle(pos=row.pos, size=row.size, radius=[dp(16)])
+                Color(*C_PANEL)
+                RoundedRectangle(
+                    pos=(row.x + dp(1), row.y + dp(1)),
+                    size=(row.width - dp(2), row.height - dp(2)),
+                    radius=[dp(15)],
+                )
+            def redraw_row(widget, *_args):
+                widget.canvas.before.clear()
+                with widget.canvas.before:
+                    Color(*C_LINE)
+                    RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(16)])
+                    Color(*C_PANEL)
+                    RoundedRectangle(
+                        pos=(widget.x + dp(1), widget.y + dp(1)),
+                        size=(widget.width - dp(2), widget.height - dp(2)),
+                        radius=[dp(15)],
+                    )
+            row.bind(pos=redraw_row, size=redraw_row)
             open_btn = Button(
-                text="{} · {} wiad.".format(title[:36], count),
+                text="{}\\n{} wiadomości".format(title[:42], count),
                 background_normal="",
                 background_down="",
-                background_color=C_PANEL_HI,
+                background_color=(0, 0, 0, 0),
                 color=C_TEXT,
                 halign="left",
                 valign="middle",
-                font_size="14sp",
+                font_size="13sp",
                 shorten=True,
-                text_size=(None, None),
             )
-            open_btn.bind(
-                size=lambda btn, _sz: setattr(
-                    btn, "text_size", (btn.width - dp(12), btn.height)
-                )
-            )
+            open_btn.bind(size=lambda btn, _sz: setattr(
+                btn, "text_size", (btn.width - dp(8), btn.height)
+            ))
             cid = conv.get("id")
             open_btn.bind(
                 on_release=lambda _btn, conversation_id=cid: self.switch_conversation(
@@ -1830,12 +1855,12 @@ class NexusApp(App):
             del_btn = Button(
                 text="Usuń",
                 size_hint_x=None,
-                width="76dp",
+                width=dp(54),
                 background_normal="",
                 background_down="",
-                background_color=(0.28, 0.08, 0.1, 1),
-                color=C_TEXT,
-                font_size="13sp",
+                background_color=(0, 0, 0, 0),
+                color=C_MUTED,
+                font_size="11sp",
             )
             del_btn.bind(
                 on_release=lambda _btn, conversation_id=cid: self.confirm_delete_conversation(
