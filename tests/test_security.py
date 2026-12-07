@@ -81,7 +81,7 @@ class SecurityTests(unittest.TestCase):
             "api.groq.com:443/v1",
             "GROQ_API_KEY",
             "sk-abcdef123456789",
-            "bad\\nlabel",
+            "bad\nlabel",
         ]
         entries = [
             {
@@ -117,7 +117,7 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(health.status_code, 200)
         self.assertEqual(capabilities.status_code, 200)
         for response in (health, capabilities):
-            for forbidden in ("https://api.groq.com", "api.groq.com", "GROQ_API_KEY", "sk-abcdef123456789", "bad\\nlabel"):
+            for forbidden in ("https://api.groq.com", "api.groq.com", "GROQ_API_KEY", "sk-abcdef123456789", "bad\nlabel"):
                 self.assertNotIn(forbidden, response.text)
         self.assertEqual(health.json()["models"][-1], "@cf/zai-org/glm-4.7-flash")
         self.assertEqual(capabilities.json()["free_models"][-1], "@cf/zai-org/glm-4.7-flash")
