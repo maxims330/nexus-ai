@@ -493,7 +493,7 @@ KV = r"""
 <ChatScreen>:
     name: "chat"
     status_text: "Gotowy"
-    link_text: "Połączenie: sprawdzanie…"
+    link_text: "Połączono z NEXUS"
     canvas.before:
         Color:
             rgba: app.c_bg
@@ -502,15 +502,17 @@ KV = r"""
             size: self.size
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14), dp(10)
+        padding: dp(16), dp(10), dp(16), dp(12)
         spacing: dp(8)
+
+        # Lekki pasek aplikacji zamiast panelu z szeregiem ciężkich przycisków.
         BoxLayout:
             size_hint_y: None
-            height: dp(64)
+            height: dp(54)
             spacing: dp(8)
             BoxLayout:
                 orientation: "vertical"
-                spacing: dp(2)
+                spacing: dp(1)
                 Label:
                     id: header_title
                     text: "NEXUS"
@@ -519,13 +521,12 @@ KV = r"""
                     halign: "left"
                     text_size: self.size
                     valign: "bottom"
-                    font_size: "22sp"
+                    font_size: "21sp"
                     shorten: True
                     shorten_from: "right"
                 Label:
                     id: header_link
                     text: root.link_text
-                    font_name: app.mono_font
                     color: app.c_muted
                     halign: "left"
                     text_size: self.size
@@ -534,20 +535,28 @@ KV = r"""
                     shorten: True
                     shorten_from: "right"
             GhostButton:
-                text: "Nowa"
+                text: "+"
+                font_size: "22sp"
                 size_hint_x: None
-                width: dp(66)
+                width: dp(42)
+                height: dp(42)
                 on_release: app.new_conversation()
             GhostButton:
                 text: "Historia"
+                font_size: "11sp"
                 size_hint_x: None
-                width: dp(78)
+                width: dp(66)
+                height: dp(42)
                 on_release: app.open_history()
             GhostButton:
-                text: "Ustawienia"
+                text: "Menu"
+                font_size: "11sp"
                 size_hint_x: None
-                width: dp(96)
+                width: dp(52)
+                height: dp(42)
                 on_release: app.open_settings()
+
+        # Delikatny separator, bez kart i tabel.
         Widget:
             size_hint_y: None
             height: dp(1)
@@ -557,98 +566,84 @@ KV = r"""
                 Rectangle:
                     pos: self.pos
                     size: self.size
+
+        # Historia rozmowy zajmuje całą dostępną przestrzeń.
+        ScrollView:
+            id: scroll
+            do_scroll_x: False
+            bar_width: dp(2)
+            bar_color: app.c_accent_dim
+            scroll_type: ["bars", "content"]
+            BoxLayout:
+                id: messages
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                spacing: dp(14)
+                padding: dp(2), dp(12), dp(2), dp(18)
+
+        # Status jest dyskretny i nie konkuruje z treścią rozmowy.
         Label:
             text: root.status_text
             font_name: app.mono_font
             size_hint_y: None
             height: dp(18)
             color: app.c_muted
-            font_size: "12sp"
+            font_size: "10sp"
             halign: "left"
             text_size: self.size
-        ScrollView:
-            id: scroll
-            do_scroll_x: False
-            bar_width: dp(2)
-            bar_color: app.c_accent_dim
-            BoxLayout:
-                id: messages
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                spacing: dp(10)
-                padding: dp(2), dp(6)
+            shorten: True
+            shorten_from: "right"
+
+        # Jedno pole kompozycji, przyklejone do dołu jak w komunikatorze AI.
         BoxLayout:
             size_hint_y: None
-            height: dp(38)
-            spacing: dp(6)
-            GhostButton:
-                text: "Ponów"
-                font_size: "12sp"
-                height: dp(36)
-                on_release: app.regenerate_last()
-            GhostButton:
-                text: "Kopiuj"
-                font_size: "12sp"
-                height: dp(36)
-                on_release: app.copy_last_answer()
-            GhostButton:
-                text: "Edytuj"
-                font_size: "12sp"
-                height: dp(36)
-                on_release: app.edit_last_user()
-            GhostButton:
-                text: "Wyczyść"
-                font_size: "12sp"
-                height: dp(36)
-                on_release: app.confirm_clear_history()
-        BoxLayout:
-            size_hint_y: None
-            height: dp(54)
+            height: dp(58)
             spacing: dp(8)
-            BoxLayout:
-                padding: dp(8), dp(2)
-                canvas.before:
-                    Color:
-                        rgba: app.c_line
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [self.height / 2]
-                    Color:
-                        rgba: app.c_panel_hi
-                    RoundedRectangle:
-                        pos: self.x + dp(1), self.y + dp(1)
-                        size: self.width - dp(2), self.height - dp(2)
-                        radius: [(self.height - dp(2)) / 2]
-                TextInput:
-                    id: message_input
-                    hint_text: "Napisz do NEXUS…"
-                    hint_text_color: app.c_muted
-                    multiline: False
-                    foreground_color: app.c_text
-                    cursor_color: app.c_accent
-                    background_normal: ""
-                    background_active: ""
-                    background_color: 0, 0, 0, 0
-                    padding: dp(12), (self.height - self.line_height) / 2
-                    font_size: "15sp"
-                    on_text_validate: app.send_message()
+            padding: dp(7), dp(6)
+            canvas.before:
+                Color:
+                    rgba: app.c_line
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(22)]
+                Color:
+                    rgba: app.c_panel_hi
+                RoundedRectangle:
+                    pos: self.x + dp(1), self.y + dp(1)
+                    size: self.width - dp(2), self.height - dp(2)
+                    radius: [dp(21)]
+            TextInput:
+                id: message_input
+                hint_text: "Napisz wiadomość…"
+                hint_text_color: app.c_muted
+                multiline: False
+                foreground_color: app.c_text
+                cursor_color: app.c_accent
+                background_normal: ""
+                background_active: ""
+                background_color: 0, 0, 0, 0
+                padding: dp(12), (self.height - self.line_height) / 2
+                font_size: "15sp"
+                on_text_validate: app.send_message()
             GhostButton:
                 id: cancel_btn
                 text: "Stop"
                 size_hint_x: None
-                width: dp(68)
-                height: dp(54)
+                width: dp(48)
+                height: dp(44)
+                font_size: "11sp"
                 color: app.c_muted
                 disabled: True
-                opacity: 0.45
+                opacity: 0.0
                 on_release: app.cancel_generation()
             AccentButton:
                 text: "Wyślij"
                 size_hint_x: None
-                width: dp(92)
-                height: dp(54)
+                width: dp(76)
+                height: dp(44)
+                font_size: "12sp"
                 on_release: app.send_message()
 
 <HistoryScreen>:
