@@ -30,6 +30,7 @@ jobs:
             fi
             sleep 5
           done
+          jq '{status, models_count, models_with_keys, models_ready, providers_cooling}' health.json
           jq -e '.local_instant_brain == true and (.models_count | type == "number")' health.json
           if [ "$(jq -r '.status' health.json)" != "ok" ]; then
             echo "::error::Production backend health is not OK."
@@ -59,7 +60,7 @@ jobs:
 
       # Run only on an explicitly marked commit. This sends one non-local prompt
       # through the live free-tier provider pool and verifies the SSE final event.
-      - name: Verify live free-model SSE response
+      - name: Verify live fast free-model SSE response
         if: contains(github.event.head_commit.message, '[provider-smoke]')
         env:
           NEXUS_BASE_URL: https://nexus-ai-backend-4z66.onrender.com
@@ -84,10 +85,9 @@ jobs:
           reply = final.get("reply")
           models = final.get("models_used")
           assert isinstance(reply, str) and len(reply.strip()) >= 20, "live model reply is empty or too short"
-          assert isinstance(models, list) and len(models) >= 2, "precise mode did not collect multiple provider answers"
+          assert isinstance(models, list) and models, "live model response has no provider provenance"
           assert "local:instant" not in models, "prompt unexpectedly used Local Instant Brain"
-          assert isinstance(final.get("synthesis_model"), str) and final["synthesis_model"], "multi-model synthesis did not complete"
-          print("Live precise multi-model SSE OK: {} provider(s), synthesis={}, {} reply characters".format(len(models), final["synthesis_model"], len(reply)))
+          print("Live fast free-model SSE OK: {} provider(s), {} reply characters".format(len(models), len(reply)))
           PY
 
       # One explicit commit marker exercises precise multi-model synthesis once.
@@ -116,6 +116,13 @@ jobs:
           reply = final.get("reply")
           models = final.get("models_used")
           synthesis = final.get("synthesis_model")
+          errors = final.get("errors") or []
+          print("Precise diagnostic models_used={}".format(models))
+          print("Precise diagnostic model_answer_count={}".format(len(final.get("model_answers") or [])))
+          print("Precise diagnostic errors={}".format([
+              {"model": item.get("model"), "error": item.get("error")}
+              for item in errors if isinstance(item, dict)
+          ]))
           assert isinstance(reply, str) and len(reply.strip()) >= 40, "precise reply is empty or too short"
           assert isinstance(models, list) and len(models) >= 2, "precise mode did not collect multiple models"
           assert isinstance(synthesis, str) and synthesis, "precise mode did not synthesize the model answers"
