@@ -1885,7 +1885,7 @@ class NexusApp(App):
             count = len(conv.get("messages") or [])
             messages = conv.get("messages") or []
             last_message = messages[-1] if messages else {}
-            preview = str(last_message.get("content") or "Pusta rozmowa").replace("\\n", " ").strip()
+            preview = " ".join(str(last_message.get("content") or "Pusta rozmowa").split())
             if len(preview) > 74:
                 preview = preview[:71].rstrip() + "…"
             updated = conv.get("updated_at") or 0
