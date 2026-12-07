@@ -36,6 +36,9 @@ bin/
 .buildozer/
 *.apk
 *.aab
+*.p12
+*.jks
+*.keystore
 
 # Local Render / deploy helpers that may hold secrets
 .render/

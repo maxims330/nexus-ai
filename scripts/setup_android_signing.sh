@@ -3,8 +3,7 @@ set -euo pipefail
 umask 077
 
 REPO="maxims330/nexus-ai"
-KEYSTORE_DIR="$HOME/.nexus-ai/keys"
-KEYSTORE="$KEYSTORE_DIR/nexus-ai-release.p12"
+KEYSTORE="$PWD/nexus-ai-release.p12"
 PASSWORD=""
 
 cleanup() {
@@ -12,8 +11,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$KEYSTORE_DIR"
-chmod 700 "$KEYSTORE_DIR"
 if [ -e "$KEYSTORE" ]; then
   echo "A signing key already exists at $KEYSTORE. Refusing to replace it." >&2
   echo "Do not generate a new key for an app that already uses the existing one." >&2

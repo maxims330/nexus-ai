@@ -20,7 +20,7 @@ bash scripts/setup_android_signing.sh
 ```
 
 The script creates a private PKCS#12 signing key at
-`~/.nexus-ai/keys/nexus-ai-release.p12` inside the Codespace and uses the
+`nexus-ai-release.p12` in the repository workspace inside the Codespace and uses the
 authenticated GitHub CLI to save it directly as repository Actions secrets.
 It does not print the private key or password. The script refuses to overwrite
 an existing key, so rerunning it cannot silently break future updates.
