@@ -38,7 +38,7 @@ DEFAULT_ACCENT = "theme"
 # Ported from d77f135 THEMES (+ labels as display names).
 _PALETTES = {
     "Nexus Noir": dict(
-        bg="#08070D", panel="#12101A", input="#191522", assist="#171321",
+        bg="#0B0A10", panel="#12101A", input="#191522", assist="#171321",
         user="#39265F", accent="#8055D6", text="#F7F4FC", muted="#A79BBE",
         line="#2C2340", focus="#B99BFF",
     ),
