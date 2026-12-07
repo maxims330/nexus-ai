@@ -132,7 +132,7 @@ def models_configured() -> bool:
 _PUBLIC_MODEL_LABEL_RE = re.compile(r"^[A-Za-z0-9@][A-Za-z0-9@._:/+-]{0,63}$")
 _SECRET_LIKE_MODEL_RE = re.compile(
     r"(?i)(?:^sk-[a-z0-9_-]{8,}$|^gsk_[a-z0-9_-]{8,}$|"
-    r"bearer\\s|api[_-]?key|access[_-]?token|secret)"
+    r"bearer\s|api[_-]?key|access[_-]?token|secret)"
 )
 
 
