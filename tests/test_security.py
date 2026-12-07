@@ -167,6 +167,7 @@ class SecurityTests(unittest.TestCase):
                             "model": "openai/gpt-oss-20b",
                             "error": "request to https://api.groq.com failed; GROQ_API_KEY missing",
                         },
+                        {"model": "", "error": "empty model should be discarded"},
                     ],
                 }
 
@@ -176,6 +177,7 @@ class SecurityTests(unittest.TestCase):
         for forbidden in ("https://api.groq.com", "GROQ_API_KEY", "sk-abcdef123456789"):
             self.assertNotIn(forbidden, response.text)
         payload = response.json()
+        self.assertEqual(len(payload["errors"]), 3)
         self.assertEqual(payload["models_used"], ["provider-1", "provider-2"])
         self.assertEqual([item["model"] for item in payload["model_answers"]], ["provider-1", "provider-2"])
         self.assertEqual(payload["synthesis_model"], "provider-1")
