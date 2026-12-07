@@ -331,12 +331,12 @@ jobs:
           UI_READY=0
           for i in $(seq 1 36); do
             LOGCAT="$(adb logcat -d)"
-            if printf '%s\n' "$LOGCAT" | grep -Fq 'NEXUS_UI_READY screen=chat'; then
+            if grep -F 'NEXUS_UI_READY screen=chat' <<< "$LOGCAT" >/dev/null; then
               echo "NEXUS chat screen became ready after ${i}x5s"
               UI_READY=1
               break
             fi
-            if printf '%s\n' "$LOGCAT" | grep -E 'FATAL EXCEPTION|AndroidRuntime.*app\.nexusai\.nexusai' >/tmp/emu_fail.txt; then
+            if grep -E 'FATAL EXCEPTION|AndroidRuntime.*app\.nexusai\.nexusai' <<< "$LOGCAT" >/tmp/emu_fail.txt; then
               echo "Detected NEXUS crash in logcat:"
               cat /tmp/emu_fail.txt
               exit 1
