@@ -38,17 +38,21 @@ def _trust_proxy() -> bool:
 
 
 def _client_key(request: Request) -> str:
-    """Identify the caller for the rate limit.
+    """Identify the real caller without bucketing everyone by Render's proxy.
 
-    X-Forwarded-For is used only when NEXUS_TRUST_PROXY is set (Render).
-    The last hop is the address appended by the proxy. The left-most value
-    is client-supplied and must not be the bucket key.
+    Cloudflare sets CF-Connecting-IP to the visitor address before Render's
+    reverse proxies. Do not use the right-most X-Forwarded-For value: that is
+    a proxy hop, and trusting arbitrary XFF values can also be spoofed.
     """
     if _trust_proxy():
-        forwarded = request.headers.get("x-forwarded-for", "")
-        parts = [part.strip() for part in forwarded.split(",") if part.strip()]
-        if parts:
-            return parts[-1][:128]
+        for header in ("cf-connecting-ip", "true-client-ip"):
+            candidate = (request.headers.get(header) or "").strip()
+            if candidate:
+                try:
+                    return str(ipaddress.ip_address(candidate))
+                except ValueError:
+                    continue
+    # Safe fallback when the trusted edge header is absent or invalid.
     if request.client and request.client.host:
         return request.client.host[:128]
     return "unknown"

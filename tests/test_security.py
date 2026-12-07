@@ -236,16 +236,25 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(second.status_code, 401)
         self.assertEqual(third.status_code, 429)
 
-    def test_forwarded_for_uses_last_hop_only_when_proxy_is_trusted(self):
-        forwarded = {"x-forwarded-for": "1.2.3.4, 8.8.8.8"}
+    def test_trusted_proxy_uses_cloudflare_client_ip_not_proxy_hop(self):
+        headers = {
+            "cf-connecting-ip": "203.0.113.42",
+            "x-forwarded-for": "198.51.100.10, 172.16.0.8",
+        }
         with patch.dict(os.environ, {"NEXUS_TRUST_PROXY": "true"}, clear=False):
-            trusted = _client_key(_Request(forwarded, "10.0.0.8"))
+            trusted = _client_key(_Request(headers, "10.0.0.8"))
         with patch.dict(os.environ, {"NEXUS_TRUST_PROXY": ""}, clear=False):
-            direct = _client_key(_Request(forwarded, "10.0.0.8"))
-        self.assertEqual(trusted, "8.8.8.8")
+            direct = _client_key(_Request(headers, "10.0.0.8"))
+        self.assertEqual(trusted, "203.0.113.42")
         self.assertEqual(direct, "10.0.0.8")
 
-    def test_trusted_proxy_buckets_by_last_forwarded_address(self):
+    def test_trusted_proxy_ignores_spoofable_forwarded_for_without_edge_ip(self):
+        headers = {"x-forwarded-for": "1.2.3.4, 8.8.8.8"}
+        with patch.dict(os.environ, {"NEXUS_TRUST_PROXY": "true"}, clear=False):
+            key = _client_key(_Request(headers, "10.0.0.8"))
+        self.assertEqual(key, "10.0.0.8")
+
+    def test_trusted_proxy_buckets_by_real_client_ip(self):
         with patch.dict(os.environ, {
             "NEXUS_TRUST_PROXY": "true",
             "NEXUS_RATE_LIMIT_PER_MINUTE": "1",
@@ -255,21 +264,30 @@ class SecurityTests(unittest.TestCase):
                 first = self.client.post(
                     "/chat",
                     json={"message": "one"},
-                    headers={"X-Forwarded-For": "1.1.1.1, 9.9.9.9"},
+                    headers={
+                        "CF-Connecting-IP": "1.1.1.1",
+                        "X-Forwarded-For": "1.1.1.1, 9.9.9.9",
+                    },
                 )
                 second = self.client.post(
                     "/chat",
                     json={"message": "two"},
-                    headers={"X-Forwarded-For": "2.2.2.2, 9.9.9.9"},
+                    headers={
+                        "CF-Connecting-IP": "2.2.2.2",
+                        "X-Forwarded-For": "2.2.2.2, 9.9.9.9",
+                    },
                 )
                 third = self.client.post(
                     "/chat",
                     json={"message": "three"},
-                    headers={"X-Forwarded-For": "2.2.2.2, 4.4.4.4"},
+                    headers={
+                        "CF-Connecting-IP": "2.2.2.2",
+                        "X-Forwarded-For": "2.2.2.2, 4.4.4.4",
+                    },
                 )
         self.assertEqual(first.status_code, 200)
-        self.assertEqual(second.status_code, 429)
-        self.assertEqual(third.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(third.status_code, 429)
 
     def test_rate_limit_window_expires(self):
         request = _Request({}, "203.0.113.9")
