@@ -45,6 +45,13 @@ signing identity.
 
 Do not commit the keystore or its Base64 contents.
 
+## Android version code
+
+The APK uses `android.numeric_version = 30400` independently of the visible
+`0.3.4` version name. Increase the numeric version code for every published
+update; Android uses it to decide whether an installed package can be upgraded.
+The build workflow verifies both values in the generated APK.
+
 ## Build behavior
 
 - Without both secrets, CI produces a debug APK for automated smoke tests only.

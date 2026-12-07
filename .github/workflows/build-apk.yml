@@ -108,13 +108,15 @@ jobs:
             echo "git_sha=$(git rev-parse HEAD)"
             echo "main_sha256=$(sha256sum main.py | awk '{print $1}')"
             echo "icon_sha256=$(sha256sum phone/assets/nexus_icon.png | awk '{print $1}')"
+            echo "version_code=30400"
             grep -E '^__version__' main.py
-            grep -E '^package\.(name|domain)|^version |^icon\.filename|^presplash\.filename' buildozer.spec
+            grep -E '^package\.(name|domain)|^version |^android\.numeric_version|^icon\.filename|^presplash\.filename' buildozer.spec
           } | tee nexus_build_identity.txt
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
           grep -q "version = 0.3.4" buildozer.spec
+          grep -q "android.numeric_version = 30400" buildozer.spec
           grep -q '__version__ = "0.3.4"' main.py
           grep -q ',tzdata' buildozer.spec
           grep -q 'softinput_mode' main.py
@@ -241,6 +243,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
           echo "$BADGING" | grep -E "versionName='0\\.3\\.4'"
+          echo "$BADGING" | grep -F "versionCode='30400'"
           echo "$BADGING" | grep -E "native-code:.*'arm64-v8a'"
           echo "$BADGING" | grep -E "native-code:.*'x86_64'"
 
@@ -254,6 +257,7 @@ jobs:
           {
             echo "git_sha=$(git rev-parse HEAD)"
             echo "signing_mode=stable_release"
+            echo "version_code=30400"
             echo "signing_certificate_sha256=$ACTUAL_CERT_SHA"
             echo "apk_sha256=$(sha256sum "$APK" | awk '{print $1}')"
           } | tee stable_build_identity.txt
@@ -320,6 +324,7 @@ jobs:
           identity = Path("nexus_build_identity.txt").read_text(encoding="utf-8")
           assert "git_sha=" in identity
           assert "main_sha256=" in identity
+          assert "version_code=30400" in identity
           print("APK structural smoke checks passed")
           print(identity)
           PY
