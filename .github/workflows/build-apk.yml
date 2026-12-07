@@ -268,6 +268,56 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  backend-integration:
+    name: Live backend + real AI response
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify production health, capabilities and one provider response
+        env:
+          NEXUS_BACKEND_URL: https://nexus-ai-backend-4z66.onrender.com
+        run: |
+          python - <<'PY'
+          import json, os, urllib.error, urllib.request
+          base = os.environ["NEXUS_BACKEND_URL"].rstrip("/")
+          def request(path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode("utf-8")
+              req = urllib.request.Request(
+                  base + path, data=data,
+                  headers={"Content-Type": "application/json"} if data else {},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=90) as response:
+                      return json.loads(response.read().decode("utf-8"))
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read().decode("utf-8", errors="replace")[:500]
+                  raise SystemExit(f"{path} returned HTTP {exc.code}: {detail}")
+          health = request("/health")
+          print("Backend health:", json.dumps({k: health.get(k) for k in (
+              "status", "version", "models_count", "models_with_keys", "models_ready", "missing_key_envs"
+          )}, ensure_ascii=False))
+          assert health.get("status") == "ok", "Backend is not healthy/configured"
+          assert health.get("models_ready") is True, "No configured AI provider is ready"
+          capabilities = request("/capabilities")
+          assert capabilities.get("chat") is True
+          assert capabilities.get("multi_model_synthesis") is True
+          result = request("/chat", {
+              "message": "Odpowiedz dokładnie jednym słowem: NEXUS_ONLINE_OK",
+              "history": [], "assistant_name": "NEXUS",
+              "personality": "Krótko i konkretnie", "quality": "fast",
+          })
+          reply = (result.get("reply") or "").strip()
+          models = result.get("models_used") or []
+          print("Live chat result:", json.dumps({
+              "reply_preview": reply[:120], "models_used": models,
+              "mode": result.get("mode"), "errors": result.get("errors", [])[:3],
+          }, ensure_ascii=False))
+          assert reply, "Backend returned an empty AI reply"
+          assert models and any(name != "local:instant" for name in models), \
+              "The request did not reach a remote AI provider"
+          print("LIVE_BACKEND_AI_OK")
+          PY
+
   emulator-smoke:
     name: Emulator launch smoke (x86_64)
     needs: build
