@@ -422,6 +422,17 @@ class NexusCoreTests(unittest.TestCase):
         core = NexusCore(providers)
         self.assertEqual(len(core.providers), 2)
 
+    def test_precise_quality_waits_long_enough_for_free_provider_timeouts(self):
+        knobs = NexusCore._quality_knobs("precise", provider_count=9)
+        self.assertEqual(knobs["race_size"], 4)
+        self.assertEqual(knobs["min_answers"], 2)
+        self.assertEqual(knobs["soft_deadline"], 40)
+        self.assertGreaterEqual(
+            knobs["soft_deadline"],
+            ProviderConfig("slow", "https://api.groq.com/openai/v1", "k", "m").timeout_seconds,
+        )
+        self.assertEqual(knobs["extra_wait"], 2.5)
+
     def test_precise_quality_launches_parallel_and_synthesizes(self):
         core = NexusCore(
             [self.provider("one"), self.provider("two"), self.provider("three")],

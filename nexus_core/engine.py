@@ -739,10 +739,12 @@ class NexusCore:
             return {
                 "quality": "precise",
                 "race_size": race,
-                "min_answers": min(3, race),
-                "extra_wait": 2.0,
+                # Two independent answers are enough for a useful synthesis.
+                # Give free providers time to complete their configured 35s calls.
+                "min_answers": min(2, race),
+                "extra_wait": 2.5,
                 "hedge_delay": 0.0,
-                "soft_deadline": 18,
+                "soft_deadline": 40,
             }
         return {
             "quality": "fast",
