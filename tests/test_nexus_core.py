@@ -389,7 +389,7 @@ class NexusCoreTests(unittest.TestCase):
             ),
             ProviderConfig(
                 "groq-slow", "https://api.groq.com/openai/v1", "key",
-                "qwen/qwen3-32b", True, timeout_seconds=25,
+                "qwen/qwen3.8-27b", True, timeout_seconds=25,
             ),
             ProviderConfig(
                 "cloudflare", "https://api.cloudflare.com/client/v4/accounts/test/ai/v1", "key",
