@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -135,7 +136,8 @@ _SECRET_LIKE_MODEL_RE = re.compile(
     r"bearer\s|api[_-]?key|access[_-]?token|secret)"
 )
 _HOST_LIKE_MODEL_RE = re.compile(
-    r"(?i)^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d{1,5})?$"
+    r"(?i)^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}|"
+    r"(?:\d{1,3}\.){3}\d{1,3})(?::\d{1,5})?$"
 )
 
 
@@ -153,6 +155,13 @@ def public_model_labels(names: List[str]) -> List[str]:
         safe = safe and _PUBLIC_MODEL_LABEL_RE.fullmatch(value) is not None
         safe = safe and not _SECRET_LIKE_MODEL_RE.search(value)
         safe = safe and not _HOST_LIKE_MODEL_RE.fullmatch(value)
+        if safe:
+            try:
+                ipaddress.ip_address(value.strip("[]"))
+            except ValueError:
+                pass
+            else:
+                safe = False
         safe = safe and "://" not in value and "//" not in value and "=" not in value
         safe = safe and ("@" not in value or value.startswith("@cf/"))
         labels.append(value if safe else "provider-{}".format(index + 1))

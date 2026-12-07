@@ -121,6 +121,25 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(capabilities.json()["free_models"][-1], "@cf/zai-org/glm-4.7-flash")
         self.assertEqual(health.json()["models"][0], "provider-1")
 
+    def test_public_model_labels_reject_hosts_ports_and_ip_addresses(self):
+        from backend.security import public_model_labels
+
+        labels = public_model_labels([
+            "api.groq.com",
+            "api.groq.com:443",
+            "192.168.1.20",
+            "127.0.0.1:8000",
+            "2001:db8::1",
+            "openai/gpt-oss-20b",
+            "@cf/zai-org/glm-4.7-flash",
+        ])
+        self.assertEqual(labels[:5], [
+            "provider-1", "provider-2", "provider-3", "provider-4", "provider-5"
+        ])
+        self.assertEqual(labels[5:], [
+            "openai/gpt-oss-20b", "@cf/zai-org/glm-4.7-flash"
+        ])
+
     def test_chat_redacts_untrusted_model_labels_from_public_response(self):
         class HostileNexusCore:
             async def answer(self, question, *, context="", instructions="", quality="fast"):
