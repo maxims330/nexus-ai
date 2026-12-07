@@ -15,6 +15,8 @@ android.permissions = INTERNET
 android.api = 35
 android.minapi = 24
 android.archs = arm64-v8a,x86_64
+# Stable release APK output is signed with the owner-managed P4A_RELEASE_* keystore.
+android.release_artifact = apk
 android.accept_sdk_license = True
 # Buildozer 1.6 stringifies 38.0.0-rc1 as 38.0.0rc1, which sdkmanager rejects.
 # CI preinstalls build-tools;35.0.0 and this flag skips that RC upgrade.

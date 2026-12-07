@@ -185,6 +185,7 @@ jobs:
           python -m pip install buildozer==1.6.0 legacy-cgi setuptools Cython==0.29.34
 
       - name: Build Android APK
+        id: build_apk
         run: |
           . .venv/bin/activate
           java -version
@@ -193,6 +194,67 @@ jobs:
           buildozer android debug
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
+
+      # A debug keystore is generated per ephemeral GitHub runner. It is not
+      # suitable for installing updates over an APK from an earlier workflow run.
+      # When the owner configures the two repository secrets, also build a
+      # stable, release-signed APK for installation and future updates.
+      - name: Build stable signed APK (when signing secrets are configured)
+        id: stable_release
+        env:
+          NEXUS_ANDROID_KEYSTORE_BASE64: ${{ secrets.NEXUS_ANDROID_KEYSTORE_BASE64 }}
+          NEXUS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NEXUS_ANDROID_KEYSTORE_BASE64:-}" ] && [ -z "${NEXUS_ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+            echo "::notice::Stable Android signing is not configured. The debug APK is CI-only and cannot be assumed update-compatible."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "${NEXUS_ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${NEXUS_ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+            echo "::error::Set both NEXUS_ANDROID_KEYSTORE_BASE64 and NEXUS_ANDROID_KEYSTORE_PASSWORD repository secrets."
+            exit 1
+          fi
+
+          KEYSTORE="$RUNNER_TEMP/nexus-ai-release.p12"
+          printf '%s' "$NEXUS_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+
+          export P4A_RELEASE_KEYSTORE="$KEYSTORE"
+          export P4A_RELEASE_KEYSTORE_PASSWD="$NEXUS_ANDROID_KEYSTORE_PASSWORD"
+          export P4A_RELEASE_KEYALIAS="nexus-ai"
+          export P4A_RELEASE_KEYALIAS_PASSWD="$NEXUS_ANDROID_KEYSTORE_PASSWORD"
+          export ANDROIDSDK="$ANDROID_HOME"
+          export ANDROID_HOME="$ANDROID_HOME"
+          buildozer android release
+
+          APK="$(find bin -maxdepth 1 -type f -name '*-release.apk' -print -quit)"
+          test -n "$APK"
+          test -s "$APK"
+          SDK_ROOT="${ANDROID_HOME:?}"
+          AAPT="$SDK_ROOT/build-tools/35.0.0/aapt"
+          APKSIGNER="$SDK_ROOT/build-tools/35.0.0/apksigner"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
+          echo "$BADGING" | grep -E "versionName='0\\.3\\.4'"
+          echo "$BADGING" | grep -E "native-code:.*'arm64-v8a'"
+          echo "$BADGING" | grep -E "native-code:.*'x86_64'"
+
+          SIGNING_INFO="$("$APKSIGNER" verify --print-certs "$APK")"
+          ACTUAL_CERT_SHA="$(printf '%s\\n' "$SIGNING_INFO" | sed -nE 's/.*Signer #1 certificate SHA-256 digest: ([[:xdigit:]]+).*/\\1/p' | tr '[:upper:]' '[:lower:]' | head -n 1)"
+          EXPECTED_CERT_SHA="$(keytool -exportcert -alias nexus-ai -keystore "$KEYSTORE" -storepass:env NEXUS_ANDROID_KEYSTORE_PASSWORD | sha256sum | awk '{print $1}')"
+          test -n "$ACTUAL_CERT_SHA"
+          test "$ACTUAL_CERT_SHA" = "$EXPECTED_CERT_SHA"
+
+          {
+            echo "git_sha=$(git rev-parse HEAD)"
+            echo "signing_mode=stable_release"
+            echo "signing_certificate_sha256=$ACTUAL_CERT_SHA"
+            echo "apk_sha256=$(sha256sum "$APK" | awk '{print $1}')"
+          } | tee stable_build_identity.txt
+          echo "built=true" >> "$GITHUB_OUTPUT"
+          rm -f "$KEYSTORE"
 
       - name: Verify APK artifact
         run: |
@@ -268,6 +330,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Upload stable signed APK
+        if: steps.stable_release.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-ai-stable-apk
+          path: |
+            bin/*-release.apk
+            stable_build_identity.txt
+          if-no-files-found: error
+          retention-days: 30
+
   emulator-smoke:
     name: Emulator launch smoke (x86_64)
     needs: build
@@ -279,6 +352,13 @@ jobs:
         with:
           name: nexus-ai-debug-apk
           path: artifacts
+
+      - name: Download stable signed APK when available
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: nexus-ai-stable-apk
+          path: stable-artifacts
 
       - name: Enable KVM
         run: |
@@ -300,7 +380,14 @@ jobs:
       - name: Boot emulator and launch APK
         run: |
           set -euo pipefail
-          APK="$(find artifacts -type f -name '*.apk' | head -n 1)"
+          mkdir -p stable-artifacts
+          APK="$(find stable-artifacts -type f -name '*-release.apk' -print -quit || true)"
+          if [ -n "$APK" ]; then
+            echo "Using stable release-signed APK: $APK"
+          else
+            APK="$(find artifacts -type f -name '*.apk' -print -quit)"
+            echo "::warning::No stable signing key configured; emulator smoke is using the CI-only debug APK."
+          fi
           test -n "$APK"
           echo "Using APK: $APK"
 

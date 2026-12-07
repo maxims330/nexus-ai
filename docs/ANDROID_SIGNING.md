@@ -1,0 +1,50 @@
+# Stable Android signing for NEXUS
+
+## Why this is required
+
+The GitHub Actions runners are temporary. Each `buildozer android debug` run
+can create a different debug signing certificate. Android refuses to update an
+installed package when the signing certificate changes, even when the package
+name and version are otherwise correct.
+
+The normal debug APK remains available for CI. A separate stable release APK is
+built only when the two repository secrets below exist. The workflow verifies
+the APK certificate fingerprint against the configured keystore before upload.
+
+## One-time setup in GitHub Codespaces
+
+Open the repository in Codespaces, open its terminal, and run:
+
+```bash
+bash scripts/setup_android_signing.sh
+```
+
+The script creates a private PKCS#12 signing key and uses the authenticated
+GitHub CLI to save it directly as repository Actions secrets. It does not print
+the private key or password. Keep the generated key backed up somewhere safe.
+If it is lost, future APK updates signed with that key will no longer install
+over the current app.
+
+The script creates these repository secrets:
+
+- `NEXUS_ANDROID_KEYSTORE_BASE64`
+- `NEXUS_ANDROID_KEYSTORE_PASSWORD`
+
+Do not commit the keystore or its Base64 contents.
+
+## Build behavior
+
+- Without both secrets, CI produces a debug APK for automated smoke tests only.
+  Its signature is ephemeral and it must not be treated as an update package.
+- With both secrets, CI additionally produces `nexus-ai-stable-apk`, signed
+  with the persistent key and checked with Android `apksigner`.
+- The emulator smoke test prefers the stable APK when it exists.
+
+## Existing installation warning
+
+The previously generated debug APKs have different signing certificates.
+A stable release APK cannot update an app signed with one of those unavailable
+ephemeral keys. The old installation may need to be uninstalled once before
+the first stable APK is installed. Uninstalling can erase local app data, so
+export or preserve anything important first. After the stable APK is installed,
+future builds using the same keystore can update it normally.
