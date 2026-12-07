@@ -53,8 +53,10 @@ class SlowCore:
     def __init__(self):
         self.started = asyncio.Event()
         self.cancelled = False
+        self.cancel_event = None
 
     async def answer(self, question, *, context="", instructions="", quality="fast", cancel_event=None):
+        self.cancel_event = cancel_event
         self.started.set()
         try:
             await asyncio.sleep(30)
