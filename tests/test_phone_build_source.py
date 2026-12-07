@@ -136,6 +136,10 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("nexus-ai-stable-apk", text)
         self.assertIn("verify --print-certs", text)
         self.assertIn("android.release_artifact = apk", SPEC.read_text(encoding="utf-8"))
+        signing_script = ROOT / "scripts" / "setup_android_signing.sh"
+        self.assertTrue(signing_script.is_file())
+        subprocess.run(["bash", "-n", str(signing_script)], check=True)
+        self.assertTrue((ROOT / "docs" / "ANDROID_SIGNING.md").is_file())
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
         icon = ROOT / "phone" / "assets" / "nexus_icon.png"

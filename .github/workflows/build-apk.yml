@@ -217,6 +217,8 @@ jobs:
           fi
 
           KEYSTORE="$RUNNER_TEMP/nexus-ai-release.p12"
+          cleanup_signing_key() { rm -f "$KEYSTORE"; }
+          trap cleanup_signing_key EXIT
           printf '%s' "$NEXUS_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
           test -s "$KEYSTORE"
           chmod 600 "$KEYSTORE"
