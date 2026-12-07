@@ -64,7 +64,7 @@ def tap_ratio(x, y):
 
 def type_and_submit(value):
     tap_ratio(0.34, 0.93)
-    adb("shell", "input", "text", value)
+    adb("shell", "input", "text", value.replace(" ", "%s"))
     adb("shell", "input", "keyevent", "66")
     time.sleep(2)
 
@@ -73,7 +73,7 @@ def main():
     wait_marker("NEXUS_UI_READY screen=chat", timeout=5)
 
     before = count("NEXUS_LOCAL_REPLY_COMPLETE")
-    type_and_submit("2%2B2")
+    type_and_submit("2+2")
     wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before, timeout=30)
 
     before = count("NEXUS_MESSAGE_DISPATCHED")
