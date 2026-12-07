@@ -17,7 +17,7 @@ gh auth status >/dev/null
 
 # GitHub secrets are write-only. Check the secret name and readable
 # certificate pin before making any change to the stored signing identity.
-EXISTING_SECRETS="$(gh secret list --repo "$REPO" --json name --jq '.[].name')" || {
+EXISTING_SECRETS="$(gh api "repos/$REPO/actions/secrets" --jq '.secrets[].name')" || {
   echo "Could not verify existing GitHub signing secrets; refusing to continue." >&2
   exit 1
 }
@@ -25,7 +25,7 @@ HAS_KEY_SECRET=false
 if printf '%s\n' "$EXISTING_SECRETS" | grep -Fxq "NEXUS_ANDROID_KEYSTORE_BASE64"; then
   HAS_KEY_SECRET=true
 fi
-EXISTING_CERT_SHA="$(gh variable list --repo "$REPO" --json name,value --jq '.[] | select(.name == "NEXUS_ANDROID_CERT_SHA256") | .value')" || {
+EXISTING_CERT_SHA="$(gh api "repos/$REPO/actions/variables" --jq '.variables[] | select(.name == "NEXUS_ANDROID_CERT_SHA256") | .value')" || {
   echo "Could not read existing GitHub Actions variables; refusing to continue." >&2
   exit 1
 }
