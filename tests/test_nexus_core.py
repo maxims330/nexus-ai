@@ -442,6 +442,42 @@ class NexusCoreTests(unittest.TestCase):
         self.assertGreaterEqual(len(called), 3)
         self.assertGreaterEqual(len(set(called)), 2)
 
+    def test_precise_waits_for_slow_parallel_models_after_first_answer(self):
+        import time as time_mod
+
+        providers = [
+            self.provider("fast"),
+            self.provider("slow-one"),
+            self.provider("slow-two"),
+        ]
+        core = NexusCore(
+            providers,
+            race_size=3,
+            cache_ttl_seconds=0,
+        )
+
+        def fake_chat(provider, messages, max_tokens):
+            delays = {"fast": 0.01, "slow-one": 0.14, "slow-two": 0.18}
+            time_mod.sleep(delays[provider.name])
+            return "Odpowiedź " + provider.name
+
+        core._chat_completion = fake_chat
+        started = time_mod.monotonic()
+        answers, errors = core._collect_from_providers(
+            providers,
+            [{"role": "user", "content": "precise parallel regression"}],
+            min_answers=3,
+            extra_wait=0.04,
+            hedge_delay=0.0,
+            soft_deadline=0.8,
+        )
+        elapsed = time_mod.monotonic() - started
+
+        self.assertEqual({item["model"] for item in answers}, {"fast", "slow-one", "slow-two"})
+        self.assertEqual(len(errors), 0)
+        self.assertGreaterEqual(elapsed, 0.14)
+        self.assertLess(elapsed, 0.8)
+
     def test_precise_and_fast_use_separate_cache_keys(self):
         core = NexusCore(
             [self.provider("only")],
