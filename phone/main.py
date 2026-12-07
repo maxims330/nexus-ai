@@ -473,7 +473,7 @@ KV = r"""
             opacity: 0
         Label:
             id: tagline
-            text: "Darmowy asystent multi-model"
+            text: "WIELE MODELI  ·  JEDEN ASYSTENT"
             color: app.c_muted
             font_size: "15sp"
             size_hint_y: None
@@ -506,11 +506,14 @@ KV = r"""
         spacing: dp(8)
         BoxLayout:
             size_hint_y: None
-            height: dp(64)
-            spacing: dp(8)
+            height: dp(58)
+            spacing: dp(7)
+            NexusMark:
+                size_hint: None, None
+                size: dp(34), dp(34)
             BoxLayout:
                 orientation: "vertical"
-                spacing: dp(2)
+                spacing: dp(1)
                 Label:
                     id: header_title
                     text: "NEXUS"
@@ -519,7 +522,7 @@ KV = r"""
                     halign: "left"
                     text_size: self.size
                     valign: "bottom"
-                    font_size: "22sp"
+                    font_size: "19sp"
                     shorten: True
                     shorten_from: "right"
                 Label:
@@ -530,23 +533,26 @@ KV = r"""
                     halign: "left"
                     text_size: self.size
                     valign: "top"
-                    font_size: "11sp"
+                    font_size: "9sp"
                     shorten: True
                     shorten_from: "right"
             GhostButton:
                 text: "Nowa"
+                font_size: "10sp"
                 size_hint_x: None
-                width: dp(66)
+                width: dp(48)
                 on_release: app.new_conversation()
             GhostButton:
                 text: "Historia"
+                font_size: "10sp"
                 size_hint_x: None
-                width: dp(78)
+                width: dp(58)
                 on_release: app.open_history()
             GhostButton:
-                text: "Ustawienia"
+                text: "Opcje"
+                font_size: "10sp"
                 size_hint_x: None
-                width: dp(96)
+                width: dp(48)
                 on_release: app.open_settings()
         Widget:
             size_hint_y: None
@@ -580,7 +586,7 @@ KV = r"""
                 padding: dp(2), dp(6)
         BoxLayout:
             size_hint_y: None
-            height: dp(38)
+            height: dp(34)
             spacing: dp(6)
             GhostButton:
                 text: "Ponów"
@@ -638,8 +644,8 @@ KV = r"""
                 id: cancel_btn
                 text: "Stop"
                 size_hint_x: None
-                width: dp(68)
-                height: dp(54)
+                width: dp(56)
+                height: dp(52)
                 color: app.c_muted
                 disabled: True
                 opacity: 0.45
@@ -647,8 +653,8 @@ KV = r"""
             AccentButton:
                 text: "Wyślij"
                 size_hint_x: None
-                width: dp(92)
-                height: dp(54)
+                width: dp(76)
+                height: dp(52)
                 on_release: app.send_message()
 
 <HistoryScreen>:
@@ -873,14 +879,14 @@ KV = r"""
                     size_hint_y: None
                     height: dp(44)
                     background_normal: ""
-                    background_color: (0.22, 0.07, 0.09, 1)
+                    background_color: (0.16, 0.10, 0.24, 1)
                     on_release: app.confirm_clear_history()
                 Button:
                     text: "Usuń wszystkie rozmowy"
                     size_hint_y: None
                     height: dp(44)
                     background_normal: ""
-                    background_color: (0.28, 0.06, 0.08, 1)
+                    background_color: (0.20, 0.11, 0.30, 1)
                     on_release: app.confirm_delete_all_conversations()
                 SectionLabel:
                     text: "O APLIKACJI"
@@ -1834,7 +1840,7 @@ class NexusApp(App):
                 width="76dp",
                 background_normal="",
                 background_down="",
-                background_color=(0.28, 0.08, 0.1, 1),
+                background_color=(0.20, 0.11, 0.30, 1),
                 color=C_TEXT,
                 font_size="13sp",
             )
@@ -1935,10 +1941,10 @@ class NexusApp(App):
         messages = self.active.get("messages") or []
         if not messages:
             self.add_bubble(
-                "Cześć — jestem {}, Twój darmowy asystent AI.\n\n"
-                "Pytaj o cokolwiek. Lokalne komendy (czas, math, limity, diag) "
-                "działają od razu bez quota. Resztę ogarnia hedged free models.\n\n"
-                "· Ponów · Kopiuj · Edytuj · Stop — jak w klasycznym czacie AI.".format(
+                "Jestem {}.\n\n"
+                "Pisz, pytaj, planuj. Gdy potrzeba, NEXUS łączy odpowiedzi wielu modeli "
+                "w jedną konkretną odpowiedź.\n\n"
+                "Zacznij od jednego z tematów poniżej.".format(
                     name
                 ),
                 "assistant",
