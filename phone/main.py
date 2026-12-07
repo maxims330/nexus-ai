@@ -1952,7 +1952,7 @@ class NexusApp(App):
         messages = self.active.get("messages") or []
         if not messages:
             self.add_bubble(
-                "[b]Cześć. Jestem {}.[/b]\\n\\n"
+                "**Cześć. Jestem {}.**\n\n"
                 "W czym mogę Ci dzisiaj pomóc? Możesz zapytać o cokolwiek, "
                 "a ja zajmę się resztą.".format(name),
                 "assistant",
