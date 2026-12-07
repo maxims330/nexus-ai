@@ -58,7 +58,12 @@ _SAFE_UNARY = {
 _MATH_PREFIX = re.compile(
     r"(?is)^\s*(?:oblicz|policz|ile\s+(?:to|jest|wynosi)|calculate|compute|math)\s*[:\-]?\s*(.+)$"
 )
-_BARE_MATH = re.compile(r"^\s*[\d\(\)\.\s\+\-\*/%^]+[=?]?\s*$")
+_BARE_MATH = re.compile(r"^\s*[\d\(\)\.,\s\+\-\*/%^]+[=?]?\s*$")
+_PERCENT_OF = re.compile(
+    r"(?is)^\s*([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*"
+    r"(?:%|procent(?:a|ów)?)\s*(?:z|of)\s*"
+    r"([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*$"
+)
 # Match clock/date: "która godzina", "jaka data", "jaki dziś dzień", "jaki mamy dzień".
 _TIME_RE = re.compile(
     r"(?is)^\s*((jaki|jaka|kt[oó]ra)\s+((jest|mamy|dzi[sś])\s+)*)?"
@@ -130,18 +135,29 @@ def _eval_ast(node: ast.AST) -> float:
     raise ValueError("unsupported expression")
 
 
+def _format_math_value(value: float) -> Optional[str]:
+    if not math.isfinite(value):
+        return None
+    if abs(value - round(value)) < 1e-9:
+        return str(int(round(value)))
+    return "{:.10g}".format(value)
+
+
 def _safe_math(expression: str) -> Optional[str]:
     cleaned = expression.strip().rstrip("=?").replace("^", "**")
     if not cleaned or len(cleaned) > 80:
         return None
     try:
+        # Polish decimal comma and explicit "percent of" expressions are
+        # normalized before AST parsing. No eval/exec or arbitrary names.
+        percent_match = _PERCENT_OF.fullmatch(cleaned)
+        if percent_match:
+            percent = float(percent_match.group(1).replace(",", "."))
+            base = float(percent_match.group(2).replace(",", "."))
+            return _format_math_value(percent * base / 100.0)
+        cleaned = re.sub(r"(?<=\\d),(?=\\d)", ".", cleaned)
         tree = ast.parse(cleaned, mode="eval")
-        value = _eval_ast(tree)
-        if not math.isfinite(value):
-            return None
-        if abs(value - round(value)) < 1e-9:
-            return str(int(round(value)))
-        return "{:.10g}".format(value)
+        return _format_math_value(_eval_ast(tree))
     except (ArithmeticError, OverflowError, ValueError, TypeError):
         return None
 
