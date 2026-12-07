@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - main
+      - integration/full-regression-stack-2026-12-07
     paths:
       - "phone/**"
       - "nexus_ai_phone_build.zip"

@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/nexus-core-free-online
+      - integration/full-regression-stack-2026-12-07
   pull_request:
 
 jobs:
