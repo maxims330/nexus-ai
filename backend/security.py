@@ -4,6 +4,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import time
 from collections import defaultdict, deque
 from threading import Lock
@@ -127,6 +128,33 @@ def models_configured() -> bool:
         return False
 
 
+
+_PUBLIC_MODEL_LABEL_RE = re.compile(r"^[A-Za-z0-9@][A-Za-z0-9@._:/+-]{0,63}$")
+_SECRET_LIKE_MODEL_RE = re.compile(
+    r"(?i)(?:^sk-[a-z0-9_-]{8,}$|^gsk_[a-z0-9_-]{8,}$|"
+    r"bearer\\s|api[_-]?key|access[_-]?token|secret)"
+)
+
+
+def public_model_labels(names: List[str]) -> List[str]:
+    """Project deployment-controlled provider/model names to safe public labels.
+
+    This is deliberately separate from internal routing names. Public endpoints
+    must not echo URLs, environment-variable names, secret-like values or
+    control characters supplied through NEXUS_FREE_MODELS.
+    """
+    labels: List[str] = []
+    for index, raw in enumerate(names):
+        value = raw.strip() if isinstance(raw, str) else ""
+        safe = bool(value) and len(value) <= 64
+        safe = safe and _PUBLIC_MODEL_LABEL_RE.fullmatch(value) is not None
+        safe = safe and not _SECRET_LIKE_MODEL_RE.search(value)
+        safe = safe and "://" not in value and "//" not in value and "=" not in value
+        safe = safe and ("@" not in value or value.startswith("@cf/"))
+        labels.append(value if safe else "provider-{}".format(index + 1))
+    return labels
+
+
 def model_pool_status() -> Dict[str, Any]:
     """Secret-free inventory of NEXUS_FREE_MODELS for /health diagnostics.
 
@@ -173,6 +201,7 @@ def model_pool_status() -> Dict[str, Any]:
             missing_key_envs.append(key_env)
     return {
         "models": listed,
+        "public_models": public_model_labels(listed),
         "models_count": len(listed),
         "models_with_keys": with_keys,
         "models_ready": models_configured(),

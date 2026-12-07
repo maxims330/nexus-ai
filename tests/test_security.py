@@ -55,7 +55,8 @@ class SecurityTests(unittest.TestCase):
         self.assertIn("models_configured", payload)
         self.assertIn("models", payload)
         self.assertIn("models_count", payload)
-        self.assertIn("missing_key_envs", payload)
+        self.assertIn("missing_key_env_count", payload)
+        self.assertNotIn("missing_key_envs", payload)
         self.assertFalse(payload["ghost_hand"])
         self.assertIn("auth_required", payload)
         self.assertNotIn("GROQ_API_KEY", response.text)
@@ -68,6 +69,55 @@ class SecurityTests(unittest.TestCase):
         self.assertFalse(payload["ghost_hand"])
         self.assertTrue(payload.get("personalization"))
         self.assertIn("free_models", payload)
+
+    def test_public_health_and_capabilities_do_not_echo_untrusted_config_labels(self):
+        import json
+
+        hostile_names = [
+            "https://api.groq.com",
+            "GROQ_API_KEY",
+            "sk-abcdef123456789",
+            "bad\\nlabel",
+        ]
+        entries = [
+            {
+                "name": name,
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key_env": "GROQ_API_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+                "timeout_seconds": 20,
+            }
+            for name in hostile_names
+        ]
+        entries.append({
+            "name": "@cf/zai-org/glm-4.7-flash",
+            "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+            "api_key_env": "CLOUDFLARE_API_TOKEN",
+            "model": "@cf/zai-org/glm-4.7-flash",
+            "free_tier_only": True,
+            "timeout_seconds": 20,
+        })
+        with patch.dict(
+            os.environ,
+            {
+                "NEXUS_FREE_MODELS": json.dumps(entries),
+                "GROQ_API_KEY": "",
+                "CLOUDFLARE_API_TOKEN": "",
+            },
+            clear=False,
+        ):
+            health = self.client.get("/health")
+            capabilities = self.client.get("/capabilities")
+
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(capabilities.status_code, 200)
+        for response in (health, capabilities):
+            for forbidden in ("https://api.groq.com", "GROQ_API_KEY", "sk-abcdef123456789", "bad\\nlabel"):
+                self.assertNotIn(forbidden, response.text)
+        self.assertEqual(health.json()["models"][-1], "@cf/zai-org/glm-4.7-flash")
+        self.assertEqual(capabilities.json()["free_models"][-1], "@cf/zai-org/glm-4.7-flash")
+        self.assertEqual(health.json()["models"][0], "provider-1")
 
     def test_model_pool_status_lists_names_without_secrets(self):
         from backend.security import model_pool_status
