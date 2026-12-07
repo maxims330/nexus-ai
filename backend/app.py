@@ -56,22 +56,30 @@ def redact_text(text: str) -> str:
 
 def sanitize_provider_errors(errors: list) -> list[dict]:
     """Keep a short model/error shape and drop secret-looking fragments."""
-    cleaned: list[dict] = []
+    valid = []
     for item in errors or []:
         if not isinstance(item, dict):
             continue
         model = item.get("model")
         error = item.get("error")
-        if not isinstance(model, str) or not isinstance(error, str):
-            continue
-        public_model = public_model_labels([model])[0]
-        safe_error = redact_text(error)
-        if model:
-            safe_error = safe_error.replace(model, public_model)
+        if isinstance(model, str) and isinstance(error, str):
+            valid.append((model, error, item.get("fallback_model")))
+
+    labels = public_model_labels([model for model, _error, _fallback in valid])
+    label_by_name = {}
+    for (model, _error, _fallback), label in zip(valid, labels):
+        label_by_name.setdefault(model, label)
+
+    cleaned: list[dict] = []
+    for (model, error, fallback), public_model in zip(valid, labels):
+        safe_error = redact_text(error).replace(model, public_model)
         entry = {"model": public_model, "error": safe_error[:300]}
-        fallback = item.get("fallback_model")
         if isinstance(fallback, str) and fallback.strip():
-            entry["fallback_model"] = public_model_labels([fallback.strip()])[0]
+            fallback = fallback.strip()
+            fallback_label = label_by_name.get(fallback) or public_model_labels([fallback])[0]
+            entry["fallback_model"] = fallback_label
+            safe_error = safe_error.replace(fallback, fallback_label)
+            entry["error"] = safe_error[:300]
         cleaned.append(entry)
     return cleaned
 
@@ -179,15 +187,19 @@ def capabilities():
 
 
 def _model_answers(raw) -> list[dict]:
-    answers = []
+    valid = []
     for item in raw or []:
         if not isinstance(item, dict):
             continue
         model = item.get("model")
         answer = item.get("answer")
         if isinstance(model, str) and isinstance(answer, str) and model and answer.strip():
-            answers.append({"model": public_model_labels([model])[0], "answer": answer[:8000]})
-    return answers
+            valid.append((model, answer[:8000]))
+    labels = public_model_labels([model for model, _answer in valid])
+    return [
+        {"model": label, "answer": answer}
+        for (_model, answer), label in zip(valid, labels)
+    ]
 
 
 def _sse(event: str, payload: dict) -> str:
