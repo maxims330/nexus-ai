@@ -155,7 +155,7 @@ def _safe_math(expression: str) -> Optional[str]:
             percent = float(percent_match.group(1).replace(",", "."))
             base = float(percent_match.group(2).replace(",", "."))
             return _format_math_value(percent * base / 100.0)
-        cleaned = re.sub(r"(?<=\\d),(?=\\d)", ".", cleaned)
+        cleaned = re.sub(r"(?<=\d),(?=\d)", ".", cleaned)
         tree = ast.parse(cleaned, mode="eval")
         return _format_math_value(_eval_ast(tree))
     except (ArithmeticError, OverflowError, ValueError, TypeError):
