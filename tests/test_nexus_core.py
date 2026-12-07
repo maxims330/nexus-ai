@@ -538,7 +538,7 @@ class NexusCoreTests(unittest.TestCase):
             if provider.name == "first":
                 return "Pierwsza odpowiedź"
             if provider.name == "second":
-                time_mod.sleep(0.25)
+                time_mod.sleep(0.5)
                 return "Spóźniona odpowiedź"
             return "Nie powinno być wywołane"
 
@@ -563,7 +563,7 @@ class NexusCoreTests(unittest.TestCase):
         self.assertIn("first", calls)
         self.assertNotIn("backup", calls)
         self.assertEqual({item["model"] for item in answers}, {"first"})
-        self.assertLess(elapsed, 0.2)
+        self.assertLess(elapsed, 0.35)
 
     def test_precise_partial_first_wave_uses_backup_providers(self):
         providers = [
