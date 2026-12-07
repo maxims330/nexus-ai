@@ -120,7 +120,7 @@ _MONTHS_PL = (
 def _eval_ast(node: ast.AST) -> float:
     if isinstance(node, ast.Expression):
         return _eval_ast(node.body)
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
         return float(node.value)
     if isinstance(node, ast.BinOp) and type(node.op) in _SAFE_BINOPS:
         left = _eval_ast(node.left)

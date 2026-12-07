@@ -119,6 +119,7 @@ class LocalBrainUnitTests(unittest.TestCase):
 
     def test_unsafe_math_falls_through(self):
         self.assertIsNone(try_local_answer("oblicz __import__('os').system('x')"))
+        self.assertIsNone(try_local_answer("oblicz True"))
         self.assertIsNone(try_local_answer("napisz wiersz o morzu"))
 
     def test_overflow_math_falls_through_without_exception(self):
