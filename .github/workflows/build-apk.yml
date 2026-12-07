@@ -328,33 +328,39 @@ jobs:
           adb logcat -c
           adb shell am start -n app.nexusai.nexusai/org.kivy.android.PythonActivity
 
-          FAIL=0
-          ALIVE=0
-          for i in $(seq 1 24); do
-            sleep 5
-            if adb logcat -d | grep -E 'FATAL EXCEPTION|AndroidRuntime.*nexusai' >/tmp/emu_fail.txt; then
-              echo "Detected crash in logcat:"
-              cat /tmp/emu_fail.txt
-              FAIL=1
+          UI_READY=0
+          for i in $(seq 1 36); do
+            LOGCAT="$(adb logcat -d)"
+            if printf '%s\n' "$LOGCAT" | grep -Fq 'NEXUS_UI_READY screen=chat'; then
+              echo "NEXUS chat screen became ready after ${i}x5s"
+              UI_READY=1
               break
             fi
-            PID="$(adb shell pidof app.nexusai.nexusai 2>/dev/null | tr -d '\r' || true)"
-            if [ -n "$PID" ]; then
-              echo "App process alive pid=$PID after ${i}x5s"
-              ALIVE=1
-              if [ "$i" -ge 3 ]; then
-                break
-              fi
+            if printf '%s\n' "$LOGCAT" | grep -E 'FATAL EXCEPTION|AndroidRuntime.*app\.nexusai\.nexusai' >/tmp/emu_fail.txt; then
+              echo "Detected NEXUS crash in logcat:"
+              cat /tmp/emu_fail.txt
+              exit 1
             fi
+            PID="$(adb shell pidof app.nexusai.nexusai 2>/dev/null | tr -d '\r' || true)"
+            if [ -z "$PID" ]; then
+              echo "NEXUS process exited before chat became ready"
+              adb logcat -d | tail -n 160
+              exit 1
+            fi
+            echo "Waiting for NEXUS chat-ready marker (attempt $i/36; pid=$PID)"
+            sleep 5
           done
 
-          adb logcat -d | tee emu_logcat.txt | tail -n 80
-          if [ "$FAIL" -ne 0 ] || [ "$ALIVE" -eq 0 ]; then
-            echo "Emulator smoke FAILED"
+          adb logcat -d | tee emu_logcat.txt | tail -n 100
+          if [ "$UI_READY" -ne 1 ]; then
+            echo "Emulator smoke FAILED: app process/window existed but chat screen never became ready"
+            grep -Ei 'python|traceback|exception|error|nexus' emu_logcat.txt | tail -n 160 || true
             exit 1
           fi
+          sleep 2
           PID="$(adb shell pidof app.nexusai.nexusai 2>/dev/null | tr -d '\r' || true)"
           test -n "$PID"
+          grep -F 'NEXUS_UI_READY screen=chat' emu_logcat.txt
 
           # Kivy draws its widgets into one SDL surface. Android UIAutomator
           # therefore sees an empty native view hierarchy, not Kivy Label text.
