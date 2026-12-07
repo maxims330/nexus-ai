@@ -1723,6 +1723,9 @@ class NexusApp(App):
     def _finish_splash(self):
         self.open_chat()
         self.render_history()
+        # CI must verify that startup reached the actual chat screen, not only
+        # that Android created a process/window while Python is still unpacking.
+        print("NEXUS_UI_READY screen={}".format(self.sm.current), flush=True)
         # Real phones cannot reach the Android-emulator loopback default.
         url = (self.settings.get("api_url") or "").strip()
         if any(h in url for h in ("10.0.2.2", "10.0.3.2", "127.0.0.1", "localhost")):
