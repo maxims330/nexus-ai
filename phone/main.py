@@ -443,52 +443,51 @@ KV = r"""
             size: self.size
         Color:
             rgba: app.c_bg_top
-        Rectangle:
-            pos: self.x, self.center_y
-            size: self.width, self.height * 0.5
-        Color:
-            rgba: app.c_accent_dim
-        Rectangle:
-            pos: self.x, self.top - dp(3)
-            size: self.width, dp(3)
+        RoundedRectangle:
+            pos: self.center_x - dp(118), self.center_y - dp(118)
+            size: dp(236), dp(236)
+            radius: [dp(118)]
     BoxLayout:
         orientation: "vertical"
-        padding: dp(32)
-        spacing: dp(14)
+        padding: dp(24)
+        spacing: dp(8)
         Widget:
-            size_hint_y: 0.26
+            size_hint_y: 0.34
         NexusMark:
             id: mark
             size_hint: None, None
-            size: dp(112), dp(112)
+            size: dp(88), dp(88)
             pos_hint: {"center_x": 0.5}
         Label:
             id: brand
             text: "NEXUS"
-            font_size: "46sp"
+            font_size: "40sp"
             bold: True
             color: app.c_text
             size_hint_y: None
-            height: dp(56)
+            height: dp(48)
             opacity: 0
         Label:
             id: tagline
-            text: "WIELE MODELI  ·  JEDEN ASYSTENT"
-            color: app.c_muted
-            font_size: "15sp"
-            size_hint_y: None
-            height: dp(28)
-            opacity: 0
-        Label:
-            id: version_label
-            font_name: app.mono_font
-            text: ""
+            text: "INTELIGENTNY ASYSTENT AI"
             color: app.c_muted
             font_size: "12sp"
             size_hint_y: None
             height: dp(22)
             opacity: 0
         Widget:
+            size_hint_y: 0.12
+        Label:
+            id: version_label
+            font_name: app.mono_font
+            text: ""
+            color: app.c_muted
+            font_size: "10sp"
+            size_hint_y: None
+            height: dp(18)
+            opacity: 0
+        Widget:
+            size_hint_y: 0.34
 
 <ChatScreen>:
     name: "chat"
@@ -1720,11 +1719,12 @@ class NexusApp(App):
         tagline = self.splash.ids.tagline
         version = self.splash.ids.version_label
         version.text = "v{}".format(__version__)
-        Animation(pulse=1.18, duration=0.55, t="out_quad").start(mark)
-        Animation(opacity=1, duration=0.45, t="out_quad").start(brand)
-        Animation(opacity=1, duration=0.55, t="out_quad").start(tagline)
-        Animation(opacity=1, duration=0.65, t="out_quad").start(version)
-        Clock.schedule_once(lambda _dt: self._finish_splash(), 1.35)
+        Animation(pulse=1.12, duration=0.38, t="out_quad").start(mark)
+        Animation(opacity=1, duration=0.30, t="out_quad").start(brand)
+        Animation(opacity=1, duration=0.34, t="out_quad").start(tagline)
+        Animation(opacity=1, duration=0.36, t="out_quad").start(version)
+        # Keep the brand moment brief; the chat is the product, not the splash.
+        Clock.schedule_once(lambda _dt: self._finish_splash(), 0.90)
 
     def _finish_splash(self):
         self.open_chat()
