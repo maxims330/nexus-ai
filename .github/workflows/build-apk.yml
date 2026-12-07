@@ -342,7 +342,8 @@ jobs:
             if [ -n "$PID" ]; then
               echo "App process alive pid=$PID after ${i}x5s"
               ALIVE=1
-              if [ "$i" -ge 3 ]; then
+              if [ "$i" -ge 18 ]; then
+                echo "App process survived 90 seconds; continuing with foreground/window checks"
                 break
               fi
             fi
