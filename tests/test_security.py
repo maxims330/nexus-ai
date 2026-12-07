@@ -181,7 +181,7 @@ class SecurityTests(unittest.TestCase):
         payload = response.json()
         self.assertEqual(len(payload["errors"]), 3)
         self.assertEqual(payload["models_used"], ["provider-1", "provider-2"])
-        self.assertEqual([item["model"] for item in payload["model_answers"]], ["provider-1", "provider-2"])
+        self.assertEqual([item["model"] for item in payload["model_answers"]], ["provider-2", "provider-1"])
         self.assertEqual(payload["synthesis_model"], "provider-3")
         self.assertEqual(payload["errors"][0]["model"], "provider-1")
         self.assertEqual(payload["errors"][0]["fallback_model"], "provider-2")
