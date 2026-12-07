@@ -471,7 +471,9 @@ class NexusCore:
                 and (now - first_answer_at) >= extra_wait_s
             ):
                 break
-            if answers and remaining <= 0:
+            # The deadline is a hard stop even when no provider has answered.
+            # Do not keep waiting for provider-level timeouts after the request budget.
+            if remaining <= 0:
                 break
 
             # Hedge (fast mode): primary is slow / no answer yet → start backups.
@@ -573,6 +575,8 @@ class NexusCore:
         soft_deadline: Optional[int] = None,
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]], List[str]]:
         effective_race = self.race_size if race_size is None else race_size
+        budget_seconds = self.soft_deadline_seconds if soft_deadline is None else soft_deadline
+        request_deadline = time.monotonic() + budget_seconds
         raced = self._select_race_providers(effective_race)
         answers, errors = self._collect_from_providers(
             raced,
@@ -580,7 +584,7 @@ class NexusCore:
             min_answers=min_answers,
             extra_wait=extra_wait,
             hedge_delay=hedge_delay,
-            soft_deadline=soft_deadline,
+            soft_deadline=budget_seconds,
         )
         raced_names = [p.name for p in raced]
 
@@ -598,7 +602,8 @@ class NexusCore:
                 p for p in sorted(self.providers, key=self._provider_sort_key)
                 if p.name not in raced_names
             ]
-        if backups:
+        remaining_budget = request_deadline - time.monotonic()
+        if backups and remaining_budget > 0:
             wave = backups[: effective_race]
             more_answers, more_errors = self._collect_from_providers(
                 wave,
@@ -606,11 +611,16 @@ class NexusCore:
                 min_answers=min_answers,
                 extra_wait=extra_wait,
                 hedge_delay=hedge_delay,
-                soft_deadline=soft_deadline,
+                soft_deadline=remaining_budget,
             )
             answers.extend(more_answers)
             errors.extend(more_errors)
             raced_names.extend(p.name for p in wave)
+        elif backups:
+            errors.append({
+                "model": "nexus-core",
+                "error": "soft-deadline reached; backup wave skipped",
+            })
 
         return answers, errors, raced_names
 
