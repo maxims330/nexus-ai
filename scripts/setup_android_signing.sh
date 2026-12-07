@@ -3,12 +3,12 @@ set -euo pipefail
 umask 077
 
 REPO="maxims330/nexus-ai"
-KEYSTORE="$(mktemp "${TMPDIR:-/tmp}/nexus-ai-release.XXXXXX.p12")"
+KEYSTORE="$(mktemp --suffix=.p12 "${TMPDIR:-/tmp}/nexus-ai-release.XXXXXX")"
 PASSWORD=""
 
 cleanup() {
   rm -f "$KEYSTORE"
-  unset PASSWORD KEYSTORE
+  unset PASSWORD KEYSTORE NEXUS_KEYSTORE_PASSWORD
 }
 trap cleanup EXIT
 
