@@ -36,9 +36,12 @@ The script creates these repository secrets:
 - `NEXUS_ANDROID_CERT_SHA256` (repository Actions variable, not a secret)
 
 If the repository already has a signing secret but the local keystore backup is
-missing, the script stops instead of generating a replacement key. Restore the
-original `nexus-ai-release.p12` backup first. This prevents a new Codespace
-from silently changing the APK signing identity.
+missing, the script stops instead of generating a replacement key. It also
+compares the local key's certificate fingerprint with the repository's
+readable `NEXUS_ANDROID_CERT_SHA256` variable before changing any secrets.
+Restore the original `nexus-ai-release.p12` backup if the fingerprint differs.
+This prevents a new Codespace or stale backup from silently changing the APK
+signing identity.
 
 Do not commit the keystore or its Base64 contents.
 

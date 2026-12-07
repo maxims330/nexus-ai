@@ -146,6 +146,9 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("NEXUS_ANDROID_KEYSTORE_BASE64", signing_text)
         self.assertIn("Refusing to replace the key", signing_text)
         self.assertIn('keytool -list -alias nexus-ai', signing_text)
+        self.assertIn("gh variable get NEXUS_ANDROID_CERT_SHA256", signing_text)
+        self.assertIn("does not match the repository's existing signing identity", signing_text)
+        self.assertIn("HAS_KEY_SECRET", signing_text)
         self.assertTrue((ROOT / "docs" / "ANDROID_SIGNING.md").is_file())
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
