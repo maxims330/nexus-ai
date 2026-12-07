@@ -351,9 +351,13 @@ jobs:
             sleep 5
           done
 
+          # Take one authoritative log snapshot after startup has had time to
+          # finish unpacking and entering Kivy's main loop. Some emulator logcat
+          # buffers lag behind during repeated -d snapshots, so don't fail based
+          # only on the polling snapshots above.
           adb logcat -d | tee emu_logcat.txt | tail -n 100
-          if [ "$UI_READY" -ne 1 ]; then
-            echo "Emulator smoke FAILED: app process/window existed but chat screen never became ready"
+          if ! grep -F 'NEXUS_UI_READY screen=chat' emu_logcat.txt >/dev/null; then
+            echo "Emulator smoke FAILED: chat-ready marker absent from final logcat"
             grep -Ei 'python|traceback|exception|error|nexus' emu_logcat.txt | tail -n 160 || true
             exit 1
           fi
