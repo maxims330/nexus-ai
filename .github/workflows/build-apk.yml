@@ -343,11 +343,17 @@ jobs:
             fi
             PID="$(adb shell pidof app.nexusai.nexusai 2>/dev/null | tr -d '\r' || true)"
             if [ -z "$PID" ]; then
-              echo "NEXUS process exited before chat became ready"
-              adb logcat -d | tail -n 160
-              exit 1
+              # Activity launch is asynchronous: am start can return before
+              # Android has forked the Python process. Allow startup to settle.
+              if [ "$i" -ge 6 ]; then
+                echo "NEXUS process did not appear within 30 seconds"
+                adb logcat -d | tail -n 200
+                exit 1
+              fi
+              echo "Waiting for Android to create NEXUS process (attempt $i/6)"
+            else
+              echo "Waiting for NEXUS chat-ready marker (attempt $i/36; pid=$PID)"
             fi
-            echo "Waiting for NEXUS chat-ready marker (attempt $i/36; pid=$PID)"
             sleep 5
           done
 
