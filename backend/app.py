@@ -186,7 +186,38 @@ def capabilities():
     }
 
 
-def _model_answers(raw) -> list[dict]:
+def _public_model_label_map(names) -> dict[str, str]:
+    unique = []
+    seen = set()
+    for raw in names or []:
+        if isinstance(raw, str) and raw.strip():
+            name = raw.strip()
+            if name not in seen:
+                unique.append(name)
+                seen.add(name)
+    return dict(zip(unique, public_model_labels(unique)))
+
+
+def _chat_public_label_map(models_used, model_answers, synthesis_model, errors) -> dict[str, str]:
+    names = list(models_used or [])
+    for item in model_answers or []:
+        if isinstance(item, dict):
+            names.append(item.get("model"))
+    if isinstance(synthesis_model, str):
+        names.append(synthesis_model)
+    for item in errors or []:
+        if isinstance(item, dict):
+            names.append(item.get("model"))
+            names.append(item.get("fallback_model"))
+    return _public_model_label_map(names)
+
+
+def _public_label(name: str, labels_by_name: dict[str, str]) -> str:
+    name = name.strip()
+    return labels_by_name.get(name) or public_model_labels([name])[0]
+
+
+def _model_answers(raw, labels_by_name=None) -> list[dict]:
     valid = []
     for item in raw or []:
         if not isinstance(item, dict):
@@ -195,11 +226,49 @@ def _model_answers(raw) -> list[dict]:
         answer = item.get("answer")
         if isinstance(model, str) and isinstance(answer, str) and model.strip() and answer.strip():
             valid.append((model.strip(), answer[:8000]))
-    labels = public_model_labels([model for model, _answer in valid])
+    labels_by_name = labels_by_name or _public_model_label_map(
+        [model for model, _answer in valid]
+    )
     return [
-        {"model": label, "answer": answer}
-        for (_model, answer), label in zip(valid, labels)
+        {"model": _public_label(model, labels_by_name), "answer": answer}
+        for model, answer in valid
     ]
+
+
+def sanitize_provider_errors(errors: list, labels_by_name=None) -> list[dict]:
+    """Keep a short model/error shape and drop secret-looking fragments."""
+    valid = []
+    for item in errors or []:
+        if not isinstance(item, dict):
+            continue
+        model = item.get("model")
+        error = item.get("error")
+        fallback = item.get("fallback_model")
+        if isinstance(model, str) and model.strip() and isinstance(error, str):
+            valid.append((
+                model.strip(),
+                error,
+                fallback.strip() if isinstance(fallback, str) else "",
+            ))
+
+    if labels_by_name is None:
+        labels_by_name = _public_model_label_map([
+            name
+            for model, _error, fallback in valid
+            for name in (model, fallback)
+        ])
+
+    cleaned: list[dict] = []
+    for model, error, fallback in valid:
+        public_model = _public_label(model, labels_by_name)
+        safe_error = redact_text(error)
+        for raw_name in sorted(labels_by_name, key=len, reverse=True):
+            safe_error = safe_error.replace(raw_name, labels_by_name[raw_name])
+        entry = {"model": public_model, "error": safe_error[:300]}
+        if fallback:
+            entry["fallback_model"] = _public_label(fallback, labels_by_name)
+        cleaned.append(entry)
+    return cleaned
 
 
 def _sse(event: str, payload: dict) -> str:
@@ -218,15 +287,19 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
     if local is not None:
         reply = (local.get("answer") or "").strip()
         if reply:
+            raw_local_models = [
+                name for name in local.get("models_used", [])
+                if isinstance(name, str) and name.strip()
+            ]
+            labels_by_name = _chat_public_label_map(
+                raw_local_models, local.get("model_answers"), None, local.get("errors")
+            )
             return ChatResponse(
                 reply=reply,
-                models_used=public_model_labels([
-                    name for name in local.get("models_used", [])
-                    if isinstance(name, str) and name
-                ]),
-                model_answers=_model_answers(local.get("model_answers")),
+                models_used=[_public_label(name, labels_by_name) for name in raw_local_models],
+                model_answers=_model_answers(local.get("model_answers"), labels_by_name),
                 synthesis_model=None,
-                errors=[],
+                errors=sanitize_provider_errors(local.get("errors", []), labels_by_name),
                 mode=local.get("mode") if isinstance(local.get("mode"), str) else "local_instant",
                 note=local.get("note") if isinstance(local.get("note"), str) else None,
             )
@@ -279,22 +352,30 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
     if not reply:
         raise HTTPException(status_code=502, detail="NEXUS CORE zwrócił pustą odpowiedź.")
     raw_models_used = [
-        name for name in result.get("models_used", []) if isinstance(name, str) and name
+        name for name in result.get("models_used", [])
+        if isinstance(name, str) and name.strip()
     ]
-    models_used = public_model_labels(raw_models_used)
-    synthesis = result.get("synthesis_model")
-    if isinstance(synthesis, str) and synthesis:
-        synthesis = public_model_labels([synthesis])[0]
-    else:
-        synthesis = None
+    raw_synthesis = result.get("synthesis_model")
+    labels_by_name = _chat_public_label_map(
+        raw_models_used,
+        result.get("model_answers"),
+        raw_synthesis,
+        result.get("errors", []),
+    )
+    models_used = [_public_label(name, labels_by_name) for name in raw_models_used]
+    synthesis = (
+        _public_label(raw_synthesis, labels_by_name)
+        if isinstance(raw_synthesis, str) and raw_synthesis.strip()
+        else None
+    )
     mode = result.get("mode")
     note = result.get("note")
     return ChatResponse(
         reply=reply,
         models_used=models_used,
-        model_answers=_model_answers(result.get("model_answers")),
+        model_answers=_model_answers(result.get("model_answers"), labels_by_name),
         synthesis_model=synthesis,
-        errors=sanitize_provider_errors(result.get("errors", [])),
+        errors=sanitize_provider_errors(result.get("errors", []), labels_by_name),
         mode=mode if isinstance(mode, str) else None,
         note=note if isinstance(note, str) else None,
     )

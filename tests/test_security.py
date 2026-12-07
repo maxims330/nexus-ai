@@ -149,8 +149,8 @@ class SecurityTests(unittest.TestCase):
                     "answer": "Odpowiedź testowa",
                     "models_used": ["https://api.groq.com", "GROQ_API_KEY"],
                     "model_answers": [
-                        {"model": "https://api.groq.com", "answer": "Odpowiedź testowa"},
                         {"model": "GROQ_API_KEY", "answer": "Druga odpowiedź"},
+                        {"model": "https://api.groq.com", "answer": "Odpowiedź testowa"},
                         {"model": " ", "answer": "Pusta etykieta"},
                     ],
                     "synthesis_model": "sk-abcdef123456789",
@@ -182,7 +182,7 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(len(payload["errors"]), 3)
         self.assertEqual(payload["models_used"], ["provider-1", "provider-2"])
         self.assertEqual([item["model"] for item in payload["model_answers"]], ["provider-1", "provider-2"])
-        self.assertEqual(payload["synthesis_model"], "provider-1")
+        self.assertEqual(payload["synthesis_model"], "provider-3")
         self.assertEqual(payload["errors"][0]["model"], "provider-1")
         self.assertEqual(payload["errors"][0]["fallback_model"], "provider-2")
         self.assertEqual(payload["errors"][1]["model"], "provider-2")
