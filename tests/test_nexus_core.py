@@ -399,6 +399,10 @@ class NexusCoreTests(unittest.TestCase):
             return "Odpowiedź " + provider.name
 
         core._chat_completion = fake_chat
+        knobs = core._quality_knobs("precise", len(core.providers))
+        self.assertEqual(knobs["soft_deadline"], 32)
+        self.assertEqual(knobs["min_answers"], 3)
+        self.assertEqual(knobs["race_size"], 3)
         result = asyncio.run(core.answer("Pytanie dokładne", quality="precise"))
         self.assertEqual(result["answer"], "Synteza z kilku modeli")
         self.assertEqual(result["mode"], "precise_synthesize")

@@ -734,7 +734,9 @@ class NexusCore:
                 "min_answers": min(3, race),
                 "extra_wait": 2.0,
                 "hedge_delay": 0.0,
-                "soft_deadline": 18,
+                # Groq/Cloudflare free endpoints can exceed 18s; precise mode
+                # intentionally waits longer so slower independent answers can join.
+                "soft_deadline": 32,
             }
         return {
             "quality": "fast",
