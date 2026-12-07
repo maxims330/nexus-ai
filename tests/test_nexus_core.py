@@ -272,6 +272,47 @@ class NexusCoreTests(unittest.TestCase):
         self.assertEqual(result["answer"], "Z backupu")
         self.assertEqual(result["models_used"], ["backup"])
 
+    def test_all_providers_in_cooldown_skips_every_provider_call(self):
+        core = NexusCore(
+            [self.provider("first"), self.provider("second")],
+            race_size=2,
+            cache_ttl_seconds=0,
+        )
+        _mark_rate_limited("first", 45)
+        _mark_rate_limited("second", 45)
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            return "Nie powinno zostać wywołane"
+
+        core._chat_completion = fake_chat
+        with self.assertRaises(NexusCoreError) as error:
+            asyncio.run(core.answer("Pytanie"))
+        self.assertEqual(calls, [])
+        self.assertIn("cooldown active", str(error.exception))
+
+    def test_backup_wave_never_retries_a_provider_already_in_cooldown(self):
+        core = NexusCore(
+            [self.provider("primary"), self.provider("cooling-backup")],
+            race_size=1,
+            cache_ttl_seconds=0,
+        )
+        _mark_rate_limited("cooling-backup", 45)
+        calls = []
+
+        def fake_chat(provider, messages, max_tokens):
+            calls.append(provider.name)
+            _mark_rate_limited(provider.name, 45)
+            raise NexusCoreError(provider.name + " returned HTTP 429")
+
+        core._chat_completion = fake_chat
+        with self.assertRaises(NexusCoreError):
+            asyncio.run(core.answer("Pytanie"))
+        self.assertEqual(calls, ["primary"])
+        self.assertFalse(_is_available("primary"))
+        self.assertFalse(_is_available("cooling-backup"))
+
     def test_http_429_marks_cooldown_without_retry(self):
         core = NexusCore([self.provider("groq")], cooldown_seconds=45)
         attempts = {"count": 0}

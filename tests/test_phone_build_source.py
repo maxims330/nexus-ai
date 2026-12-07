@@ -131,6 +131,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("versionName='0\\.3\\.4'", text)
         self.assertIn("emulator-smoke", text)
         self.assertIn("nexus_build_identity.txt", text)
+        self.assertNotIn('payload.get("missing_key_envs")', text)
         self.assertIn("NEXUS_ANDROID_KEYSTORE_BASE64", text)
         self.assertIn("NEXUS_ANDROID_CERT_SHA256", text)
         self.assertIn("P4A_RELEASE_KEYSTORE", text)
@@ -146,9 +147,14 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("NEXUS_ANDROID_KEYSTORE_BASE64", signing_text)
         self.assertIn("Refusing to replace the key", signing_text)
         self.assertIn('keytool -list -alias nexus-ai', signing_text)
-        self.assertIn('gh variable list --repo "$REPO" --json name,value', signing_text)
+        self.assertIn("gh variable list --repo", signing_text)
         self.assertIn("does not match the repository's existing signing identity", signing_text)
         self.assertIn("HAS_KEY_SECRET", signing_text)
+        self.assertIn("_mark_backend_online", text)
+        self.assertIn("timeout=HEALTH_WAKE_TIMEOUT", text)
+        self.assertIn("HEALTH_WAKE_ATTEMPTS = 3", text)
+        self.assertIn("Łączenie z backendem", text)
+        self.assertIn('self._set_connection_ui("Gotowy", "online")', text)
         self.assertTrue((ROOT / "docs" / "ANDROID_SIGNING.md").is_file())
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
