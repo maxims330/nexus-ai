@@ -45,7 +45,7 @@ class FakeNexusCore:
 
 
 class BoomCore:
-    async def answer(self, question, *, context="", instructions="", quality="fast"):
+    async def answer(self, question, *, context="", instructions="", quality="fast", cancel_event=None):
         raise NexusCoreError("provider body gsk_supersecretvalue")
 
 
@@ -54,7 +54,7 @@ class SlowCore:
         self.started = asyncio.Event()
         self.cancelled = False
 
-    async def answer(self, question, *, context="", instructions="", quality="fast"):
+    async def answer(self, question, *, context="", instructions="", quality="fast", cancel_event=None):
         self.started.set()
         try:
             await asyncio.sleep(30)
