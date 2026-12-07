@@ -1810,9 +1810,17 @@ class NexusApp(App):
         for conv in self.conversations:
             title = conv.get("title") or "Rozmowa"
             count = len(conv.get("messages") or [])
-            row = BoxLayout(size_hint_y=None, height="52dp", spacing=8)
+            messages = conv.get("messages") or []
+            last_message = messages[-1] if messages else {}
+            preview = str(last_message.get("content") or "Pusta rozmowa").replace("\\n", " ").strip()
+            if len(preview) > 74:
+                preview = preview[:71].rstrip() + "…"
+            updated = conv.get("updated_at") or 0
+            date_label = time.strftime("%d.%m.%Y · %H:%M", time.localtime(updated)) if updated else "Bez daty"
+            row = BoxLayout(size_hint_y=None, height=dp(76), spacing=dp(8), padding=(dp(8), dp(6)))
+            card = BoxLayout(orientation="vertical", spacing=dp(3))
             open_btn = Button(
-                text="{} · {} wiad.".format(title[:36], count),
+                text=title[:42],
                 background_normal="",
                 background_down="",
                 background_color=C_PANEL_HI,
@@ -1822,34 +1830,44 @@ class NexusApp(App):
                 font_size="14sp",
                 shorten=True,
                 text_size=(None, None),
+                size_hint_y=None,
+                height=dp(28),
             )
             open_btn.bind(
-                size=lambda btn, _sz: setattr(
-                    btn, "text_size", (btn.width - dp(12), btn.height)
-                )
+                size=lambda btn, _sz: setattr(btn, "text_size", (btn.width - dp(12), btn.height))
             )
             cid = conv.get("id")
             open_btn.bind(
-                on_release=lambda _btn, conversation_id=cid: self.switch_conversation(
-                    conversation_id
-                )
+                on_release=lambda _btn, conversation_id=cid: self.switch_conversation(conversation_id)
             )
+            details = Label(
+                text="{}  ·  {} wiad.  ·  {}".format(preview, count, date_label),
+                color=C_MUTED,
+                font_size="10sp",
+                halign="left",
+                valign="middle",
+                shorten=True,
+                text_size=(None, None),
+                size_hint_y=None,
+                height=dp(24),
+            )
+            details.bind(size=lambda label, _sz: setattr(label, "text_size", (label.width, label.height)))
+            card.add_widget(open_btn)
+            card.add_widget(details)
             del_btn = Button(
                 text="Usuń",
                 size_hint_x=None,
-                width="76dp",
+                width=dp(64),
                 background_normal="",
                 background_down="",
                 background_color=(0.20, 0.11, 0.30, 1),
                 color=C_TEXT,
-                font_size="13sp",
+                font_size="12sp",
             )
             del_btn.bind(
-                on_release=lambda _btn, conversation_id=cid: self.confirm_delete_conversation(
-                    conversation_id
-                )
+                on_release=lambda _btn, conversation_id=cid: self.confirm_delete_conversation(conversation_id)
             )
-            row.add_widget(open_btn)
+            row.add_widget(card)
             row.add_widget(del_btn)
             container.add_widget(row)
         self.sm.current = "history"
