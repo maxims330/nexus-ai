@@ -15,6 +15,7 @@ on:
       - "buildozer.spec"
       - "android/**"
       - "scripts/sync_phone_zip.py"
+      - "scripts/emulator_ui_smoke.py"
       - ".github/workflows/build-apk.yml"
   pull_request:
     paths:
@@ -23,6 +24,7 @@ on:
       - "buildozer.spec"
       - "android/**"
       - "scripts/sync_phone_zip.py"
+      - "scripts/emulator_ui_smoke.py"
       - ".github/workflows/build-apk.yml"
 
 jobs:
@@ -465,6 +467,9 @@ jobs:
           adb pull /sdcard/nexus-window.xml nexus-window.xml >/dev/null
           echo "Emulator launch smoke OK (pid=$PID; foreground activity and rendered surface verified)"
 
+          # Exercise real Android controls and wait for local + remote chat completion.
+          python3 scripts/emulator_ui_smoke.py 2>&1 | tee emulator_interaction_test.txt
+
       - name: Upload emulator log
         if: always()
         uses: actions/upload-artifact@v4
@@ -476,5 +481,6 @@ jobs:
             nexus-window.xml
             activity_state.txt
             window_state.txt
+            emulator_interaction_test.txt
           if-no-files-found: ignore
           retention-days: 7
