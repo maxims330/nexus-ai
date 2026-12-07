@@ -415,24 +415,17 @@ KV = r"""
     text_size: self.size
 
 <ChatBubble>:
+    # Plain, full-width conversation text. No message cards or speech bubbles.
     size_hint_y: None
-    size_hint_x: 0.90 if self.role == "user" else 0.96
+    size_hint_x: 1
     markup: True
-    height: max(self.texture_size[1] + (dp(24) if self.role == "user" else dp(14)), dp(34))
-    text_size: self.width - (dp(28) if self.role == "user" else dp(8)), None
-    padding: (dp(14), dp(12)) if self.role == "user" else (dp(2), dp(7))
+    height: max(self.texture_size[1] + dp(8), dp(28))
+    text_size: self.width - dp(4), None
+    padding: 0, dp(4)
     halign: "left"
     valign: "middle"
-    color: app.c_text
+    color: app.c_accent if self.role == "user" else app.c_text
     font_size: app.bubble_font
-    pos_hint: {"right": 1} if self.role == "user" else {"x": 0}
-    canvas.before:
-        Color:
-            rgba: app.c_user if self.role == "user" else app.c_bg
-        RoundedRectangle:
-            pos: self.pos
-            size: self.size
-            radius: [dp(18), dp(18), dp(5), dp(18)]
 
 <SplashScreen>:
     name: "splash"
