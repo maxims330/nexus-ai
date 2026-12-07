@@ -415,11 +415,11 @@ KV = r"""
 
 <ChatBubble>:
     size_hint_y: None
-    size_hint_x: 0.88
+    size_hint_x: 0.90 if self.role == "user" else 0.96
     markup: True
-    height: max(self.texture_size[1] + dp(24), dp(36))
-    text_size: self.width - dp(28), None
-    padding: dp(14), dp(12)
+    height: max(self.texture_size[1] + (dp(24) if self.role == "user" else dp(14)), dp(34))
+    text_size: self.width - (dp(28) if self.role == "user" else dp(8)), None
+    padding: (dp(14), dp(12)) if self.role == "user" else (dp(2), dp(7))
     halign: "left"
     valign: "middle"
     color: app.c_text
@@ -427,11 +427,11 @@ KV = r"""
     pos_hint: {"right": 1} if self.role == "user" else {"x": 0}
     canvas.before:
         Color:
-            rgba: app.c_assist if self.role == "assistant" else app.c_user
+            rgba: app.c_user if self.role == "user" else app.c_bg
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(16), dp(16), dp(4), dp(16)] if self.role == "user" else [dp(16), dp(16), dp(16), dp(4)]
+            radius: [dp(18), dp(18), dp(5), dp(18)]
 
 <SplashScreen>:
     name: "splash"
@@ -1933,12 +1933,9 @@ class NexusApp(App):
         messages = self.active.get("messages") or []
         if not messages:
             self.add_bubble(
-                "Cześć — jestem {}, Twój darmowy asystent AI.\n\n"
-                "Pytaj o cokolwiek. Lokalne komendy (czas, math, limity, diag) "
-                "działają od razu bez quota. Resztę ogarnia hedged free models.\n\n"
-                "· Ponów · Kopiuj · Edytuj · Stop — jak w klasycznym czacie AI.".format(
-                    name
-                ),
+                "[b]Cześć. Jestem {}.[/b]\\n\\n"
+                "W czym mogę Ci dzisiaj pomóc? Możesz zapytać o cokolwiek, "
+                "a ja zajmę się resztą.".format(name),
                 "assistant",
             )
             if self.settings.get("show_suggestions", True):
@@ -1959,23 +1956,50 @@ class NexusApp(App):
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
     def _add_suggestion_row(self):
-        grid = BoxLayout(orientation="vertical", size_hint_y=None, height="92dp", spacing=8)
-        prompts = list(SUGGESTION_PROMPTS)
-        for i in range(0, len(prompts), 2):
-            row = BoxLayout(size_hint_y=None, height="42dp", spacing=8)
-            for prompt in prompts[i:i + 2]:
-                btn = Button(
-                    text=prompt,
-                    background_normal="",
-                    background_down="",
-                    background_color=C_PANEL_HI,
-                    color=C_TEXT,
-                    font_size="12sp",
-                )
-                btn.bind(on_release=lambda _b, p=prompt: self._use_suggestion(p))
-                row.add_widget(btn)
-            grid.add_widget(row)
-        self.chat_screen.ids.messages.add_widget(grid)
+        # Compact, horizontally scrolling prompt chips instead of a grid of
+        # square desktop-style buttons.
+        scroll = ScrollView(
+            size_hint_y=None,
+            height=dp(42),
+            do_scroll_x=True,
+            do_scroll_y=False,
+            bar_width=0,
+            scroll_type=["content"],
+        )
+        row = BoxLayout(
+            orientation="horizontal",
+            size_hint=(None, None),
+            height=dp(38),
+            spacing=dp(8),
+        )
+        row.bind(minimum_width=row.setter("width"))
+        for prompt in SUGGESTION_PROMPTS:
+            btn = Button(
+                text=prompt,
+                size_hint=(None, None),
+                size=(dp(126), dp(36)),
+                background_normal="",
+                background_down="",
+                background_color=(0, 0, 0, 0),
+                color=C_TEXT,
+                font_size="11sp",
+            )
+            def draw_chip(widget, *_args):
+                widget.canvas.before.clear()
+                with widget.canvas.before:
+                    Color(*C_LINE)
+                    RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(18)])
+                    Color(*C_PANEL_HI)
+                    RoundedRectangle(
+                        pos=(widget.x + dp(1), widget.y + dp(1)),
+                        size=(widget.width - dp(2), widget.height - dp(2)),
+                        radius=[dp(17)],
+                    )
+            btn.bind(pos=draw_chip, size=draw_chip)
+            btn.bind(on_release=lambda _b, p=prompt: self._use_suggestion(p))
+            row.add_widget(btn)
+        scroll.add_widget(row)
+        self.chat_screen.ids.messages.add_widget(scroll)
 
     def _use_suggestion(self, prompt):
         if self.request_in_progress:
