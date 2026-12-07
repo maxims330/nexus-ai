@@ -731,7 +731,7 @@ class NexusCore:
             return {
                 "quality": "precise",
                 "race_size": race,
-                "min_answers": min(3, race),
+                "min_answers": min(2, race),
                 "extra_wait": 2.0,
                 "hedge_delay": 0.0,
                 # Groq/Cloudflare free endpoints can exceed 18s; precise mode
