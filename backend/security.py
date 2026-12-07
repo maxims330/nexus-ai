@@ -134,6 +134,9 @@ _SECRET_LIKE_MODEL_RE = re.compile(
     r"(?i)(?:^sk-[a-z0-9_-]{8,}$|^gsk_[a-z0-9_-]{8,}$|"
     r"bearer\s|api[_-]?key|access[_-]?token|secret)"
 )
+_HOST_LIKE_MODEL_RE = re.compile(
+    r"(?i)^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$"
+)
 
 
 def public_model_labels(names: List[str]) -> List[str]:
@@ -149,6 +152,7 @@ def public_model_labels(names: List[str]) -> List[str]:
         safe = bool(value) and len(value) <= 64
         safe = safe and _PUBLIC_MODEL_LABEL_RE.fullmatch(value) is not None
         safe = safe and not _SECRET_LIKE_MODEL_RE.search(value)
+        safe = safe and not _HOST_LIKE_MODEL_RE.fullmatch(value)
         safe = safe and "://" not in value and "//" not in value and "=" not in value
         safe = safe and ("@" not in value or value.startswith("@cf/"))
         labels.append(value if safe else "provider-{}".format(index + 1))
