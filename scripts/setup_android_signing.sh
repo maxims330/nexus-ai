@@ -25,13 +25,10 @@ HAS_KEY_SECRET=false
 if printf '%s\n' "$EXISTING_SECRETS" | grep -Fxq "NEXUS_ANDROID_KEYSTORE_BASE64"; then
   HAS_KEY_SECRET=true
 fi
-EXISTING_CERT_SHA=""
-if gh variable get NEXUS_ANDROID_CERT_SHA256 --repo "$REPO" --json value --jq '.value' >/dev/null 2>&1; then
-  EXISTING_CERT_SHA="$(gh variable get NEXUS_ANDROID_CERT_SHA256 --repo "$REPO" --json value --jq '.value')" || {
-    echo "Could not read the existing certificate fingerprint; refusing to continue." >&2
-    exit 1
-  }
-fi
+EXISTING_CERT_SHA="$(gh variable list --repo "$REPO" --json name,value --jq '.[] | select(.name == "NEXUS_ANDROID_CERT_SHA256") | .value')" || {
+  echo "Could not read existing GitHub Actions variables; refusing to continue." >&2
+  exit 1
+}
 if [ "$HAS_KEY_SECRET" = true ] && [ -z "$EXISTING_CERT_SHA" ]; then
   echo "The repository has a signing key secret but no certificate fingerprint." >&2
   echo "Restore the matching fingerprint or verify the original key manually. Refusing to overwrite it." >&2
