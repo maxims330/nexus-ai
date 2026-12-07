@@ -597,5 +597,73 @@ class NexusCoreTests(unittest.TestCase):
             server.server_close()
 
 
+    def test_soft_deadline_returns_without_waiting_for_blocked_provider(self):
+        import time as time_mod
+
+        core = NexusCore(
+            [self.provider("a-primary"), self.provider("b-backup")],
+            race_size=1,
+            hedge_delay_seconds=5,
+            cache_ttl_seconds=0,
+        )
+        called = []
+
+        def fake_chat(provider, messages, max_tokens):
+            called.append(provider.name)
+            time_mod.sleep(0.6)
+            return "Za późno"
+
+        core._chat_completion = fake_chat
+        started = time_mod.monotonic()
+        answers, errors, raced = core._collect_parallel_answers_sync(
+            [{"role": "user", "content": "deadline test"}],
+            race_size=1,
+            soft_deadline=0.15,
+            hedge_delay=5,
+        )
+        elapsed = time_mod.monotonic() - started
+
+        self.assertEqual(answers, [])
+        self.assertEqual(raced, ["a-primary"])
+        self.assertEqual(called, ["a-primary"])
+        self.assertTrue(any("soft-deadline skip" in item["error"] for item in errors))
+        self.assertLess(elapsed, 0.4)
+
+    def test_backup_wave_uses_remaining_request_deadline_budget(self):
+        import time as time_mod
+
+        core = NexusCore(
+            [self.provider("a-primary"), self.provider("b-backup")],
+            race_size=1,
+            hedge_delay_seconds=5,
+            cache_ttl_seconds=0,
+        )
+        called = []
+
+        def fake_chat(provider, messages, max_tokens):
+            called.append(provider.name)
+            if provider.name == "a-primary":
+                time_mod.sleep(0.12)
+                raise NexusCoreError("primary unavailable")
+            time_mod.sleep(0.6)
+            return "Za późno z backupu"
+
+        core._chat_completion = fake_chat
+        started = time_mod.monotonic()
+        answers, errors, raced = core._collect_parallel_answers_sync(
+            [{"role": "user", "content": "shared budget test"}],
+            race_size=1,
+            soft_deadline=0.22,
+            hedge_delay=5,
+        )
+        elapsed = time_mod.monotonic() - started
+
+        self.assertEqual(answers, [])
+        self.assertEqual(raced, ["a-primary", "b-backup"])
+        self.assertEqual(called, ["a-primary", "b-backup"])
+        self.assertTrue(any("soft-deadline skip" in item["error"] for item in errors))
+        self.assertLess(elapsed, 0.42)
+
+
 if __name__ == "__main__":
     unittest.main()
