@@ -119,6 +119,35 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(capabilities.json()["free_models"][-1], "@cf/zai-org/glm-4.7-flash")
         self.assertEqual(health.json()["models"][0], "provider-1")
 
+    def test_chat_redacts_untrusted_model_labels_from_public_response(self):
+        class HostileNexusCore:
+            async def answer(self, question, *, context="", instructions="", quality="fast"):
+                return {
+                    "answer": "Odpowiedź testowa",
+                    "models_used": ["https://api.groq.com", "GROQ_API_KEY"],
+                    "model_answers": [
+                        {"model": "https://api.groq.com", "answer": "Odpowiedź testowa"}
+                    ],
+                    "synthesis_model": "sk-abcdef123456789",
+                    "errors": [{
+                        "model": "https://api.groq.com",
+                        "error": "https://api.groq.com returned HTTP 429",
+                        "fallback_model": "GROQ_API_KEY",
+                    }],
+                }
+
+        with patch("backend.app.get_nexus_core", return_value=HostileNexusCore()):
+            response = self.client.post("/chat", json={"message": "ping"})
+        self.assertEqual(response.status_code, 200)
+        for forbidden in ("https://api.groq.com", "GROQ_API_KEY", "sk-abcdef123456789"):
+            self.assertNotIn(forbidden, response.text)
+        payload = response.json()
+        self.assertEqual(payload["models_used"], ["provider-1", "provider-1"])
+        self.assertEqual(payload["model_answers"][0]["model"], "provider-1")
+        self.assertEqual(payload["synthesis_model"], "provider-1")
+        self.assertEqual(payload["errors"][0]["model"], "provider-1")
+        self.assertEqual(payload["errors"][0]["fallback_model"], "provider-1")
+
     def test_model_pool_status_lists_names_without_secrets(self):
         from backend.security import model_pool_status
 

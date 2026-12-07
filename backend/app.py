@@ -17,6 +17,7 @@ from backend.security import (
     enforce_rate_limit,
     model_pool_status,
     models_configured,
+    public_model_labels,
     rate_limit_per_minute,
 )
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
@@ -59,10 +60,14 @@ def sanitize_provider_errors(errors: list) -> list[dict]:
         error = item.get("error")
         if not isinstance(model, str) or not isinstance(error, str):
             continue
-        entry = {"model": model[:64], "error": redact_text(error)[:300]}
+        public_model = public_model_labels([model])[0]
+        safe_error = redact_text(error)
+        if model:
+            safe_error = safe_error.replace(model, public_model)
+        entry = {"model": public_model, "error": safe_error[:300]}
         fallback = item.get("fallback_model")
         if isinstance(fallback, str) and fallback.strip():
-            entry["fallback_model"] = fallback.strip()[:64]
+            entry["fallback_model"] = public_model_labels([fallback.strip()])[0]
         cleaned.append(entry)
     return cleaned
 
@@ -177,7 +182,7 @@ def _model_answers(raw) -> list[dict]:
         model = item.get("model")
         answer = item.get("answer")
         if isinstance(model, str) and isinstance(answer, str) and model and answer.strip():
-            answers.append({"model": model[:64], "answer": answer[:8000]})
+            answers.append({"model": public_model_labels([model])[0], "answer": answer[:8000]})
     return answers
 
 
@@ -199,11 +204,10 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
         if reply:
             return ChatResponse(
                 reply=reply,
-                models_used=[
-                    name[:64]
-                    for name in local.get("models_used", [])
+                models_used=public_model_labels([
+                    name for name in local.get("models_used", [])
                     if isinstance(name, str) and name
-                ],
+                ]),
                 model_answers=_model_answers(local.get("model_answers")),
                 synthesis_model=None,
                 errors=[],
@@ -258,11 +262,14 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
     reply = (result.get("answer") or "").strip()
     if not reply:
         raise HTTPException(status_code=502, detail="NEXUS CORE zwrócił pustą odpowiedź.")
-    models_used = [
-        name[:64] for name in result.get("models_used", []) if isinstance(name, str) and name
+    raw_models_used = [
+        name for name in result.get("models_used", []) if isinstance(name, str) and name
     ]
+    models_used = public_model_labels(raw_models_used)
     synthesis = result.get("synthesis_model")
-    if synthesis is not None and not isinstance(synthesis, str):
+    if isinstance(synthesis, str) and synthesis:
+        synthesis = public_model_labels([synthesis])[0]
+    else:
         synthesis = None
     mode = result.get("mode")
     note = result.get("note")
