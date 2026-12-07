@@ -15,12 +15,26 @@ command -v keytool >/dev/null || { echo "keytool is required (use GitHub Codespa
 command -v gh >/dev/null || { echo "GitHub CLI (gh) is required." >&2; exit 1; }
 gh auth status >/dev/null
 
+if [ ! -e "$KEYSTORE" ]; then
+  # Never rotate the signing identity just because a new Codespace lacks the
+  # local backup. Repository secrets are write-only, so only check their names.
+  EXISTING_SECRETS="$(gh secret list --repo "$REPO" --json name --jq '.[].name')" || {
+    echo "Could not verify existing GitHub signing secrets; refusing to create a new key." >&2
+    exit 1
+  }
+  if printf '%s\n' "$EXISTING_SECRETS" | grep -Fxq "NEXUS_ANDROID_KEYSTORE_BASE64"; then
+    echo "An existing NEXUS signing key is stored in GitHub, but its local backup is missing." >&2
+    echo "Restore the original nexus-ai-release.p12 backup before continuing. Refusing to replace the key." >&2
+    exit 1
+  fi
+fi
+
 if [ -e "$KEYSTORE" ]; then
   echo "Found the existing NEXUS signing key. It will be reused, not replaced."
   read -r -s -p "Enter its keystore password: " PASSWORD
   printf '\n'
   export NEXUS_KEYSTORE_PASSWORD="$PASSWORD"
-  keytool -list -keystore "$KEYSTORE" -storepass:env NEXUS_KEYSTORE_PASSWORD >/dev/null
+  keytool -list -alias nexus-ai -keystore "$KEYSTORE" -storepass:env NEXUS_KEYSTORE_PASSWORD >/dev/null
 else
   read -r -s -p "Create a strong keystore password (minimum 12 characters): " PASSWORD
   printf '\n'

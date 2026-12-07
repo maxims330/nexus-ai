@@ -141,6 +141,11 @@ class PhoneBuildSourceTests(unittest.TestCase):
         signing_script = ROOT / "scripts" / "setup_android_signing.sh"
         self.assertTrue(signing_script.is_file())
         subprocess.run(["bash", "-n", str(signing_script)], check=True)
+        signing_text = signing_script.read_text(encoding="utf-8")
+        self.assertIn('gh secret list --repo "$REPO" --json name', signing_text)
+        self.assertIn("NEXUS_ANDROID_KEYSTORE_BASE64", signing_text)
+        self.assertIn("Refusing to replace the key", signing_text)
+        self.assertIn('keytool -list -alias nexus-ai', signing_text)
         self.assertTrue((ROOT / "docs" / "ANDROID_SIGNING.md").is_file())
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
