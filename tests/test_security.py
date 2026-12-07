@@ -149,7 +149,8 @@ class SecurityTests(unittest.TestCase):
                     "answer": "Odpowiedź testowa",
                     "models_used": ["https://api.groq.com", "GROQ_API_KEY"],
                     "model_answers": [
-                        {"model": "https://api.groq.com", "answer": "Odpowiedź testowa"}
+                        {"model": "https://api.groq.com", "answer": "Odpowiedź testowa"},
+                        {"model": "GROQ_API_KEY", "answer": "Druga odpowiedź"},
                     ],
                     "synthesis_model": "sk-abcdef123456789",
                     "errors": [
@@ -159,9 +160,14 @@ class SecurityTests(unittest.TestCase):
                             "fallback_model": "GROQ_API_KEY",
                         },
                         {
+                            "model": "GROQ_API_KEY",
+                            "error": "GROQ_API_KEY missing; request to https://api.groq.com failed",
+                        },
+                        {
                             "model": "openai/gpt-oss-20b",
                             "error": "request to https://api.groq.com failed; GROQ_API_KEY missing",
                         },
+                        {"model": "", "error": "empty model should be discarded"},
                     ],
                 }
 
@@ -171,14 +177,16 @@ class SecurityTests(unittest.TestCase):
         for forbidden in ("https://api.groq.com", "GROQ_API_KEY", "sk-abcdef123456789"):
             self.assertNotIn(forbidden, response.text)
         payload = response.json()
+        self.assertEqual(len(payload["errors"]), 3)
         self.assertEqual(payload["models_used"], ["provider-1", "provider-2"])
-        self.assertEqual(payload["model_answers"][0]["model"], "provider-1")
+        self.assertEqual([item["model"] for item in payload["model_answers"]], ["provider-1", "provider-2"])
         self.assertEqual(payload["synthesis_model"], "provider-1")
         self.assertEqual(payload["errors"][0]["model"], "provider-1")
-        self.assertEqual(payload["errors"][0]["fallback_model"], "provider-1")
-        self.assertEqual(payload["errors"][1]["model"], "openai/gpt-oss-20b")
-        self.assertNotIn("api.groq.com", payload["errors"][1]["error"])
-        self.assertNotIn("GROQ_API_KEY", payload["errors"][1]["error"])
+        self.assertEqual(payload["errors"][0]["fallback_model"], "provider-2")
+        self.assertEqual(payload["errors"][1]["model"], "provider-2")
+        self.assertEqual(payload["errors"][2]["model"], "openai/gpt-oss-20b")
+        self.assertNotIn("api.groq.com", payload["errors"][2]["error"])
+        self.assertNotIn("GROQ_API_KEY", payload["errors"][2]["error"])
 
     def test_model_pool_status_lists_names_without_secrets(self):
         from backend.security import model_pool_status
