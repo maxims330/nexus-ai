@@ -577,7 +577,7 @@ class NexusCoreTests(unittest.TestCase):
 
         core._chat_completion = fake_chat
         knobs = core._quality_knobs("precise", len(core.providers))
-        self.assertEqual(knobs["soft_deadline"], 70)
+        self.assertEqual(knobs["soft_deadline"], 80)
         self.assertEqual(knobs["min_answers"], 2)
         self.assertEqual(knobs["race_size"], 3)
         result = asyncio.run(core.answer("Pytanie dokładne", quality="precise"))
