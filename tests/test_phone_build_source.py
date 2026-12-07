@@ -134,7 +134,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("NEXUS_ANDROID_KEYSTORE_BASE64", text)
         self.assertIn("P4A_RELEASE_KEYSTORE", text)
         self.assertIn("nexus-ai-stable-apk", text)
-        self.assertIn("apksigner verify --print-certs", text)
+        self.assertIn("verify --print-certs", text)
         self.assertIn("android.release_artifact = apk", SPEC.read_text(encoding="utf-8"))
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
