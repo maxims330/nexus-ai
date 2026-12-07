@@ -516,8 +516,9 @@ class NexusCore:
                 return_when=FIRST_COMPLETED,
             )
             if not done:
-                if answers:
-                    break
+                # A fast first answer is not enough in precise mode. Keep
+                # waiting for the remaining parallel providers until min_ready
+                # is reached or the hard request deadline expires.
                 continue
             for future in done:
                 provider = future_map[future]
