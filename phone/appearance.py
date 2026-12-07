@@ -2,6 +2,9 @@
 
 Pure Python on purpose: unit tests and the APK import this module without Kivy.
 ``THEME_PRESETS`` uses the ``c_*`` keys the client binds to in KV.
+
+Theme set restored from Nexus Noir (d77f135): Nexus Noir, Karmazyn, AMOLED,
+Laguna, Zorza, Jasny, Piasek — plus extra dark looks kept for choice.
 """
 from __future__ import annotations
 
@@ -32,27 +35,42 @@ def on_accent_color(rgba) -> tuple:
 DEFAULT_THEME = "Nexus Noir"
 DEFAULT_ACCENT = "theme"
 
-# name -> palette. "Nexus Noir" matches the presplash (#0B0A10): matte violet-black.
+# Ported from d77f135 THEMES (+ labels as display names).
 _PALETTES = {
     "Nexus Noir": dict(
         bg="#0B0A10", panel="#14121C", input="#171522", assist="#1C1928",
         user="#6E5CC4", accent="#6E5CC4", text="#F5F3FA", muted="#A89FBE",
         line="#2A2540", focus="#7EB6C9",
     ),
+    "Karmazyn": dict(
+        bg="#100C0E", panel="#1A1416", input="#1C1618", assist="#221C1E",
+        user="#8A4450", accent="#A85562", text="#F6F1F2", muted="#B3A4A6",
+        line="#3A2C30", focus="#C4A0A6",
+    ),
     "AMOLED": dict(
         bg="#000000", panel="#101014", input="#0C0C10", assist="#16161C",
         user="#5C4E92", accent="#7A6AAB", text="#F4F4F8", muted="#9A9AA6",
         line="#2A2A34", focus="#7EB6C9",
+    ),
+    "Laguna": dict(
+        bg="#0C1416", panel="#142022", input="#122022", assist="#1A2A2C",
+        user="#2A6568", accent="#3D7A76", text="#E7F3F2", muted="#8AABAA",
+        line="#243A3C", focus="#7EB6C9",
     ),
     "Zorza": dict(
         bg="#100E16", panel="#181622", input="#16141E", assist="#201C2C",
         user="#5C4E86", accent="#7A6AAB", text="#F3F0F8", muted="#A79FBA",
         line="#2C2840", focus="#7EB6C9",
     ),
-    "Laguna": dict(
-        bg="#0C1416", panel="#142022", input="#122022", assist="#1A2A2C",
-        user="#2A6568", accent="#3D7A76", text="#E7F3F2", muted="#8AABAA",
-        line="#243A3C", focus="#7EB6C9",
+    "Jasny": dict(
+        bg="#F6F4F8", panel="#FFFFFF", input="#E8E4F0", assist="#EFEDF3",
+        user="#E4DDF4", accent="#5C4E92", text="#1C1824", muted="#5E5870",
+        line="#DDD8E6", focus="#3E6E80",
+    ),
+    "Piasek": dict(
+        bg="#F3EDE4", panel="#FFF9F2", input="#EADFC8", assist="#F0E6D8",
+        user="#E7D3C0", accent="#8C5A3C", text="#2A2118", muted="#6E5E50",
+        line="#E0D4C4", focus="#5E6E68",
     ),
 }
 
@@ -88,6 +106,26 @@ def _preset(p: dict) -> dict:
 
 
 NOIR_PRESETS = {name: _preset(p) for name, p in _PALETTES.items()}
+
+# Legacy display name from earlier builds → Karmazyn.
+THEME_ALIASES = {
+    "Crimson Night": "Karmazyn",
+    "crimson": "Karmazyn",
+    "noir": "Nexus Noir",
+    "light": "Jasny",
+    "sand": "Piasek",
+    "lagoon": "Laguna",
+    "aurora": "Zorza",
+    "amoled": "AMOLED",
+}
+
+
+def canonicalize_theme(name: str) -> str:
+    if not isinstance(name, str) or not name:
+        return DEFAULT_THEME
+    if name in NOIR_PRESETS:
+        return name
+    return THEME_ALIASES.get(name, name)
 
 
 def with_accent(colors: dict, accent_id: str) -> dict:

@@ -11,7 +11,11 @@ import operator
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
-from zoneinfo import ZoneInfo
+
+try:
+    from zoneinfo import ZoneInfo as _ZoneInfo
+except Exception:  # pragma: no cover - broken/missing zoneinfo on some APKs
+    _ZoneInfo = None
 
 _SOURCE = "local:instant"
 
@@ -120,10 +124,11 @@ def _safe_math(expression: str) -> Optional[str]:
 
 def _now_pl() -> datetime:
     """Poland wall-clock; fall back to device local tz when tzdata is missing (APK)."""
-    try:
-        return datetime.now(ZoneInfo("Europe/Warsaw"))
-    except Exception:
-        pass
+    if _ZoneInfo is not None:
+        try:
+            return datetime.now(_ZoneInfo("Europe/Warsaw"))
+        except Exception:
+            pass
     try:
         return datetime.now().astimezone()
     except Exception:

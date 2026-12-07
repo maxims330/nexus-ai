@@ -16,7 +16,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.3.3"', text)
+        self.assertIn('__version__ = "0.3.4"', text)
         self.assertIn("_normalize_settings", text)
         self.assertIn("softinput_mode", text)
         self.assertIn("nexus-ai-backend-4z66.onrender.com", text)
@@ -25,6 +25,19 @@ class PhoneBuildSourceTests(unittest.TestCase):
         # persist() must rebind self.active after copying conversations
         self.assertIn('self.active = rebound', text)
         self.assertIn("softinput_mode = \"below_target\"", text)
+        # 0.3.3 crash: Window import must stay deferred to on_start, not module top.
+        self.assertNotRegex(
+            text,
+            r"(?m)^(from kivy\.core\.window import Window|import kivy\.core\.window)\s*$",
+        )
+        self.assertIn("_write_crash_log", text)
+        self.assertIn("_build_crash_screen", text)
+        self.assertIn("PersonalizeScreen", text)
+        self.assertIn("open_personalize", text)
+        self.assertIn("format_chat_text", text)
+        appearance = (ROOT / "phone" / "appearance.py").read_text(encoding="utf-8")
+        for name in ("Jasny", "Piasek", "Karmazyn"):
+            self.assertIn(name, appearance)
         self.assertIn("/chat/stream", text)
         self.assertIn("_request_stream", text)
         self.assertIn("cancel_generation", text)
@@ -36,7 +49,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("edit_last_user", text)
         self.assertIn("test_connection", text)
         self.assertIn("POŁĄCZENIE", text)
-        self.assertIn("ODPOWIEDZI AI", text)
+        self.assertIn("PERSONALIZACJA", text)
         self.assertIn("reset_ai_defaults", text)
         self.assertIn("_compose_instructions", text)
         self.assertIn("streaming_enabled", text)
@@ -75,8 +88,9 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = app.nexusai", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.3.3", text)
+        self.assertIn("version = 0.3.4", text)
         self.assertIn("tzdata", text)
+        self.assertIn("android.archs = arm64-v8a,x86_64", text)
         self.assertIn("icon.filename", text)
         self.assertIn("presplash.filename", text)
         self.assertIn("nexus_icon.png", text)
@@ -89,7 +103,8 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("cp -f phone/local_brain.py", text)
         self.assertIn("scripts/sync_phone_zip.py --check", text)
         self.assertIn("app.nexusai.nexusai", text)
-        self.assertIn("versionName='0\\.3\\.3'", text)
+        self.assertIn("versionName='0\\.3\\.4'", text)
+        self.assertIn("emulator-smoke", text)
         self.assertIn("nexus_build_identity.txt", text)
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):

@@ -64,25 +64,29 @@ class MigrationTests(unittest.TestCase):
         app.settings = dict(settings)
         return app
 
-    def test_old_crimson_default_moves_to_noir_once(self):
+    def test_old_crimson_default_moves_to_karmazyn(self):
         app = self._app({"theme": "Crimson Night", "assistant_name": "X"})
         self.phone.NexusApp._migrate_appearance(app)
-        self.assertEqual(app.settings["theme"], "Nexus Noir")
+        self.assertEqual(app.settings["theme"], "Karmazyn")
         self.assertEqual(app.settings["assistant_name"], "X")
-        self.assertEqual(app.settings["ui_rev"], 3)
-        # user later picks Crimson explicitly: migration must not undo it
-        app.settings["theme"] = "Crimson Night"
+        self.assertEqual(app.settings["ui_rev"], 4)
+        # explicit Karmazyn stays
+        app.settings["theme"] = "Karmazyn"
         self.phone.NexusApp._migrate_appearance(app)
-        self.assertEqual(app.settings["theme"], "Crimson Night")
+        self.assertEqual(app.settings["theme"], "Karmazyn")
 
     def test_invalid_values_fall_back(self):
-        app = self._app({"theme": "nope", "accent": "nope", "ui_rev": 3})
-        self.phone.NexusApp._migrate_appearance(app)  # already migrated: untouched
-        self.assertEqual(app.settings["theme"], "nope")
+        app = self._app({"theme": "nope", "accent": "nope", "ui_rev": 4})
+        self.phone.NexusApp._migrate_appearance(app)
+        self.assertEqual(app.settings["theme"], "Nexus Noir")
         app = self._app({"theme": "nope", "accent": "nope"})
         self.phone.NexusApp._migrate_appearance(app)
         self.assertEqual(app.settings["theme"], "Nexus Noir")
         self.assertEqual(app.settings["accent"], "theme")
+
+    def test_restored_noir_catalog_has_light_and_sand(self):
+        for name in ("Jasny", "Piasek", "Karmazyn"):
+            self.assertIn(name, appearance.NOIR_PRESETS)
 
     def test_bundled_fonts_exist(self):
         for name in ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "JetBrainsMono-Regular.ttf"):
