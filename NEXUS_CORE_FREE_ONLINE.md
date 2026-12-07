@@ -1,6 +1,6 @@
 # NEXUS CORE: darmowy silnik wielomodelowy online
 
-NEXUS CORE działa po stronie backendu, nie w APK. Trzyma pulę darmowych modeli. Domyślnie używa **hedged free path** (`quality=fast`): jeden szybki model, backup tylko gdy trzeba. Tryb **dokładny** (`quality=precise`) odpala kilka modeli równolegle i syntezuje najlepszą odpowiedź. Przekazuje historię rozmowy oraz osobowość asystenta.
+NEXUS CORE działa po stronie backendu, nie w APK. Trzyma pulę darmowych modeli. Domyślnie używa **hedged free path** (`quality=fast`): jeden szybki model, backup tylko gdy trzeba. Tryb **dokładny** (`quality=precise`) odpala kilka modeli równolegle i syntezuje najlepszą odpowiedź. Kolektor ma twardy limit 80 sekund, dzielony między pierwszą falę i modele zapasowe, aby obsłużyć darmowe endpointy z timeoutem do 40 sekund. Przekazuje historię rozmowy oraz osobowość asystenta.
 
 ## Dostawcy i zabezpieczenia kosztów
 

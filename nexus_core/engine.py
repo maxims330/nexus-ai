@@ -763,7 +763,7 @@ class NexusCore:
                 "hedge_delay": 0.0,
                 # Reserve one provider-timeout window for the primary race
                 # and one for backups if the race cannot collect enough answers.
-                "soft_deadline": 70,
+                "soft_deadline": 80,
             }
         return {
             "quality": "fast",
