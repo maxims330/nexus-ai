@@ -17,9 +17,17 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install backend test dependencies
+      - name: Install headless Kivy system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libsdl2-2.0-0 libsdl2-image-2.0-0 libsdl2-mixer-2.0-0 libsdl2-ttf-2.0-0 libgl1 libgles2 libmtdev1
+      - name: Install backend and phone test dependencies
         run: python -m pip install -r requirements-dev.txt
       - name: Compile NEXUS modules
-        run: python -m compileall -q nexus_core backend
-      - name: Run NEXUS CORE and backend tests
-        run: python -m unittest discover -s tests -v
+        run: python -m compileall -q nexus_core backend phone
+      - name: Run NEXUS CORE, backend and phone tests
+        env:
+          KIVY_NO_ARGS: "1"
+          KIVY_NO_CONSOLELOG: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a python -m unittest discover -s tests -v
