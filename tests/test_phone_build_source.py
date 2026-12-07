@@ -132,6 +132,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("emulator-smoke", text)
         self.assertIn("nexus_build_identity.txt", text)
         self.assertIn("NEXUS_ANDROID_KEYSTORE_BASE64", text)
+        self.assertIn("NEXUS_ANDROID_CERT_SHA256", text)
         self.assertIn("P4A_RELEASE_KEYSTORE", text)
         self.assertIn("nexus-ai-stable-apk", text)
         self.assertIn("verify --print-certs", text)

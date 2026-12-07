@@ -204,15 +204,16 @@ jobs:
         env:
           NEXUS_ANDROID_KEYSTORE_BASE64: ${{ secrets.NEXUS_ANDROID_KEYSTORE_BASE64 }}
           NEXUS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_ANDROID_KEYSTORE_PASSWORD }}
+          NEXUS_ANDROID_CERT_SHA256: ${{ vars.NEXUS_ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          if [ -z "${NEXUS_ANDROID_KEYSTORE_BASE64:-}" ] && [ -z "${NEXUS_ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+          if [ -z "${NEXUS_ANDROID_KEYSTORE_BASE64:-}" ] && [ -z "${NEXUS_ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -z "${NEXUS_ANDROID_CERT_SHA256:-}" ]; then
             echo "::notice::Stable Android signing is not configured. The debug APK is CI-only and cannot be assumed update-compatible."
             echo "built=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -z "${NEXUS_ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${NEXUS_ANDROID_KEYSTORE_PASSWORD:-}" ]; then
-            echo "::error::Set both NEXUS_ANDROID_KEYSTORE_BASE64 and NEXUS_ANDROID_KEYSTORE_PASSWORD repository secrets."
+          if [ -z "${NEXUS_ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${NEXUS_ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${NEXUS_ANDROID_CERT_SHA256:-}" ]; then
+            echo "::error::Set NEXUS_ANDROID_KEYSTORE_BASE64 and NEXUS_ANDROID_KEYSTORE_PASSWORD secrets plus NEXUS_ANDROID_CERT_SHA256 variable."
             exit 1
           fi
 
@@ -248,6 +249,7 @@ jobs:
           EXPECTED_CERT_SHA="$(keytool -exportcert -alias nexus-ai -keystore "$KEYSTORE" -storepass:env NEXUS_ANDROID_KEYSTORE_PASSWORD | sha256sum | awk '{print $1}')"
           test -n "$ACTUAL_CERT_SHA"
           test "$ACTUAL_CERT_SHA" = "$EXPECTED_CERT_SHA"
+          test "$ACTUAL_CERT_SHA" = "${NEXUS_ANDROID_CERT_SHA256,,}"
 
           {
             echo "git_sha=$(git rev-parse HEAD)"

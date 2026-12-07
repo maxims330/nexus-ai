@@ -33,6 +33,7 @@ The script creates these repository secrets:
 
 - `NEXUS_ANDROID_KEYSTORE_BASE64`
 - `NEXUS_ANDROID_KEYSTORE_PASSWORD`
+- `NEXUS_ANDROID_CERT_SHA256` (repository Actions variable, not a secret)
 
 Do not commit the keystore or its Base64 contents.
 
