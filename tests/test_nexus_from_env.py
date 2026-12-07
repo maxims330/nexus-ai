@@ -120,6 +120,44 @@ class NexusFromEnvTests(unittest.TestCase):
         # Judge pointing at a skipped provider is cleared, not fatal.
         self.assertIsNone(core.judge_provider)
 
+    def test_from_env_skips_malformed_provider_urls_without_bricking_valid_models(self):
+        malformed_urls = [
+            "https://",
+            "https:///v1",
+            "https://:443/v1",
+            "https://[",
+            "https://api.groq.com:99999/openai/v1",
+        ]
+        models = [
+            {
+                "name": "broken-{}".format(index),
+                "base_url": url,
+                "api_key_env": "GROQ_API_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+                "timeout_seconds": 20,
+            }
+            for index, url in enumerate(malformed_urls)
+        ]
+        models.append({
+            "name": "groq-valid",
+            "base_url": "https://api.groq.com/openai/v1",
+            "api_key_env": "GROQ_API_KEY",
+            "model": "openai/gpt-oss-20b",
+            "free_tier_only": True,
+            "timeout_seconds": 20,
+        })
+        with patch.dict(
+            os.environ,
+            {
+                "NEXUS_FREE_MODELS": json.dumps(models),
+                "GROQ_API_KEY": "test-key",
+            },
+            clear=False,
+        ):
+            core = NexusCore.from_env()
+        self.assertEqual([provider.name for provider in core.providers], ["groq-valid"])
+
     def test_from_env_rejects_when_no_valid_providers_remain(self):
         models = [{
             "name": "cloudflare-glm",
