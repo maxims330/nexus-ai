@@ -88,3 +88,36 @@ jobs:
           assert "local:instant" not in models, "prompt unexpectedly used Local Instant Brain"
           print("Live free-model SSE OK: {} provider(s), {} reply characters".format(len(models), len(reply)))
           PY
+
+      # One explicit commit marker exercises precise multi-model synthesis once.
+      - name: Verify live precise multi-model synthesis
+        if: contains(github.event.head_commit.message, '[provider-precise-smoke]')
+        env:
+          NEXUS_BASE_URL: https://nexus-ai-backend-4z66.onrender.com
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --no-buffer --connect-timeout 10 --max-time 180 \
+            -H 'Content-Type: application/json' \
+            -d '{"message":"Wyjaśnij krótko, dlaczego na Ziemi występują pory roku i jaką rolę odgrywa nachylenie osi.","quality":"precise"}' \
+            "$NEXUS_BASE_URL/chat/stream" -o precise-stream.sse
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          event = None
+          final = None
+          for line in Path("precise-stream.sse").read_text(encoding="utf-8").splitlines():
+              if line.startswith("event:"):
+                  event = line[6:].strip()
+              elif line.startswith("data:") and event == "final":
+                  final = json.loads(line[5:].strip())
+          assert isinstance(final, dict), "precise stream did not emit a final event"
+          reply = final.get("reply")
+          models = final.get("models_used")
+          synthesis = final.get("synthesis_model")
+          assert isinstance(reply, str) and len(reply.strip()) >= 40, "precise reply is empty or too short"
+          assert isinstance(models, list) and len(models) >= 2, "precise mode did not collect multiple models"
+          assert isinstance(synthesis, str) and synthesis, "precise mode did not synthesize the model answers"
+          assert "local:instant" not in models, "prompt unexpectedly used Local Instant Brain"
+          print("Live precise synthesis OK: {} providers, synthesis model selected, {} reply characters".format(len(models), len(reply)))
+          PY
