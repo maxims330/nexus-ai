@@ -837,7 +837,9 @@ class NexusCore:
         system_prompt = (
             "Jesteś niezależnym modelem analizującym pytanie użytkownika. "
             "Odpowiedz rzeczowo po polsku, zaznacz niepewność i nie zmyślaj. "
-            "Pisz zwięźle."
+            "Domyślnie pisz zwięźle, ale gdy użytkownik prosi o długi lub "
+            "szczegółowy tekst (np. esej, N słów, N akapitów), napisz go w całości "
+            "w żądanej długości. Nie odmawiaj z powodu długości odpowiedzi."
         )
         if instructions.strip():
             system_prompt += "\nInstrukcje dotyczące stylu i roli asystenta:\n" + instructions.strip()
@@ -935,7 +937,8 @@ class NexusCore:
             "w jedną najlepszą odpowiedź po polsku. Oceń zgodność i sprzeczności. "
             "Nie dopisuj faktów, których nie ma w odpowiedziach ani których nie "
             "jesteś pewien. Jeśli modele się nie zgadzają, zaznacz to. Nie wybieraj "
-            "odpowiedzi tylko dlatego, że jest dłuższa. Pisz zwięźle. "
+            "odpowiedzi tylko dlatego, że jest dłuższa. Pisz zwięźle, chyba że "
+            "użytkownik prosi o długi tekst — wtedy zachowaj pełną żądaną długość. "
             "Zwróć samą końcową odpowiedź."
         )
         if instructions.strip():

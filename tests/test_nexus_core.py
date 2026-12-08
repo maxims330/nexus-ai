@@ -759,6 +759,20 @@ class NexusCoreTests(unittest.TestCase):
         self.assertIn("HTTP 400", message)
         self.assertNotIn("gsk_secret_should_not_leak", message)
 
+    def test_system_prompt_allows_long_answers_on_request(self):
+        core = NexusCore([self.provider("groq")], race_size=1, cache_ttl_seconds=0)
+        seen = []
+
+        def fake_chat(provider, messages, max_tokens):
+            seen.append((messages[0]["content"], max_tokens))
+            return "Długi esej."
+
+        core._chat_completion = fake_chat
+        asyncio.run(core.answer("Napisz esej na 1500 słów"))
+        prompt, max_tokens = seen[0]
+        self.assertIn("Nie odmawiaj z powodu długości", prompt)
+        self.assertGreaterEqual(max_tokens, 4096)
+
     def test_connection_reset_while_reading_is_retried(self):
         import http.client
         core = NexusCore([self.provider("groq")])
