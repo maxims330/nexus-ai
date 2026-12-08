@@ -95,3 +95,15 @@ class MigrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_spray_themes_and_extra_accents():
+    from phone.appearance import NOIR_PRESETS, ACCENTS, canonicalize_theme
+    for name in ("Neon Spray", "Sunset Spray", "Ocean Spray", "Forest Spray", "Cyber Spray", "Rose Spray"):
+        assert name in NOIR_PRESETS
+        assert "c_accent" in NOIR_PRESETS[name]
+    for acc in ("neon", "orange", "pink", "cyan", "amber"):
+        assert acc in ACCENTS
+        assert ACCENTS[acc]["rgba"] is not None
+    assert canonicalize_theme("spray") == "Neon Spray"
+    assert canonicalize_theme("cyber") == "Cyber Spray"

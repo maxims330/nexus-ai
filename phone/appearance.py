@@ -72,6 +72,36 @@ _PALETTES = {
         user="#E7D3C0", accent="#8C5A3C", text="#2A2118", muted="#6E5E50",
         line="#E0D4C4", focus="#5E6E68",
     ),
+    "Neon Spray": dict(
+        bg="#0A0A12", panel="#12121C", input="#101018", assist="#181824",
+        user="#00E5FF", accent="#FF2E63", text="#F0F0FF", muted="#8A8AAA",
+        line="#2A2A40", focus="#00FF9F",
+    ),
+    "Sunset Spray": dict(
+        bg="#1A0E12", panel="#241418", input="#201216", assist="#2C1A1E",
+        user="#FF6B35", accent="#FF9F1C", text="#FFF5F0", muted="#C4A89A",
+        line="#3A2428", focus="#FF6B9D",
+    ),
+    "Ocean Spray": dict(
+        bg="#081418", panel="#0E1C22", input="#0C1A20", assist="#142428",
+        user="#00B4D8", accent="#48CAE4", text="#E0F7FA", muted="#7A9AAA",
+        line="#1A3038", focus="#90E0EF",
+    ),
+    "Forest Spray": dict(
+        bg="#0C1410", panel="#141C16", input="#121A14", assist="#1A241C",
+        user="#2D6A4F", accent="#40916C", text="#E8F5E9", muted="#8AAA92",
+        line="#243028", focus="#74C69D",
+    ),
+    "Cyber Spray": dict(
+        bg="#050510", panel="#0C0C1C", input="#0A0A18", assist="#141428",
+        user="#7B2CBF", accent="#9D4EDD", text="#F0E6FF", muted="#A08AC4",
+        line="#201C40", focus="#C77DFF",
+    ),
+    "Rose Spray": dict(
+        bg="#140C10", panel="#1C1216", input="#1A1014", assist="#24181C",
+        user="#C9184A", accent="#FF4D6D", text="#FFF0F3", muted="#C4A0A8",
+        line="#3A2028", focus="#FF8FA3",
+    ),
 }
 
 ACCENTS = {
@@ -82,6 +112,11 @@ ACCENTS = {
     "blue": {"label": "Błękit", "rgba": _rgb("#3D74E8")},
     "violet": {"label": "Fiolet", "rgba": _rgb("#8A5CF6")},
     "green": {"label": "Zieleń", "rgba": _rgb("#2E9E55")},
+    "neon": {"label": "Neon", "rgba": _rgb("#00FF9F")},
+    "orange": {"label": "Pomarańcz", "rgba": _rgb("#FF6B35")},
+    "pink": {"label": "Róż", "rgba": _rgb("#FF4D6D")},
+    "cyan": {"label": "Cyjan", "rgba": _rgb("#00E5FF")},
+    "amber": {"label": "Bursztyn", "rgba": _rgb("#FF9F1C")},
 }
 
 
@@ -117,6 +152,13 @@ THEME_ALIASES = {
     "lagoon": "Laguna",
     "aurora": "Zorza",
     "amoled": "AMOLED",
+    "neon": "Neon Spray",
+    "sunset": "Sunset Spray",
+    "ocean": "Ocean Spray",
+    "forest": "Forest Spray",
+    "cyber": "Cyber Spray",
+    "rose": "Rose Spray",
+    "spray": "Neon Spray",
 }
 
 
