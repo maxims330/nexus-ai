@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Black-box Android UI, lifecycle and chat smoke tests driven through adb."""
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -20,6 +21,17 @@ def adb(*args, check=True):
     if check and result.returncode:
         raise RuntimeError("adb {} failed: {}".format(" ".join(args), result.stdout[-2000:]))
     return result.stdout
+
+
+def run_as_script(script, check=False):
+    """Run a shell script inside the app UID via run-as.
+
+    `adb shell` re-tokenizes argv, so `sh -c <script>` must be one remote
+    command string with the script properly quoted — otherwise only the
+    first word reaches `-c` (e.g. bare `mkdir` → "Needs 1 argument").
+    """
+    remote = "run-as {} sh -c {}".format(PACKAGE, shlex.quote(script))
+    return adb("shell", remote, check=check)
 
 
 def logcat():
@@ -261,29 +273,40 @@ def send_button_tap_point():
 
 def arm_smoke_flag():
     """Create the explicit smoke_flag marker in app-private storage (run-as only)."""
+    # APP_DIR is android files/; python cwd is files/app — write both.
     script = (
-        "mkdir -p files files/app && "
-        "printf '1' > files/smoke_flag && "
-        "printf '1' > files/app/smoke_flag"
+        "mkdir -p files/app && "
+        "printf 1 > files/smoke_flag && "
+        "printf 1 > files/app/smoke_flag && "
+        "ls -la files/smoke_flag files/app/smoke_flag"
     )
-    out = adb("shell", "run-as", PACKAGE, "sh", "-c", script, check=False)
+    out = run_as_script(script, check=False)
+    # ls -la must list smoke_flag; a mangled run-as used to print only mkdir errors.
+    if "files/smoke_flag" not in out.replace("./", ""):
+        raise AssertionError("Failed to arm smoke_flag via run-as: {}".format(out[:500]))
     print("PASS: smoke_flag armed in app-private storage")
-    if out.strip():
-        print("DIAG run-as flag:", out.strip()[:300])
+    print("DIAG run-as flag:", out.strip()[:300])
 
 
 def write_smoke_inbox(value):
     """Drop a one-line message into app-private files (run-as; requires smoke_flag)."""
     payload = value.replace("'", "").replace("\n", " ").strip()
     script = (
-        "test -f files/smoke_flag -o -f files/app/smoke_flag || exit 2; "
-        "printf '%s' '{msg}' > files/smoke_inbox.txt; "
-        "printf '%s' '{msg}' > files/app/smoke_inbox.txt"
-    ).format(msg=payload.replace("\\", "\\\\"))
-    out = adb("shell", "run-as", PACKAGE, "sh", "-c", script, check=False)
+        "test -f files/smoke_flag -o -f files/app/smoke_flag || "
+        "{{ echo missing-smoke-flag >&2; exit 2; }}; "
+        "printf %s {msg} > files/smoke_inbox.txt; "
+        "printf %s {msg} > files/app/smoke_inbox.txt; "
+        "wc -c files/smoke_inbox.txt files/app/smoke_inbox.txt"
+    ).format(msg=shlex.quote(payload))
+    out = run_as_script(script, check=False)
+    if (
+        "missing-smoke-flag" in out
+        or "No such file" in out
+        or "smoke_inbox.txt" not in out
+    ):
+        raise AssertionError("smoke inbox write failed: {}".format(out[:500]))
     print("PASS: smoke inbox write attempted ({})".format(payload[:48]))
-    if out.strip():
-        print("DIAG run-as inbox:", out.strip()[:300])
+    print("DIAG run-as inbox:", out.strip()[:300])
 
 
 def assert_no_traceback_and_alive():
