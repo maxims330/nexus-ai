@@ -1927,6 +1927,7 @@ class NexusApp(App):
         return "\n".join(lines)
 
     def open_notes(self):
+        print("NEXUS_SCREEN_NOTES", flush=True)
         try:
             self.notes_store.load()
             body = self.notes_screen.ids.notes_body

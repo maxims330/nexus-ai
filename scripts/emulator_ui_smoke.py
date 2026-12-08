@@ -106,10 +106,12 @@ def _density_from_frame(frame):
 
 
 def header_button_points(root=None):
-    """Centers for chat header (+ / Historia / Menu), content-frame anchored.
+    """Centers for chat header (+ / Historia / Notatki / Menu).
 
-    Full-display tap_ratio(y=0.055) lands at y≈125 on 2280px screens — just
-    above the GhostButtons (≈127–242). Measure from android:id/content + dp.
+    0.4.0 inserted Notatki between Historia and Menu — the old 3-button
+    geometry tapped Notatki when aiming for Historia. Measure right→left
+    from android:id/content with packing: pad16 + Menu52 + gap8 + Notatki66
+    + gap8 + Historia66 + gap8 + Plus42.
     """
     if root is None:
         root = dump_ui_root()
@@ -117,16 +119,19 @@ def header_button_points(root=None):
     if frame is None:
         width, height = display_size()
         frame = (0, 0, width, height)
-    left, top, right, bottom = frame
+    _left, top, right, _bottom = frame
     d = _density_from_frame(frame)
     # ChatScreen: padding top 10dp, header row 54dp, buttons height 42dp centered.
     y = top + (10 + 27) * d
-    menu_x = right - (16 + 26) * d          # Menu width 52
-    hist_x = right - (16 + 52 + 8 + 33) * d  # Historia width 66
-    plus_x = right - (16 + 52 + 8 + 66 + 8 + 21) * d  # + width 42
+    # Centers measured from the right edge (padding 16dp).
+    menu_x = right - (16 + 26) * d
+    notes_x = right - (16 + 52 + 8 + 33) * d
+    hist_x = right - (16 + 52 + 8 + 66 + 8 + 33) * d
+    plus_x = right - (16 + 52 + 8 + 66 + 8 + 66 + 8 + 21) * d
     points = {
         "new": (round(plus_x), round(y)),
         "history": (round(hist_x), round(y)),
+        "notes": (round(notes_x), round(y)),
         "settings": (round(menu_x), round(y)),
     }
     print("PASS: header taps", points, "d={:.2f}".format(d))
@@ -441,12 +446,20 @@ def main():
     wait_marker("NEXUS_REMOTE_REPLY_COMPLETE", timeout=120, contains="test_token=True")
     assert_no_traceback_and_alive()
 
-    # History/settings navigation and return to chat (content-frame header taps).
+    # History / notes / settings navigation (4-button header) and return to chat.
     hide_keyboard()
     header = header_button_points()
     before = count("NEXUS_SCREEN_HISTORY")
     tap_xy(*header["history"])
     wait_new_marker("NEXUS_SCREEN_HISTORY", before)
+    before = count("NEXUS_SCREEN_CHAT")
+    tap_xy(*back_button_point())
+    wait_new_marker("NEXUS_SCREEN_CHAT", before)
+
+    header = header_button_points()
+    before = count("NEXUS_SCREEN_NOTES")
+    tap_xy(*header["notes"])
+    wait_new_marker("NEXUS_SCREEN_NOTES", before)
     before = count("NEXUS_SCREEN_CHAT")
     tap_xy(*back_button_point())
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
