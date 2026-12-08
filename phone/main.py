@@ -1782,6 +1782,33 @@ class NexusApp(App):
             )
         return "\n".join(lines)
 
+    def collect_diagnostic_report(self) -> str:
+        """Clean, secret-free report for Ari / debugging."""
+        lines = [
+            "=== NEXUS Diagnostic Report ===",
+            "version: {}".format(__version__),
+            "time: {}".format(time.strftime("%Y-%m-%d %H:%M:%S")),
+            "api_url: {}".format((self.settings.get("api_url") or "(brak)")[:80]),
+            "assistant: {}".format(self.settings.get("assistant_name", "NEXUS")),
+            "streaming: {}".format(bool(self.settings.get("streaming_enabled", True))),
+            "",
+            "--- Last crash (snippet) ---",
+        ]
+        try:
+            if CRASH_LOG_FILE.exists():
+                crash = CRASH_LOG_FILE.read_text(encoding="utf-8", errors="replace")[:800]
+                lines.append(crash or "(pusty)")
+            else:
+                lines.append("(brak last_crash.txt)")
+        except Exception:
+            lines.append("(nie udało się odczytać crash log)")
+        lines.append("")
+        lines.append("--- Recent passports ---")
+        lines.append(self.last_passport_text())
+        lines.append("")
+        lines.append("Wyślij ten raport Ari lub wklej w czacie.")
+        return "\n".join(lines)
+
     def open_history(self):
         print("NEXUS_SCREEN_HISTORY", flush=True)
         container = self.history_screen.ids.conversation_list
@@ -2747,6 +2774,10 @@ class NexusApp(App):
         )
         if local is not None and (local.get("answer") or "").strip():
             answer = local["answer"].strip()
+            # Enrich pure diag commands with on-device report for Ari.
+            lower = message.lower().strip()
+            if any(k in lower for k in ("diag", "self-test", "selftest", "sprawdź się", "sprawdz sie")):
+                answer = answer + "\n\n" + self.collect_diagnostic_report()
             provenance = "via local:instant · 0 quota"
             display = answer
             if self.settings.get("show_provenance", True):
