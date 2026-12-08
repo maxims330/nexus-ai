@@ -61,7 +61,7 @@ def wait_new_marker(marker, before, timeout=25):
 
 
 def tap_ratio(x, y):
-    match = re.search(r"(?:Physical|Override) size:\\s*(\\d+)x(\\d+)", adb("shell", "wm", "size"))
+    match = re.search(r"(?:Physical|Override) size:\s*(\d+)x(\d+)", adb("shell", "wm", "size"))
     if not match:
         raise AssertionError("Cannot determine emulator display size")
     width, height = map(int, match.groups())
