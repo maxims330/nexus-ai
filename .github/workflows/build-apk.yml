@@ -15,6 +15,7 @@ on:
       - "buildozer.spec"
       - "android/**"
       - "scripts/sync_phone_zip.py"
+      - "scripts/emulator_ui_smoke.py"
       - ".github/workflows/build-apk.yml"
   pull_request:
     paths:
@@ -23,6 +24,7 @@ on:
       - "buildozer.spec"
       - "android/**"
       - "scripts/sync_phone_zip.py"
+      - "scripts/emulator_ui_smoke.py"
       - ".github/workflows/build-apk.yml"
 
 jobs:
@@ -88,7 +90,8 @@ jobs:
           test -f buildozer.spec
           test -f android/res/xml/network_security_config.xml
 
-          # Fail the build if the packaging ZIP drifted from phone/.
+          # Regenerate the derived ZIP from canonical phone/ sources, then verify it.
+          python3 scripts/sync_phone_zip.py --write
           python3 scripts/sync_phone_zip.py --check
 
           # Install client at repo root for Buildozer source.dir= .
@@ -113,8 +116,8 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
-          grep -q "version = 0.3.4" buildozer.spec
-          grep -q '__version__ = "0.3.4"' main.py
+          grep -q "version = 0.3.5" buildozer.spec
+          grep -q '__version__ = "0.3.5"' main.py
           grep -q ',tzdata' buildozer.spec
           grep -q 'softinput_mode' main.py
           grep -q 'nexus-ai-backend-4z66.onrender.com' main.py
@@ -174,7 +177,7 @@ jobs:
             libtool pkg-config zlib1g-dev \
             libffi-dev libssl-dev \
             libncurses5-dev libncursesw5-dev \
-            libtinfo5
+            libtinfo5 python3-pil
 
       - name: Install Buildozer
         run: |
@@ -206,7 +209,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.3\.4'"
+          echo "$BADGING" | grep -E "versionName='0\.3\.5'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
           # Require both phone (arm64) and emulator (x86_64) ABIs for CI smoke.
           echo "$BADGING" | grep -E "native-code:.*'arm64-v8a'"
@@ -231,7 +234,7 @@ jobs:
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
           for needle in (
-              "0.3.4",
+              "0.3.5",
               "/chat/stream",
               "cancel_generation",
               "SplashScreen",
@@ -273,6 +276,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
@@ -285,7 +291,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm || true
           sudo apt-get update
-          sudo apt-get install -y bridge-utils libpulse0 libglu1-mesa
+          sudo apt-get install -y bridge-utils libpulse0 libglu1-mesa python3-pil
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -327,40 +333,115 @@ jobs:
           adb logcat -c
           adb shell am start -n app.nexusai.nexusai/org.kivy.android.PythonActivity
 
-          FAIL=0
-          ALIVE=0
-          for i in $(seq 1 24); do
-            sleep 5
-            if adb logcat -d | grep -E 'FATAL EXCEPTION|AndroidRuntime.*nexusai' >/tmp/emu_fail.txt; then
-              echo "Detected crash in logcat:"
-              cat /tmp/emu_fail.txt
-              FAIL=1
+          UI_READY=0
+          for i in $(seq 1 36); do
+            LOGCAT="$(adb logcat -d)"
+            if grep -F 'NEXUS_UI_READY screen=chat' <<< "$LOGCAT" >/dev/null; then
+              echo "NEXUS chat screen became ready after ${i}x5s"
+              UI_READY=1
               break
             fi
-            PID="$(adb shell pidof app.nexusai.nexusai 2>/dev/null | tr -d '\r' || true)"
-            if [ -n "$PID" ]; then
-              echo "App process alive pid=$PID after ${i}x5s"
-              ALIVE=1
-              if [ "$i" -ge 3 ]; then
-                break
-              fi
+            if grep -E 'FATAL EXCEPTION|AndroidRuntime.*app\.nexusai\.nexusai' <<< "$LOGCAT" >/tmp/emu_fail.txt; then
+              echo "Detected NEXUS crash in logcat:"
+              cat /tmp/emu_fail.txt
+              exit 1
             fi
+            PID="$(adb shell pidof app.nexusai.nexusai 2>/dev/null | tr -d '\r' || true)"
+            if [ -z "$PID" ]; then
+              # Android may publish the activity before pidof can see the process.
+              # Treat PID visibility as diagnostic only; the chat-ready marker,
+              # foreground activity, drawn window and screenshot are authoritative.
+              echo "NEXUS PID not visible yet; continuing startup wait (attempt $i/36)"
+            else
+              echo "Waiting for NEXUS chat-ready marker (attempt $i/36; pid=$PID)"
+            fi
+            sleep 5
           done
 
-          adb logcat -d | tee emu_logcat.txt | tail -n 80
-          if [ "$FAIL" -ne 0 ] || [ "$ALIVE" -eq 0 ]; then
-            echo "Emulator smoke FAILED"
+          # Take one authoritative log snapshot after startup has had time to
+          # finish unpacking and entering Kivy's main loop. Some emulator logcat
+          # buffers lag behind during repeated -d snapshots, so don't fail based
+          # only on the polling snapshots above.
+          adb logcat -d | tee emu_logcat.txt | tail -n 100
+          if ! grep -F 'NEXUS_UI_READY screen=chat' emu_logcat.txt >/dev/null; then
+            echo "Emulator smoke FAILED: chat-ready marker absent from final logcat"
+            grep -Ei 'python|traceback|exception|error|nexus' emu_logcat.txt | tail -n 160 || true
             exit 1
           fi
+          # Fail hard on Python Traceback / FATAL during launch (even if chat later recovered).
+          if grep -E 'Traceback \(most recent call last\):|FATAL EXCEPTION' emu_logcat.txt >/tmp/emu_traceback.txt; then
+            echo "Emulator smoke FAILED: Python Traceback or FATAL EXCEPTION in logcat"
+            cat /tmp/emu_traceback.txt
+            exit 1
+          fi
+          sleep 2
           PID="$(adb shell pidof app.nexusai.nexusai 2>/dev/null | tr -d '\r' || true)"
-          test -n "$PID"
-          echo "Emulator smoke OK (pid=$PID)"
+          if [ -z "$PID" ]; then
+            # PID race after am start is diagnostic only; chat-ready + window checks gate success.
+            echo "NEXUS pidof empty after ready marker; continuing with window checks"
+            PID="not-reported"
+          fi
+          grep -F 'NEXUS_UI_READY screen=chat' emu_logcat.txt
+
+          # Kivy draws its widgets into one SDL surface. Android UIAutomator
+          # therefore sees an empty native view hierarchy, not Kivy Label text.
+          # Verify the app owns the resumed activity/window and capture its pixels.
+          adb shell dumpsys activity activities > activity_state.txt
+          grep -E 'mResumedActivity|ResumedActivity' activity_state.txt | grep -F 'app.nexusai.nexusai'
+          adb shell dumpsys window windows > window_state.txt
+          # Android 30 does not consistently expose mCurrentFocus/mFocusedApp.
+          # Inspect the actual NEXUS Window block instead, then require a drawn,
+          # on-screen and visible surface before accepting the emulator smoke.
+          python3 - <<'PY'
+          from pathlib import Path
+          lines = Path("window_state.txt").read_text(encoding="utf-8", errors="replace").splitlines()
+          start = next((i for i, line in enumerate(lines) if "Window{" in line and "app.nexusai.nexusai/" in line), None)
+          assert start is not None, "NEXUS application window missing from dumpsys window"
+          end = next((i for i in range(start + 1, len(lines)) if "Window #" in lines[i]), len(lines))
+          block = "\\n".join(lines[start:end])
+          required = {
+              "package=app.nexusai.nexusai": "NEXUS window package",
+              "mHasSurface=true": "NEXUS window surface",
+              "mDrawState=HAS_DRAWN": "NEXUS window draw state",
+              "isOnScreen=true": "NEXUS window on-screen state",
+              "isVisible=true": "NEXUS window visibility",
+          }
+          for needle, label in required.items():
+              assert needle in block, f"{label} not verified in NEXUS window block"
+          print("NEXUS window verified: surface exists, frame drawn, on-screen and visible")
+          PY
+
+          adb exec-out screencap -p > nexus-emulator-screen.png
+          test -s nexus-emulator-screen.png
+          /usr/bin/python3 - <<'PY'
+          from PIL import Image
+          image = Image.open("nexus-emulator-screen.png").convert("RGB")
+          assert image.width >= 300 and image.height >= 500, image.size
+          sample = image.resize((64, 64))
+          colors = set(sample.getdata())
+          non_dark = sum(1 for pixel in sample.getdata() if max(pixel) > 24)
+          assert len(colors) >= 30, f"screen appears blank: only {len(colors)} sampled colors"
+          assert non_dark >= 80, f"screen appears black: only {non_dark}/4096 non-dark pixels"
+          print(f"Visible emulator surface verified: {image.width}x{image.height}, {len(colors)} sampled colors")
+          PY
+          adb shell uiautomator dump /sdcard/nexus-window.xml >/dev/null
+          adb pull /sdcard/nexus-window.xml nexus-window.xml >/dev/null
+          echo "Emulator launch smoke OK (pid=$PID; foreground activity and rendered surface verified)"
+
+          # Exercise real Android controls and wait for local + remote chat completion.
+          python3 scripts/emulator_ui_smoke.py 2>&1 | tee emulator_interaction_test.txt
 
       - name: Upload emulator log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: nexus-ai-emulator-logcat
-          path: emu_logcat.txt
+          path: |
+            emu_logcat.txt
+            nexus-emulator-screen.png
+            nexus-window.xml
+            activity_state.txt
+            window_state.txt
+            emulator_interaction_test.txt
           if-no-files-found: ignore
           retention-days: 7

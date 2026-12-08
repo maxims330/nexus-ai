@@ -42,7 +42,7 @@ def strip_emoji(text: str) -> str:
         # Fallback: drop non-BMP characters that usually render as boxes.
         out = "".join(ch for ch in out if ord(ch) < 0x10000 or ch.isspace())
     out = re.sub(r"[^\S\n]{2,}", " ", out)
-    return out.strip() if out.strip() else text.strip()
+    return out.strip()
 
 
 def _escape_markup(text: str) -> str:
