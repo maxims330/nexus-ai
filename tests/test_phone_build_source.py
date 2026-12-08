@@ -87,7 +87,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
             text,
             r'GhostButton:[\s\S]{0,120}?text: "Menu"',
         )
-        self.assertIn('hint_text: "Napisz wiadomość…"', text)
+        self.assertIn('hint_text: "Napisz wiadomość lub /help…"', text)
         self.assertIn('size_hint_x: 0.92 if self.role == "user" else 0.96', text)
         self.assertIn('RoundedRectangle:', text[text.index('<ChatBubble>:'):text.index('<SplashScreen>:')])
         self.assertIn("from kivy.uix.scrollview import ScrollView", text)

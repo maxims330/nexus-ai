@@ -653,7 +653,7 @@ KV = r"""
                     radius: [dp(21)]
             TextInput:
                 id: message_input
-                hint_text: "Napisz wiadomość…"
+                hint_text: "Napisz wiadomość lub /help…"
                 hint_text_color: app.c_muted
                 multiline: False
                 foreground_color: app.c_text
@@ -3124,6 +3124,71 @@ class NexusApp(App):
         self.render_history()
         self.chat_screen.status_text = "Wyczyszczono historię"
 
+    def _show_help(self):
+        text = (
+            "Skróty i ułatwienia:\n"
+            "· /diag — raport diagnostyczny\n"
+            "· /notatka <tekst> — szybka notatka\n"
+            "· /notatki — dzisiejsze notatki\n"
+            "· /paszport — ostatnie ścieżki\n"
+            "· /limity — status quoty\n"
+            "· /ghost <opis> — Ghost Hand\n"
+            "· /szablon — lista szablonów\n"
+            "· /help — ta lista\n"
+            "Długie naciśnięcie wiadomości: kopiuj / pineżka / notatka."
+        )
+        self.add_bubble(message if 'message' in dir() else "help", "user")
+        self.add_bubble(text, "assistant")
+        self.chat_screen.status_text = "Pomoc"
+
+    def _handle_slash(self, message):
+        parts = message.strip().split(None, 1)
+        cmd = parts[0].lower().lstrip("/")
+        arg = parts[1] if len(parts) > 1 else ""
+        if cmd in ("diag", "self-test", "selftest"):
+            self.chat_screen.ids.message_input.text = "nexus diag"
+            self.send_message()
+            return
+        if cmd in ("notatka", "note"):
+            if arg.strip():
+                self._save_quick_note(arg.strip())
+                self.add_bubble("Notatka zapisana: {}".format(arg.strip()[:80]), "assistant")
+            else:
+                self.quick_note()
+            return
+        if cmd in ("notatki", "notes"):
+            self.show_today_notes()
+            return
+        if cmd in ("paszport", "passport"):
+            self.add_bubble(self.last_passport_text(), "assistant")
+            return
+        if cmd in ("limity", "limits"):
+            self.chat_screen.ids.message_input.text = "limity"
+            self.send_message()
+            return
+        if cmd in ("ghost", "napraw"):
+            self.chat_screen.ids.message_input.text = "ghost hand " + arg
+            self.send_message()
+            return
+        if cmd in ("szablon", "template", "szablony"):
+            self._show_templates()
+            return
+        self.add_bubble("Nieznana komenda. Wpisz /help", "assistant")
+
+    def _show_templates(self):
+        templates = [
+            "Podsumuj to krótko",
+            "Wyjaśnij jak dla początkującego",
+            "Daj 3 konkretne kroki",
+            "Przetłumacz na angielski",
+            "Sprawdź logikę tego",
+        ]
+        text = "Szablony (wpisz numer lub tekst):\n" + "\n".join(
+            "{}. {}".format(i + 1, t) for i, t in enumerate(templates)
+        )
+        self.add_bubble(text, "assistant")
+        self._templates = templates
+
     def send_message(self):
         field = self.chat_screen.ids.message_input
         message = field.text.strip()
@@ -3140,6 +3205,18 @@ class NexusApp(App):
         lower = message.lower().strip()
         if lower in ("notatki", "moje notatki", "today notes"):
             self.show_today_notes()
+            return
+        if lower in ("help", "pomoc", "/help", "/pomoc"):
+            self._show_help()
+            return
+        if lower.isdigit() and hasattr(self, "_templates") and self._templates:
+            idx = int(lower) - 1
+            if 0 <= idx < len(self._templates):
+                self.chat_screen.ids.message_input.text = self._templates[idx]
+                self.send_message()
+                return
+        if lower.startswith("/") and len(lower) > 1:
+            self._handle_slash(message)
             return
         if lower.startswith("notatka ") or lower.startswith("zapisz "):
             text = message.split(" ", 1)[1] if " " in message else ""
