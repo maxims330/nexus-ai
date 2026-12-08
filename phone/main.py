@@ -445,17 +445,30 @@ KV = r"""
     text_size: self.size
 
 <ChatBubble>:
-    # Plain, full-width conversation text. No message cards or speech bubbles.
     size_hint_y: None
-    size_hint_x: 1
+    size_hint_x: 0.92 if self.role == "user" else 0.96
+    pos_hint: {"right": 0.98} if self.role == "user" else {"x": 0.02}
     markup: True
-    height: max(self.texture_size[1] + dp(8), dp(28))
-    text_size: self.width - dp(4), None
-    padding: 0, dp(4)
+    height: max(self.texture_size[1] + dp(16), dp(36))
+    text_size: self.width - dp(24), None
+    padding: dp(12), dp(8)
     halign: "left"
     valign: "middle"
-    color: app.c_accent if self.role == "user" else app.c_text
+    color: app.c_on_accent if self.role == "user" else app.c_text
     font_size: app.bubble_font
+    canvas.before:
+        Color:
+            rgba: app.c_accent if self.role == "user" else app.c_assist
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(18) if self.role == "user" else dp(16)]
+        Color:
+            rgba: (0, 0, 0, 0.08) if self.role == "assistant" else (1, 1, 1, 0.06)
+        RoundedRectangle:
+            pos: self.x + dp(1), self.y + dp(1)
+            size: self.width - dp(2), self.height - dp(2)
+            radius: [dp(17) if self.role == "user" else dp(15)]
 
 <SplashScreen>:
     name: "splash"
@@ -603,8 +616,8 @@ KV = r"""
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
-                spacing: dp(14)
-                padding: dp(2), dp(12), dp(2), dp(18)
+                spacing: dp(10)
+                padding: dp(6), dp(14), dp(6), dp(20)
 
         # Status jest dyskretny i nie konkuruje z treścią rozmowy.
         Label:
