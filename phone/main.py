@@ -82,6 +82,7 @@ try:
         DEFAULT_THEME,
         NOIR_PRESETS,
         canonicalize_theme,
+        mix,
         on_accent_color,
         with_accent,
     )
@@ -92,6 +93,7 @@ except ImportError:  # pragma: no cover - repo layout vs APK flat layout
         DEFAULT_THEME,
         NOIR_PRESETS,
         canonicalize_theme,
+        mix,
         on_accent_color,
         with_accent,
     )
@@ -177,6 +179,9 @@ DEFAULT_SETTINGS = {
     "theme": DEFAULT_THEME,
     "accent": DEFAULT_ACCENT,
     "font_size": "Normalny",
+    "bubble_radius": "Normalne",
+    "ui_density": "Komfortowa",
+    "spray_style": "Brak",
     "speech_form": "Na Ty",
     "speech_pace": "Naturalna",
     # Inter has no emoji glyphs on APK — default off so replies don't render as boxes.
@@ -223,8 +228,27 @@ _EMOJI_HINTS = {
     "Swobodnie": "Możesz używać emoji swobodnie, gdy pasują do tonu.",
 }
 _FONT_SIZES = {
+    "Mały": "13sp",
     "Normalny": "15sp",
     "Duży": "18sp",
+    "Bardzo duży": "21sp",
+}
+_BUBBLE_RADIUS = {
+    "Ostre": 8,
+    "Normalne": 16,
+    "Miękkie": 22,
+    "Okrągłe": 28,
+}
+_UI_DENSITY = {
+    "Kompaktowa": 0.85,
+    "Komfortowa": 1.0,
+    "Przestronna": 1.15,
+}
+_SPRAY_STYLE = {
+    "Brak": 0.0,
+    "Delikatny": 0.08,
+    "Wyraźny": 0.16,
+    "Neon": 0.28,
 }
 
 # Named color themes — applied live via App ListProperty bindings in KV.
@@ -1035,14 +1059,47 @@ KV = r"""
                     Spinner:
                         id: chat_font_size
                         text: "Normalny"
-                        values: ("Normalny", "Duży")
+                        values: ("Mały", "Normalny", "Duży", "Bardzo duży")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Zaokrąglenie bąbelków"
+                    Spinner:
+                        id: bubble_radius
+                        text: "Normalne"
+                        values: ("Ostre", "Normalne", "Miękkie", "Okrągłe")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Gęstość interfejsu"
+                    Spinner:
+                        id: ui_density
+                        text: "Komfortowa"
+                        values: ("Kompaktowa", "Komfortowa", "Przestronna")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Styl spray (gradient tła)"
+                    Spinner:
+                        id: spray_style
+                        text: "Brak"
+                        values: ("Brak", "Delikatny", "Wyraźny", "Neon")
                         size_hint_y: None
                         height: dp(42)
                         background_normal: ""
                         background_color: app.c_panel_hi
                         color: app.c_text
                     Label:
-                        text: "Motyw i akcent zmieniają się od razu."
+                        text: "Motyw, akcent, spray i detale zmieniają się od razu."
                         size_hint_y: None
                         height: dp(28)
                         color: app.c_muted
@@ -2211,6 +2268,12 @@ class NexusApp(App):
         if accent_id not in ACCENTS:
             accent_id = DEFAULT_ACCENT
         colors = sync_module_colors(theme_name, accent_id)
+        spray = _SPRAY_STYLE.get(self.settings.get("spray_style", "Brak"), 0.0)
+        if spray > 0:
+            accent = colors["c_accent"]
+            bg = colors["c_bg"]
+            colors = dict(colors)
+            colors["c_bg_top"] = list(mix(bg, accent, spray))
         for key, value in colors.items():
             if key.startswith("c_") and hasattr(self, key):
                 setattr(self, key, list(value))
@@ -2298,6 +2361,15 @@ class NexusApp(App):
         self._render_appearance_pickers()
         ids.chat_font_size.text = str(
             self.settings.get("font_size", DEFAULT_SETTINGS["font_size"])
+        )
+        ids.bubble_radius.text = str(
+            self.settings.get("bubble_radius", DEFAULT_SETTINGS["bubble_radius"])
+        )
+        ids.ui_density.text = str(
+            self.settings.get("ui_density", DEFAULT_SETTINGS["ui_density"])
+        )
+        ids.spray_style.text = str(
+            self.settings.get("spray_style", DEFAULT_SETTINGS["spray_style"])
         )
         ids.speech_form.text = str(
             self.settings.get("speech_form", DEFAULT_SETTINGS["speech_form"])
@@ -2424,6 +2496,21 @@ class NexusApp(App):
             if pid.chat_font_size.text in _FONT_SIZES
             else "Normalny"
         )
+        bubble_radius = (
+            pid.bubble_radius.text
+            if pid.bubble_radius.text in _BUBBLE_RADIUS
+            else "Normalne"
+        )
+        ui_density = (
+            pid.ui_density.text
+            if pid.ui_density.text in _UI_DENSITY
+            else "Komfortowa"
+        )
+        spray_style = (
+            pid.spray_style.text
+            if pid.spray_style.text in _SPRAY_STYLE
+            else "Brak"
+        )
         speech_form = (
             pid.speech_form.text if pid.speech_form.text in _SPEECH_FORM_HINTS else "Na Ty"
         )
@@ -2464,6 +2551,9 @@ class NexusApp(App):
             "theme": theme,
             "accent": accent,
             "font_size": font_size,
+            "bubble_radius": bubble_radius,
+            "ui_density": ui_density,
+            "spray_style": spray_style,
             "speech_form": speech_form,
             "speech_pace": speech_pace,
             "emoji_style": emoji_style,
