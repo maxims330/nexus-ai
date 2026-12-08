@@ -598,10 +598,11 @@ class NexusCoreTests(unittest.TestCase):
             soft_deadline=2,
         )
         self.assertIn("first", {item["model"] for item in answers})
-        # Backup providers are launched together; whichever answers first wins.
-        self.assertTrue({"backup", "backup-extra"} & {item["model"] for item in answers})
-        self.assertIn("backup", calls)
-        self.assertIn("backup", raced)
+        # Backup selection may pick either spare provider (health/shuffle order).
+        backups = {"backup", "backup-extra"}
+        self.assertTrue(backups & {item["model"] for item in answers})
+        self.assertTrue(backups & set(calls))
+        self.assertTrue(backups & set(raced))
         self.assertTrue(any(item["model"] == "second" for item in errors))
 
     def test_precise_quality_launches_parallel_and_synthesizes(self):
