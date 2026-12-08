@@ -197,16 +197,25 @@ def try_local_answer(
 
     name = (assistant_name or "NEXUS").strip() or "NEXUS"
 
-    if _DIAG_RE.match(text) or _VERSION_RE.match(text):
+    if _DIAG_RE.match(text) or _VERSION_RE.match(text) or re.match(r"(?is)^\s*(self[\s\-]?test|sprawd[zź]\s+sie|sprawd[zź]\s+mnie)\s*[?.!]?\s*$", text):
         now = _now_pl()
         ver = app_version.strip() or "serwer"
         answer = (
-            "Diagnostyka lokalna {} (bez API):\n"
-            "• wersja klienta/kontekst: {}\n"
+            "Diagnostyka lokalna {} (bez API, bez quota):\n"
+            "• wersja: {}\n"
             "• czas PL: {}\n"
-            "• tryb: Local Instant Brain -> dopiero potem hedged free models\n"
-            "• limity: HTTP 429 chłodzi model ~60s; keep-warm budzi Render Free\n"
-            "Komendy lokalne: czas, data, oblicz 2+2, kim jesteś, limity, nexus diag."
+            "• Local Instant Brain: aktywny (czas/math/diag/limity)\n"
+            "• Free models: hedged + cooldown po 429 (~60s)\n"
+            "• Keep-warm: ping /health żeby Render Free nie spał\n"
+            "• Ghost Hand: nieaktywny w tym wydaniu (lokalna diagnostyka zamiast code-repair)\n"
+            "\n"
+            "Szybkie self-testy (wpisz dokładnie):\n"
+            "• „czas” / „data” — lokalny zegar\n"
+            "• „oblicz 2+2” — matematyka\n"
+            "• „limity” — status quoty\n"
+            "• „nexus diag” — ten raport\n"
+            "\n"
+            "Jeśli brak odpowiedzi z backendu: sprawdź ustawienia HTTPS, token (jeśli wymagany) i połączenie. Brak płatnego fallbacku."
         ).format(name, ver, now.strftime("%Y-%m-%d %H:%M:%S %Z"))
         return _result(answer, kind="diag")
 

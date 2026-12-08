@@ -55,6 +55,12 @@ class LocalBrainUnitTests(unittest.TestCase):
         diag = try_local_answer("nexus diag", app_version="0.3.4")
         self.assertIsNotNone(diag)
         self.assertIn("0.3.4", diag["answer"])
+        self.assertIn("self-testy", diag["answer"].lower())
+        self.assertIn("Ghost Hand: nieaktywny", diag["answer"])
+
+        selftest = try_local_answer("self-test")
+        self.assertIsNotNone(selftest)
+        self.assertIn("Local Instant Brain: aktywny", selftest["answer"])
 
         unique = try_local_answer("co jest unikalne")
         self.assertIsNotNone(unique)
