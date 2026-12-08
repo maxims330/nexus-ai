@@ -6,7 +6,7 @@ import os
 import re
 import threading
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -21,10 +21,16 @@ from backend.security import (
     public_model_labels,
     rate_limit_per_minute,
 )
+from backend.tools.convert import convert_units
+from backend.tools.currency import build_currency_payload
+from backend.tools.holidays import build_holidays_payload
+from backend.tools.http_util import ToolHttpError
+from backend.tools.intent_router import try_tool_answer
+from backend.tools.weather import build_weather_payload
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
 from nexus_core.local_brain import try_local_answer
 
-APP_VERSION = "0.3.5"
+APP_VERSION = "0.4.0"
 
 app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
 
@@ -116,6 +122,8 @@ def health():
         "rate_limit_per_minute": rate_limit_per_minute(),
         "ghost_hand": False,
         "local_instant_brain": True,
+        "everyday_tools": True,
+        "intent_router": True,
         "providers_cooling": cool["providers_cooling"],
         "answer_cache_entries": cool["answer_cache_entries"],
     }
@@ -142,6 +150,36 @@ def capabilities():
         "local_instant_note": (
             "Czas, data, bezpieczna matematyka, limity i diag odpowiadają lokalnie "
             "bez spalania darmowego quota (telefon + serwer)."
+        ),
+        "everyday_tools": True,
+        "tools": {
+            "weather": {
+                "path": "/tools/weather",
+                "query": ["city"],
+                "source": "open-meteo",
+                "cache_seconds": 600,
+            },
+            "currency": {
+                "path": "/tools/currency",
+                "query": ["code", "amount"],
+                "source": "nbp",
+                "cache_seconds": 3600,
+            },
+            "holidays": {
+                "path": "/tools/holidays",
+                "query": ["year"],
+                "source": "computed+bundled-namedays",
+            },
+            "convert": {
+                "path": "/tools/convert",
+                "query": ["value", "from", "to"],
+                "source": "local",
+            },
+        },
+        "intent_router": True,
+        "intent_router_note": (
+            "Polski router intencji (pogoda, kursy NBP, święta, jednostki) "
+            "odpowiada przed modelami LLM — 0 quota."
         ),
         "ghost_hand": False,
         "ghost_hand_note": "Ghost Hand nie jest częścią tego wydania.",
@@ -248,6 +286,28 @@ def _sse(event: str, payload: dict) -> str:
     )
 
 
+def _local_style_response(local: dict) -> ChatResponse | None:
+    reply = (local.get("answer") or "").strip()
+    if not reply:
+        return None
+    raw_local_models = [
+        name for name in local.get("models_used", [])
+        if isinstance(name, str) and name.strip()
+    ]
+    labels_by_name = _chat_public_label_map(
+        raw_local_models, local.get("model_answers"), None, local.get("errors")
+    )
+    return ChatResponse(
+        reply=reply,
+        models_used=[_public_label(name, labels_by_name) for name in raw_local_models],
+        model_answers=_model_answers(local.get("model_answers"), labels_by_name),
+        synthesis_model=None,
+        errors=sanitize_provider_errors(local.get("errors", []), labels_by_name),
+        mode=local.get("mode") if isinstance(local.get("mode"), str) else "local_instant",
+        note=local.get("note") if isinstance(local.get("note"), str) else None,
+    )
+
+
 async def run_chat(
     body: ChatRequest,
     *,
@@ -260,24 +320,16 @@ async def run_chat(
         app_version=APP_VERSION,
     )
     if local is not None:
-        reply = (local.get("answer") or "").strip()
-        if reply:
-            raw_local_models = [
-                name for name in local.get("models_used", [])
-                if isinstance(name, str) and name.strip()
-            ]
-            labels_by_name = _chat_public_label_map(
-                raw_local_models, local.get("model_answers"), None, local.get("errors")
-            )
-            return ChatResponse(
-                reply=reply,
-                models_used=[_public_label(name, labels_by_name) for name in raw_local_models],
-                model_answers=_model_answers(local.get("model_answers"), labels_by_name),
-                synthesis_model=None,
-                errors=sanitize_provider_errors(local.get("errors", []), labels_by_name),
-                mode=local.get("mode") if isinstance(local.get("mode"), str) else "local_instant",
-                note=local.get("note") if isinstance(local.get("note"), str) else None,
-            )
+        response = _local_style_response(local)
+        if response is not None:
+            return response
+
+    # Everyday tools (weather / NBP / holidays / units) before free LLMs.
+    tool = try_tool_answer(body.message)
+    if tool is not None:
+        response = _local_style_response(tool)
+        if response is not None:
+            return response
 
     try:
         nexus = get_nexus_core()
@@ -377,13 +429,19 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
         yield _sse("status", {"phase": "started", "message": "NEXUS start"})
         if await request.is_disconnected():
             return
-        # Local Instant Brain is sync and cheap — resolve before "providers" noise.
+        # Local Instant Brain / everyday tools are sync and cheap —
+        # resolve before "providers" noise so status stays accurate.
         local = try_local_answer(
             body.message,
             assistant_name=body.assistant_name,
             app_version=APP_VERSION,
         )
-        if local is not None and (local.get("answer") or "").strip():
+        tool = None if (local is not None and (local.get("answer") or "").strip()) else try_tool_answer(
+            body.message
+        )
+        if (local is not None and (local.get("answer") or "").strip()) or (
+            tool is not None and (tool.get("answer") or "").strip()
+        ):
             try:
                 response = await run_chat(body)
             except HTTPException as exc:
@@ -395,10 +453,13 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
                 return
             if await request.is_disconnected():
                 return
-            yield _sse(
-                "status",
-                {"phase": "local", "message": "Local Instant Brain (0 quota)"},
-            )
+            if response.mode == "local_tools":
+                phase_msg = "Everyday tools (0 quota)"
+                phase = "tools"
+            else:
+                phase_msg = "Local Instant Brain (0 quota)"
+                phase = "local"
+            yield _sse("status", {"phase": phase, "message": phase_msg})
             text = response.reply
             # Short local answers: one delta, no fake typewriter lag.
             yield _sse("delta", {"text": text})
@@ -514,3 +575,47 @@ async def chat_stream(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+def _tool_error_response(exc: Exception) -> JSONResponse:
+    if isinstance(exc, ToolHttpError):
+        detail = exc.message
+    else:
+        detail = str(exc).strip() or "Nie udało się wykonać narzędzia."
+    return JSONResponse(status_code=400, content={"ok": False, "detail": detail})
+
+
+@app.get("/tools/weather")
+def tools_weather(city: str = "Warszawa"):
+    try:
+        return build_weather_payload(city)
+    except (ToolHttpError, ValueError, TypeError, KeyError) as exc:
+        return _tool_error_response(exc)
+
+
+@app.get("/tools/currency")
+def tools_currency(code: str = "EUR", amount: float | None = None):
+    try:
+        return build_currency_payload(code, amount)
+    except (ToolHttpError, ValueError, TypeError, KeyError) as exc:
+        return _tool_error_response(exc)
+
+
+@app.get("/tools/holidays")
+def tools_holidays(year: int | None = None):
+    try:
+        return build_holidays_payload(year)
+    except (ValueError, TypeError, KeyError) as exc:
+        return _tool_error_response(exc)
+
+
+@app.get("/tools/convert")
+def tools_convert(
+    value: float = Query(...),
+    to: str = Query(...),
+    from_unit: str = Query(..., alias="from"),
+):
+    try:
+        return convert_units(float(value), from_unit, to)
+    except (ValueError, TypeError, KeyError) as exc:
+        return _tool_error_response(exc)

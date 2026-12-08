@@ -1,4 +1,4 @@
-__version__ = "0.3.5"
+__version__ = "0.4.0"
 
 import json
 import os
@@ -76,6 +76,21 @@ except ImportError:  # pragma: no cover - repo layout vs APK flat layout
     from phone.local_brain import try_local_answer
 
 try:
+    from notes_store import NotesStore
+except ImportError:  # pragma: no cover
+    from phone.notes_store import NotesStore
+
+try:
+    from client_commands import try_client_command
+except ImportError:  # pragma: no cover
+    from phone.client_commands import try_client_command
+
+try:
+    from android_intents import share_text
+except ImportError:  # pragma: no cover
+    from phone.android_intents import share_text
+
+try:
     from appearance import (
         ACCENTS,
         DEFAULT_ACCENT,
@@ -140,6 +155,7 @@ PINNED_FACTS_FILE = APP_DIR / "pinned_facts.json"
 DRAFT_FILE = APP_DIR / "draft.txt"
 PASSPORTS_FILE = APP_DIR / "reply_passports.json"
 CRASH_LOG_FILE = APP_DIR / "last_crash.txt"
+NOTES_FILE = APP_DIR / "notes_todos.json"
 # Emulator smoke only: CI creates smoke_flag via `adb run-as` in app-private
 # storage, then drops one line into smoke_inbox.txt. Never armed in normal use.
 SMOKE_FLAG_FILE = APP_DIR / "smoke_flag"
@@ -302,6 +318,14 @@ SUGGESTION_PROMPTS = (
     "Co jest unikalne?",
     "Czy to zużywa quota?",
     "Paszport",
+)
+
+QUICK_CHIPS = (
+    ("Pogoda", "pogoda w Warszawie"),
+    ("Kursy walut", "ile to 100 euro"),
+    ("Notatka", "zanotuj "),
+    ("Minutnik", "minutnik 10 minut"),
+    ("Precyzyjnie", None),  # toggles quality=precise for next send
 )
 
 # Module-level colors stay in sync with the active theme for Python-side widgets.
@@ -547,6 +571,13 @@ KV = r"""
                 height: dp(42)
                 on_release: app.open_history()
             GhostButton:
+                text: "Notatki"
+                font_size: "11sp"
+                size_hint_x: None
+                width: dp(66)
+                height: dp(42)
+                on_release: app.open_notes()
+            GhostButton:
                 text: "Menu"
                 font_size: "11sp"
                 size_hint_x: None
@@ -592,6 +623,24 @@ KV = r"""
             text_size: self.size
             shorten: True
             shorten_from: "right"
+
+        # Szybkie akcje nad kompozytorem (pogoda, kursy, notatka, minutnik…).
+        ScrollView:
+            id: quick_chips
+            size_hint_y: None
+            height: dp(40)
+            do_scroll_x: True
+            do_scroll_y: False
+            bar_width: 0
+            scroll_type: ["content"]
+            BoxLayout:
+                id: quick_chip_row
+                orientation: "horizontal"
+                size_hint: None, None
+                height: dp(36)
+                width: self.minimum_width
+                spacing: dp(8)
+                padding: dp(2), 0
 
         # Jedno pole kompozycji, przyklejone do dołu jak w komunikatorze AI.
         BoxLayout:
@@ -691,6 +740,57 @@ KV = r"""
                 height: self.minimum_height
                 spacing: dp(8)
                 padding: dp(0), dp(6)
+
+<NotesScreen>:
+    name: "notes"
+    canvas.before:
+        Color:
+            rgba: app.c_bg
+        Rectangle:
+            pos: self.pos
+            size: self.size
+    BoxLayout:
+        orientation: "vertical"
+        padding: dp(14)
+        spacing: dp(10)
+        BoxLayout:
+            size_hint_y: None
+            height: dp(48)
+            Label:
+                text: "Notatki"
+                bold: True
+                color: app.c_text
+                font_size: "22sp"
+                halign: "left"
+                text_size: self.size
+                valign: "middle"
+            GhostButton:
+                text: "Wróć"
+                size_hint_x: None
+                width: dp(80)
+                on_release: app.open_chat()
+        Label:
+            text: "Lokalnie na urządzeniu (JSON). Komendy: zanotuj …, dodaj do listy …, pokaż listę."
+            size_hint_y: None
+            height: dp(40)
+            color: app.c_muted
+            font_size: "11sp"
+            halign: "left"
+            text_size: self.size
+        ScrollView:
+            bar_width: dp(2)
+            bar_color: app.c_accent_dim
+            Label:
+                id: notes_body
+                text: ""
+                color: app.c_text
+                font_size: "14sp"
+                halign: "left"
+                valign: "top"
+                size_hint_y: None
+                text_size: self.width, None
+                height: self.texture_size[1]
+                padding: dp(4), dp(8)
 
 <SettingsScreen>:
     name: "settings"
@@ -1410,6 +1510,10 @@ class HistoryScreen(Screen):
     pass
 
 
+class NotesScreen(Screen):
+    pass
+
+
 def load_json(path, default):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -1566,12 +1670,16 @@ class NexusApp(App):
             except (OSError, ValueError):
                 pass
         self._ensure_active_conversation()
+        self.notes_store = NotesStore(NOTES_FILE)
+        self._precise_next = False
+        self._capabilities = None
         # KV binds colors via app.* ListProperties (live theme switching).
         Builder.load_string(KV)
         self.sm = ScreenManager(transition=FadeTransition(duration=0.25))
         self.splash = SplashScreen()
         self.chat_screen = ChatScreen()
         self.history_screen = HistoryScreen()
+        self.notes_screen = NotesScreen()
         self.settings_screen = SettingsScreen()
         self.personalize_screen = PersonalizeScreen()
         self._personalize_section = "look"
@@ -1579,10 +1687,13 @@ class NexusApp(App):
             self.splash,
             self.chat_screen,
             self.history_screen,
+            self.notes_screen,
             self.settings_screen,
             self.personalize_screen,
         ):
             self.sm.add_widget(screen)
+        Clock.schedule_once(lambda _dt: self._build_quick_chips(), 0.2)
+        Clock.schedule_once(lambda _dt: self._refresh_capabilities(), 0.5)
         # Splash mark exists now — sync its canvas to the saved theme.
         self.apply_theme(
             self.settings.get("theme", DEFAULT_THEME),
@@ -1814,6 +1925,85 @@ class NexusApp(App):
                 )
             )
         return "\n".join(lines)
+
+    def open_notes(self):
+        try:
+            self.notes_store.load()
+            body = self.notes_screen.ids.notes_body
+            body.text = self.notes_store.format_list()
+        except Exception:
+            pass
+        self.sm.current = "notes"
+
+    def _build_quick_chips(self):
+        row = self.chat_screen.ids.quick_chip_row
+        row.clear_widgets()
+        for label, prompt in QUICK_CHIPS:
+            btn = Button(
+                text=label,
+                size_hint=(None, None),
+                size=(dp(108), dp(34)),
+                background_normal="",
+                background_down="",
+                background_color=(0, 0, 0, 0),
+                color=C_TEXT,
+                font_size="11sp",
+            )
+
+            def draw_chip(widget, *_args):
+                widget.canvas.before.clear()
+                with widget.canvas.before:
+                    Color(*C_LINE)
+                    RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(16)])
+                    Color(*C_PANEL_HI)
+                    RoundedRectangle(
+                        pos=(widget.x + dp(1), widget.y + dp(1)),
+                        size=(widget.width - dp(2), widget.height - dp(2)),
+                        radius=[dp(15)],
+                    )
+
+            btn.bind(pos=draw_chip, size=draw_chip)
+            btn.bind(on_release=lambda _b, p=prompt, lab=label: self._use_quick_chip(lab, p))
+            row.add_widget(btn)
+
+    def _use_quick_chip(self, label, prompt):
+        if self.request_in_progress:
+            return
+        if label == "Precyzyjnie":
+            self._precise_next = True
+            self.chat_screen.status_text = "Następne pytanie: tryb precyzyjny"
+            return
+        if prompt is None:
+            return
+        field = self.chat_screen.ids.message_input
+        if label == "Notatka":
+            field.text = prompt
+            field.focus = True
+            self.chat_screen.status_text = "Dopisz treść notatki i wyślij"
+            return
+        field.text = prompt
+        self.send_message()
+
+    def _refresh_capabilities(self):
+        def _run():
+            caps = None
+            try:
+                base = (self.settings.get("api_url") or "").rstrip("/")
+                _validate_api_base(base)
+                headers = _auth_headers_for_url(base, self.settings.get("api_key"))
+                response = requests.get(
+                    "{}/capabilities".format(base),
+                    headers=headers,
+                    timeout=HEALTH_WAKE_TIMEOUT_SECONDS,
+                    allow_redirects=False,
+                )
+                if response.status_code == 200:
+                    caps = response.json()
+            except Exception:
+                caps = None
+            self._capabilities = caps if isinstance(caps, dict) else {}
+
+        threading.Thread(target=_run, daemon=True).start()
 
     def open_history(self):
         print("NEXUS_SCREEN_HISTORY", flush=True)
@@ -2062,10 +2252,59 @@ class NexusApp(App):
         self.chat_screen.ids.message_input.text = prompt
         self.send_message()
 
-    def add_bubble(self, text, role):
+    def add_bubble(self, text, role, *, actions=False):
         bubble = ChatBubble(text=format_chat_text(text), role=role)
         self.chat_screen.ids.messages.add_widget(bubble)
+        if actions and role == "assistant":
+            self._add_answer_actions(text)
         return bubble
+
+    def _add_answer_actions(self, text):
+        row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(34),
+            spacing=dp(8),
+        )
+        copy_btn = Button(
+            text="Kopiuj",
+            size_hint=(None, None),
+            size=(dp(72), dp(32)),
+            background_normal="",
+            background_color=C_PANEL_HI,
+            color=C_TEXT,
+            font_size="11sp",
+        )
+        share_btn = Button(
+            text="Udostępnij",
+            size_hint=(None, None),
+            size=(dp(96), dp(32)),
+            background_normal="",
+            background_color=C_PANEL_HI,
+            color=C_TEXT,
+            font_size="11sp",
+        )
+        copy_btn.bind(on_release=lambda _b, body=text: self._copy_text(body))
+        share_btn.bind(on_release=lambda _b, body=text: self._share_text(body))
+        row.add_widget(copy_btn)
+        row.add_widget(share_btn)
+        row.add_widget(Widget())
+        self.chat_screen.ids.messages.add_widget(row)
+
+    def _copy_text(self, text):
+        body = (text or "").strip()
+        if not body:
+            self.chat_screen.status_text = "Brak tekstu do skopiowania"
+            return
+        Clipboard.copy(body)
+        self.chat_screen.status_text = "Skopiowano odpowiedź"
+
+    def _share_text(self, text):
+        result = share_text(text or "", title="NEXUS")
+        self.chat_screen.status_text = result.message
+        if result.platform == "desktop" and (text or "").strip():
+            Clipboard.copy(text.strip())
+
 
     def _set_cancel_enabled(self, enabled):
         btn = self.chat_screen.ids.cancel_btn
@@ -2772,6 +3011,31 @@ class NexusApp(App):
         self.add_bubble(message, "user")
         self.persist()
 
+        # On-device notes / todos / AlarmClock before Local Instant Brain / network.
+        client = try_client_command(message, self.notes_store)
+        if client is not None and (client.get("answer") or "").strip():
+            answer = client["answer"].strip()
+            provenance = "via local:client · 0 quota"
+            display = answer
+            if self.settings.get("show_provenance", True):
+                display = "{}\n\n· {}".format(answer, provenance)
+            self.add_bubble(display, "assistant", actions=True)
+            self.active.setdefault("messages", []).append(
+                {"role": "assistant", "content": answer, "provenance": provenance}
+            )
+            self.active["updated_at"] = int(time.time())
+            self.persist()
+            self._record_passport(
+                path="local_client",
+                provenance=provenance,
+                latency_ms=(time.monotonic() - started) * 1000,
+                message_preview=message,
+            )
+            self.chat_screen.status_text = "Lokalnie na urządzeniu"
+            print("NEXUS_LOCAL_REPLY_COMPLETE", flush=True)
+            self.chat_screen.ids.scroll.scroll_y = 0
+            return
+
         # Unique: answer clock/math/diag on-device before any network / free quota.
         local = try_local_answer(
             message,
@@ -2787,7 +3051,7 @@ class NexusApp(App):
             display = answer
             if self.settings.get("show_provenance", True):
                 display = "{}\n\n· {}".format(answer, provenance)
-            self.add_bubble(display, "assistant")
+            self.add_bubble(display, "assistant", actions=True)
             self.active.setdefault("messages", []).append(
                 {"role": "assistant", "content": answer, "provenance": provenance}
             )
@@ -2921,13 +3185,17 @@ class NexusApp(App):
         quality_label = self.settings.get(
             "answer_quality", DEFAULT_SETTINGS["answer_quality"]
         )
+        quality = _QUALITY_API.get(quality_label, "precise")
+        if self._precise_next:
+            quality = "precise"
+            self._precise_next = False
         return {
             "message": message,
             "history": clean_history,
             "assistant_name": self.settings.get("assistant_name", "NEXUS"),
             "personality": self.settings.get("personality", DEFAULT_SETTINGS["personality"]),
             "custom_instructions": self._compose_instructions(),
-            "quality": _QUALITY_API.get(quality_label, "precise"),
+            "quality": quality,
         }
 
     def _request_reply(self, message):
@@ -3103,6 +3371,8 @@ class NexusApp(App):
                     )
                 if mode == "local_instant" and not self._last_provenance:
                     self._last_provenance = "via local:instant · 0 quota"
+                if mode == "local_tools" and not self._last_provenance:
+                    self._last_provenance = "via local:tools · 0 quota"
                 if final_reply:
                     shown = final_reply
                     if self._last_provenance and self.settings.get("show_provenance", True):
@@ -3179,8 +3449,9 @@ class NexusApp(App):
         # If we already streamed into a bubble, don't duplicate it.
         if self._stream_bubble is not None:
             self._replace_stream_bubble(display)
+            self._add_answer_actions(answer)
         else:
-            self.add_bubble(display, "assistant")
+            self.add_bubble(display, "assistant", actions=True)
         self.active.setdefault("messages", []).append(
             {
                 "role": "assistant",
@@ -3193,9 +3464,16 @@ class NexusApp(App):
         latency = 0
         if self._request_started_at:
             latency = (time.monotonic() - self._request_started_at) * 1000
+        prov = self._last_provenance or ""
+        if "local:tools" in prov or "local_tools" in prov:
+            path = "local_tools"
+        elif "local" in prov:
+            path = "local_server"
+        else:
+            path = "hedged"
         self._record_passport(
-            path="hedged" if "local" not in (self._last_provenance or "") else "local_server",
-            provenance=self._last_provenance or "",
+            path=path,
+            provenance=prov,
             latency_ms=latency,
             message_preview=answer[:80],
         )

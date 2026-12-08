@@ -1,0 +1,207 @@
+"""Permission-light Android AlarmClock intents with desktop fallback."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Optional
+
+_TIME_RE = re.compile(
+    r"(?i)\b(?:o\s+)?(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))?\b"
+)
+_TIMER_RE = re.compile(
+    r"(?i)\b(?P<n>\d{1,3})\s*(?:min(?:ut(?:y|ę|e)?)?|m)\b"
+)
+_TIMER_HOURS_RE = re.compile(
+    r"(?i)\b(?P<n>\d{1,2})\s*(?:godz(?:in(?:y|ę|e)?)?|h)\b"
+)
+
+
+@dataclass
+class IntentResult:
+    ok: bool
+    message: str
+    kind: str = ""
+    platform: str = "desktop"
+
+
+def _is_android() -> bool:
+    try:
+        from jnius import autoclass  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
+def parse_alarm_message(text: str) -> Optional[tuple[int, int, str]]:
+    """Return (hour, minute, label) or None."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    lower = raw.casefold()
+    if not any(token in lower for token in ("przypomnij", "alarm", "budzik", "przypomnienie")):
+        return None
+    match = _TIME_RE.search(raw)
+    if not match:
+        return None
+    hour = int(match.group("h"))
+    minute = int(match.group("m") or 0)
+    if hour > 23 or minute > 59:
+        return None
+    label = raw
+    for pattern in (
+        r"(?i)^\s*przypomnij\s+mi\s+",
+        r"(?i)^\s*ustaw\s+alarm\s+",
+        r"(?i)^\s*budzik\s+",
+        r"(?i)\bo\s+\d{1,2}(?:[:.]\d{2})?\s*",
+    ):
+        label = re.sub(pattern, "", label).strip(" ,.-")
+    return hour, minute, label or "NEXUS"
+
+
+def parse_timer_message(text: str) -> Optional[tuple[int, str]]:
+    """Return (seconds, label) or None."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    lower = raw.casefold()
+    if not any(token in lower for token in ("minutnik", "timer", "odlicz", "stoper")):
+        # Also accept "za 10 minut" style when prefixed with remind verbs? keep strict.
+        if not re.search(r"(?i)^\s*(?:ustaw\s+)?(?:minutnik|timer)\b", raw):
+            return None
+    minutes = 0
+    hours = 0
+    m = _TIMER_RE.search(raw)
+    if m:
+        minutes = int(m.group("n"))
+    h = _TIMER_HOURS_RE.search(raw)
+    if h:
+        hours = int(h.group("n"))
+    seconds = hours * 3600 + minutes * 60
+    if seconds <= 0:
+        return None
+    label = re.sub(r"(?i)^\s*(?:ustaw\s+)?(?:minutnik|timer)\s*", "", raw).strip(" ,.-")
+    label = re.sub(r"(?i)\b\d{1,3}\s*(?:min(?:ut(?:y|ę|e)?)?|m|godz(?:in(?:y|ę|e)?)?|h)\b", "", label)
+    label = label.strip(" ,.-") or "NEXUS"
+    return seconds, label
+
+
+def set_alarm(hour: int, minute: int, message: str = "NEXUS") -> IntentResult:
+    if not _is_android():
+        return IntentResult(
+            ok=True,
+            kind="alarm",
+            platform="desktop",
+            message=(
+                "Desktop: nie uruchamiam AlarmClock. "
+                "Na Androidzie ustawiłbym alarm na {:02d}:{:02d} („{}”)."
+            ).format(hour, minute, message),
+        )
+    try:
+        from jnius import autoclass
+
+        Intent = autoclass("android.content.Intent")
+        AlarmClock = autoclass("android.provider.AlarmClock")
+        PythonActivity = autoclass("org.kivy.android.PythonActivity")
+        intent = Intent(AlarmClock.ACTION_SET_ALARM)
+        intent.putExtra(AlarmClock.EXTRA_HOUR, int(hour))
+        intent.putExtra(AlarmClock.EXTRA_MINUTES, int(minute))
+        intent.putExtra(AlarmClock.EXTRA_MESSAGE, str(message)[:80])
+        intent.putExtra(AlarmClock.EXTRA_SKIP_UI, False)
+        activity = PythonActivity.mActivity
+        activity.startActivity(intent)
+        return IntentResult(
+            ok=True,
+            kind="alarm",
+            platform="android",
+            message="Otwieram systemowy alarm na {:02d}:{:02d} — „{}”.".format(
+                hour, minute, message
+            ),
+        )
+    except Exception as exc:
+        return IntentResult(
+            ok=False,
+            kind="alarm",
+            platform="android",
+            message="Nie udało się otworzyć AlarmClock: {}.".format(type(exc).__name__),
+        )
+
+
+def set_timer(seconds: int, message: str = "NEXUS") -> IntentResult:
+    if seconds <= 0:
+        return IntentResult(ok=False, kind="timer", message="Podaj czas minutnika > 0.")
+    if not _is_android():
+        mins = max(1, int(round(seconds / 60.0)))
+        return IntentResult(
+            ok=True,
+            kind="timer",
+            platform="desktop",
+            message=(
+                "Desktop: nie uruchamiam minutnika systemowego. "
+                "Na Androidzie ustawiłbym {} min („{}”)."
+            ).format(mins, message),
+        )
+    try:
+        from jnius import autoclass
+
+        Intent = autoclass("android.content.Intent")
+        AlarmClock = autoclass("android.provider.AlarmClock")
+        PythonActivity = autoclass("org.kivy.android.PythonActivity")
+        intent = Intent(AlarmClock.ACTION_SET_TIMER)
+        intent.putExtra(AlarmClock.EXTRA_LENGTH, int(seconds))
+        intent.putExtra(AlarmClock.EXTRA_MESSAGE, str(message)[:80])
+        intent.putExtra(AlarmClock.EXTRA_SKIP_UI, False)
+        activity = PythonActivity.mActivity
+        activity.startActivity(intent)
+        return IntentResult(
+            ok=True,
+            kind="timer",
+            platform="android",
+            message="Otwieram systemowy minutnik na {} s — „{}”.".format(seconds, message),
+        )
+    except Exception as exc:
+        return IntentResult(
+            ok=False,
+            kind="timer",
+            platform="android",
+            message="Nie udało się otworzyć minutnika: {}.".format(type(exc).__name__),
+        )
+
+
+def share_text(text: str, title: str = "NEXUS") -> IntentResult:
+    body = (text or "").strip()
+    if not body:
+        return IntentResult(ok=False, kind="share", message="Brak tekstu do udostępnienia.")
+    if not _is_android():
+        return IntentResult(
+            ok=True,
+            kind="share",
+            platform="desktop",
+            message="Desktop: skopiuj odpowiedź ręcznie (brak Android Share).",
+        )
+    try:
+        from jnius import autoclass
+
+        Intent = autoclass("android.content.Intent")
+        String = autoclass("java.lang.String")
+        PythonActivity = autoclass("org.kivy.android.PythonActivity")
+        intent = Intent(Intent.ACTION_SEND)
+        intent.setType("text/plain")
+        intent.putExtra(Intent.EXTRA_SUBJECT, String(str(title)[:80]))
+        intent.putExtra(Intent.EXTRA_TEXT, String(body[:20000]))
+        chooser = Intent.createChooser(intent, String("Udostępnij odpowiedź"))
+        PythonActivity.mActivity.startActivity(chooser)
+        return IntentResult(
+            ok=True,
+            kind="share",
+            platform="android",
+            message="Otwieram udostępnianie Androida.",
+        )
+    except Exception as exc:
+        return IntentResult(
+            ok=False,
+            kind="share",
+            platform="android",
+            message="Share intent niedostępny: {}.".format(type(exc).__name__),
+        )

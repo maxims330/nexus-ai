@@ -100,6 +100,9 @@ jobs:
           cp -f phone/local_brain.py ./local_brain.py
           cp -f phone/appearance.py ./appearance.py
           cp -f phone/text_format.py ./text_format.py
+          cp -f phone/notes_store.py ./notes_store.py
+          cp -f phone/android_intents.py ./android_intents.py
+          cp -f phone/client_commands.py ./client_commands.py
           mkdir -p assets/fonts
           cp -f phone/assets/fonts/*.ttf assets/fonts/
           cp -f phone/assets/nexus_icon.png assets/nexus_icon.png
@@ -116,15 +119,21 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
-          grep -q "version = 0.3.5" buildozer.spec
-          grep -q '__version__ = "0.3.5"' main.py
+          grep -q "version = 0.4.0" buildozer.spec
+          grep -q '__version__ = "0.4.0"' main.py
           grep -q ',tzdata' buildozer.spec
+          grep -q 'pyjnius' buildozer.spec
           grep -q 'softinput_mode' main.py
           grep -q 'nexus-ai-backend-4z66.onrender.com' main.py
           grep -q '_normalize_settings' main.py
           grep -q '/chat/stream' main.py
           grep -q 'cancel_generation' main.py
           grep -q 'try_local_answer' main.py
+          grep -q 'try_client_command' main.py
+          grep -q 'QUICK_CHIPS' main.py
+          test -f notes_store.py
+          test -f android_intents.py
+          test -f client_commands.py
           # 0.3.3 Android launch crash: module-level Window import must stay gone.
           ! grep -nE '^from kivy\.core\.window import Window|^import kivy\.core\.window' main.py
           # AST-check that Window is imported only inside NexusApp.on_start().
@@ -162,7 +171,7 @@ jobs:
           grep -q 'format_chat_text' main.py
           grep -q '_format_date_pl' local_brain.py
           grep -q '_ZoneInfo' local_brain.py
-          python -m py_compile main.py local_brain.py appearance.py text_format.py
+          python -m py_compile main.py local_brain.py appearance.py text_format.py notes_store.py android_intents.py client_commands.py
 
           # Keep extract leftovers out of the APK payload.
           rm -rf _nexus_source
@@ -209,7 +218,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.3\.5'"
+          echo "$BADGING" | grep -E "versionName='0\.4\.0'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
           # Require both phone (arm64) and emulator (x86_64) ABIs for CI smoke.
           echo "$BADGING" | grep -E "native-code:.*'arm64-v8a'"
@@ -234,7 +243,7 @@ jobs:
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
           for needle in (
-              "0.3.5",
+              "0.4.0",
               "/chat/stream",
               "cancel_generation",
               "SplashScreen",
@@ -245,6 +254,9 @@ jobs:
               "_normalize_settings",
               "nexus-ai-backend-4z66.onrender.com",
               "try_local_answer",
+              "try_client_command",
+              "QUICK_CHIPS",
+              "NotesScreen",
               "_write_crash_log",
               "_build_crash_screen",
           ):
