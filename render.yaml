@@ -39,6 +39,8 @@ services:
         value: "60"
       - key: NEXUS_ANSWER_CACHE_TTL_SECONDS
         value: "90"
+      - key: NEXUS_MAX_TOKENS
+        value: "4096"
       - key: NEXUS_API_KEY
         sync: false
       - key: NEXUS_RATE_LIMIT_PER_MINUTE

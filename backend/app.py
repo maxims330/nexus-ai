@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import threading
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -17,6 +18,7 @@ from backend.security import (
     enforce_rate_limit,
     model_pool_status,
     models_configured,
+    public_model_labels,
     rate_limit_per_minute,
 )
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
@@ -38,32 +40,18 @@ _SECRET_ENV_NAMES = (
     "OPENROUTER_API_KEY",
     "NEXUS_API_KEY",
 )
+_URL_RE = re.compile(r"(?i)https?://[^\s\"'<>]+")
+
 
 
 def redact_text(text: str) -> str:
     cleaned = _SECRET_RE.sub("[REDACTED]", text)
+    cleaned = _URL_RE.sub("[REDACTED_URL]", cleaned)
     for name in _SECRET_ENV_NAMES:
+        cleaned = cleaned.replace(name, "[REDACTED_ENV]")
         secret = os.environ.get(name) or ""
         if len(secret) >= 8 and secret in cleaned:
             cleaned = cleaned.replace(secret, "[REDACTED]")
-    return cleaned
-
-
-def sanitize_provider_errors(errors: list) -> list[dict]:
-    """Keep a short model/error shape and drop secret-looking fragments."""
-    cleaned: list[dict] = []
-    for item in errors or []:
-        if not isinstance(item, dict):
-            continue
-        model = item.get("model")
-        error = item.get("error")
-        if not isinstance(model, str) or not isinstance(error, str):
-            continue
-        entry = {"model": model[:64], "error": redact_text(error)[:300]}
-        fallback = item.get("fallback_model")
-        if isinstance(fallback, str) and fallback.strip():
-            entry["fallback_model"] = fallback.strip()[:64]
-        cleaned.append(entry)
     return cleaned
 
 
@@ -118,11 +106,11 @@ def health():
         "engine": "NEXUS CORE",
         "version": APP_VERSION,
         "models_configured": configured,
-        "models": pool["models"],
+        "models": pool["public_models"],
         "models_count": pool["models_count"],
         "models_with_keys": pool["models_with_keys"],
         "models_ready": pool["models_ready"],
-        "missing_key_envs": pool["missing_key_envs"],
+        "missing_key_env_count": len(pool["missing_key_envs"]),
         "config_error": pool["config_error"],
         "auth_required": bool(configured_api_key()),
         "rate_limit_per_minute": rate_limit_per_minute(),
@@ -147,7 +135,7 @@ def capabilities():
             "najlepszą odpowiedź (więcej darmowego limitu)."
         ),
         "free_model_pool": True,
-        "free_models": pool["models"],
+        "free_models": pool["public_models"],
         "free_models_count": pool["models_count"],
         "free_models_ready": pool["models_ready"],
         "local_instant_brain": True,
@@ -169,16 +157,89 @@ def capabilities():
     }
 
 
-def _model_answers(raw) -> list[dict]:
-    answers = []
+def _public_model_label_map(names) -> dict[str, str]:
+    unique = []
+    seen = set()
+    for raw in names or []:
+        if isinstance(raw, str) and raw.strip():
+            name = raw.strip()
+            if name not in seen:
+                unique.append(name)
+                seen.add(name)
+    return dict(zip(unique, public_model_labels(unique)))
+
+
+def _chat_public_label_map(models_used, model_answers, synthesis_model, errors) -> dict[str, str]:
+    names = list(models_used or [])
+    for item in model_answers or []:
+        if isinstance(item, dict):
+            names.append(item.get("model"))
+    if isinstance(synthesis_model, str):
+        names.append(synthesis_model)
+    for item in errors or []:
+        if isinstance(item, dict):
+            names.append(item.get("model"))
+            names.append(item.get("fallback_model"))
+    return _public_model_label_map(names)
+
+
+def _public_label(name: str, labels_by_name: dict[str, str]) -> str:
+    name = name.strip()
+    return labels_by_name.get(name) or public_model_labels([name])[0]
+
+
+def _model_answers(raw, labels_by_name=None) -> list[dict]:
+    valid = []
     for item in raw or []:
         if not isinstance(item, dict):
             continue
         model = item.get("model")
         answer = item.get("answer")
-        if isinstance(model, str) and isinstance(answer, str) and model and answer.strip():
-            answers.append({"model": model[:64], "answer": answer[:8000]})
-    return answers
+        if isinstance(model, str) and isinstance(answer, str) and model.strip() and answer.strip():
+            valid.append((model.strip(), answer[:48000]))
+    labels_by_name = labels_by_name or _public_model_label_map(
+        [model for model, _answer in valid]
+    )
+    return [
+        {"model": _public_label(model, labels_by_name), "answer": answer}
+        for model, answer in valid
+    ]
+
+
+def sanitize_provider_errors(errors: list, labels_by_name=None) -> list[dict]:
+    """Keep a short model/error shape and drop secret-looking fragments."""
+    valid = []
+    for item in errors or []:
+        if not isinstance(item, dict):
+            continue
+        model = item.get("model")
+        error = item.get("error")
+        fallback = item.get("fallback_model")
+        if isinstance(model, str) and model.strip() and isinstance(error, str):
+            valid.append((
+                model.strip(),
+                error,
+                fallback.strip() if isinstance(fallback, str) else "",
+            ))
+
+    if labels_by_name is None:
+        labels_by_name = _public_model_label_map([
+            name
+            for model, _error, fallback in valid
+            for name in (model, fallback)
+        ])
+
+    cleaned: list[dict] = []
+    for model, error, fallback in valid:
+        public_model = _public_label(model, labels_by_name)
+        safe_error = redact_text(error)
+        for raw_name in sorted(labels_by_name, key=len, reverse=True):
+            safe_error = safe_error.replace(raw_name, labels_by_name[raw_name])
+        entry = {"model": public_model, "error": safe_error[:300]}
+        if fallback:
+            entry["fallback_model"] = _public_label(fallback, labels_by_name)
+        cleaned.append(entry)
+    return cleaned
 
 
 def _sse(event: str, payload: dict) -> str:
@@ -187,7 +248,11 @@ def _sse(event: str, payload: dict) -> str:
     )
 
 
-async def run_chat(body: ChatRequest) -> ChatResponse:
+async def run_chat(
+    body: ChatRequest,
+    *,
+    cancel_event: threading.Event | None = None,
+) -> ChatResponse:
     """Shared chat execution for /chat and /chat/stream."""
     local = try_local_answer(
         body.message,
@@ -197,16 +262,19 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
     if local is not None:
         reply = (local.get("answer") or "").strip()
         if reply:
+            raw_local_models = [
+                name for name in local.get("models_used", [])
+                if isinstance(name, str) and name.strip()
+            ]
+            labels_by_name = _chat_public_label_map(
+                raw_local_models, local.get("model_answers"), None, local.get("errors")
+            )
             return ChatResponse(
                 reply=reply,
-                models_used=[
-                    name[:64]
-                    for name in local.get("models_used", [])
-                    if isinstance(name, str) and name
-                ],
-                model_answers=_model_answers(local.get("model_answers")),
+                models_used=[_public_label(name, labels_by_name) for name in raw_local_models],
+                model_answers=_model_answers(local.get("model_answers"), labels_by_name),
                 synthesis_model=None,
-                errors=[],
+                errors=sanitize_provider_errors(local.get("errors", []), labels_by_name),
                 mode=local.get("mode") if isinstance(local.get("mode"), str) else "local_instant",
                 note=local.get("note") if isinstance(local.get("note"), str) else None,
             )
@@ -238,12 +306,14 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
         quality = "fast"
 
     try:
-        result = await nexus.answer(
-            body.message,
-            context=context,
-            instructions=instructions,
-            quality=quality,
-        )
+        answer_kwargs = {
+            "context": context,
+            "instructions": instructions,
+            "quality": quality,
+        }
+        if cancel_event is not None:
+            answer_kwargs["cancel_event"] = cancel_event
+        result = await nexus.answer(body.message, **answer_kwargs)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Nieprawidłowe żądanie czatu.") from exc
     except NexusCoreError as exc:
@@ -258,23 +328,40 @@ async def run_chat(body: ChatRequest) -> ChatResponse:
     reply = (result.get("answer") or "").strip()
     if not reply:
         raise HTTPException(status_code=502, detail="NEXUS CORE zwrócił pustą odpowiedź.")
-    models_used = [
-        name[:64] for name in result.get("models_used", []) if isinstance(name, str) and name
+    raw_models_used = [
+        name for name in result.get("models_used", [])
+        if isinstance(name, str) and name.strip()
     ]
-    synthesis = result.get("synthesis_model")
-    if synthesis is not None and not isinstance(synthesis, str):
-        synthesis = None
+    raw_synthesis = result.get("synthesis_model")
+    labels_by_name = _chat_public_label_map(
+        raw_models_used,
+        result.get("model_answers"),
+        raw_synthesis,
+        result.get("errors", []),
+    )
+    models_used = [_public_label(name, labels_by_name) for name in raw_models_used]
+    synthesis = (
+        _public_label(raw_synthesis, labels_by_name)
+        if isinstance(raw_synthesis, str) and raw_synthesis.strip()
+        else None
+    )
     mode = result.get("mode")
     note = result.get("note")
     return ChatResponse(
         reply=reply,
         models_used=models_used,
-        model_answers=_model_answers(result.get("model_answers")),
+        model_answers=_model_answers(result.get("model_answers"), labels_by_name),
         synthesis_model=synthesis,
-        errors=sanitize_provider_errors(result.get("errors", [])),
+        errors=sanitize_provider_errors(result.get("errors", []), labels_by_name),
         mode=mode if isinstance(mode, str) else None,
         note=note if isinstance(note, str) else None,
     )
+
+
+_UNEXPECTED_STREAM_ERROR = {
+    "status_code": 500,
+    "detail": "Wewnętrzny błąd NEXUS. Spróbuj ponownie.",
+}
 
 
 async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
@@ -285,6 +372,7 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
     thread finish on their own timeout; urllib cannot be interrupted.
     """
     task: asyncio.Task | None = None
+    cancel_event = threading.Event()
     try:
         yield _sse("status", {"phase": "started", "message": "NEXUS start"})
         if await request.is_disconnected():
@@ -296,7 +384,15 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
             app_version=APP_VERSION,
         )
         if local is not None and (local.get("answer") or "").strip():
-            response = await run_chat(body)
+            try:
+                response = await run_chat(body)
+            except HTTPException as exc:
+                detail = exc.detail if isinstance(exc.detail, str) else "Błąd żądania"
+                yield _sse("error", {"status_code": exc.status_code, "detail": detail})
+                return
+            except Exception:
+                yield _sse("error", _UNEXPECTED_STREAM_ERROR)
+                return
             if await request.is_disconnected():
                 return
             yield _sse(
@@ -322,12 +418,13 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
         )
         if await request.is_disconnected():
             return
-        task = asyncio.create_task(run_chat(body))
+        task = asyncio.create_task(run_chat(body, cancel_event=cancel_event))
         loop = asyncio.get_running_loop()
         started = loop.time()
         last_tick = started
         while not task.done():
             if await request.is_disconnected():
+                cancel_event.set()
                 task.cancel()
                 try:
                     await task
@@ -356,6 +453,15 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
             detail = exc.detail if isinstance(exc.detail, str) else "Błąd żądania"
             yield _sse("error", {"status_code": exc.status_code, "detail": detail})
             return
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            # Never end the SSE stream silently: the phone would wait for
+            # "final" and show a half answer. Send a terminal error instead.
+            if await request.is_disconnected():
+                return
+            yield _sse("error", _UNEXPECTED_STREAM_ERROR)
+            return
         if await request.is_disconnected():
             return
         text = response.reply
@@ -380,6 +486,7 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
         yield _sse("final", response.model_dump())
     finally:
         if task is not None and not task.done():
+            cancel_event.set()
             task.cancel()
 
 

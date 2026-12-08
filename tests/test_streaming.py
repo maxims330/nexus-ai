@@ -34,7 +34,7 @@ def parse_sse(body: str):
 
 
 class FakeNexusCore:
-    async def answer(self, question, *, context="", instructions="", quality="fast"):
+    async def answer(self, question, *, context="", instructions="", quality="fast", cancel_event=None):
         return {
             "answer": "Streaming działa poprawnie w NEXUS.",
             "models_used": ["groq"],
@@ -45,16 +45,30 @@ class FakeNexusCore:
 
 
 class BoomCore:
-    async def answer(self, question, *, context="", instructions="", quality="fast"):
+    async def answer(self, question, *, context="", instructions="", quality="fast", cancel_event=None):
         raise NexusCoreError("provider body gsk_supersecretvalue")
+
+
+class CrashCore:
+    async def answer(self, question, *, context="", instructions="", quality="fast", cancel_event=None):
+        raise RuntimeError("unexpected crash http://internal.example/secret")
+
+
+class LongCore:
+    TEXT = ("Zażółć gęślą jaźń. " * 600).strip()
+
+    async def answer(self, question, *, context="", instructions="", quality="fast", cancel_event=None):
+        return {"answer": self.TEXT, "models_used": ["groq"], "model_answers": [], "errors": []}
 
 
 class SlowCore:
     def __init__(self):
         self.started = asyncio.Event()
         self.cancelled = False
+        self.cancel_event = None
 
-    async def answer(self, question, *, context="", instructions="", quality="fast"):
+    async def answer(self, question, *, context="", instructions="", quality="fast", cancel_event=None):
+        self.cancel_event = cancel_event
         self.started.set()
         try:
             await asyncio.sleep(30)
@@ -128,6 +142,28 @@ class StreamingTests(unittest.TestCase):
         self.assertEqual(error["status_code"], 502)
         self.assertNotIn("gsk_", error["detail"])
 
+    def test_unexpected_exception_ends_stream_with_error_event(self):
+        with patch("backend.app.get_nexus_core", return_value=CrashCore()):
+            with self.client.stream("POST", "/chat/stream", json={"message": "Opowiedz coś"}) as response:
+                self.assertEqual(response.status_code, 200)
+                body = "".join(response.iter_text())
+        events = parse_sse(body)
+        names = [name for name, _payload in events]
+        self.assertEqual(names[-1], "error")
+        self.assertNotIn("final", names)
+        self.assertEqual(events[-1][1]["status_code"], 500)
+        self.assertNotIn("internal.example", body)
+
+    def test_long_polish_answer_streams_completely(self):
+        with patch("backend.app.get_nexus_core", return_value=LongCore()):
+            with self.client.stream("POST", "/chat/stream", json={"message": "Napisz esej"}) as response:
+                body = "".join(response.iter_text())
+        events = parse_sse(body)
+        deltas = "".join(payload["text"] for name, payload in events if name == "delta")
+        self.assertEqual(deltas, LongCore.TEXT)
+        self.assertEqual(events[-1][0], "final")
+        self.assertEqual(events[-1][1]["reply"], LongCore.TEXT)
+
     def test_stream_requires_api_key_when_configured(self):
         with patch.dict(os.environ, {"NEXUS_API_KEY": "secret-key"}, clear=False):
             rejected = self.client.post(
@@ -172,6 +208,8 @@ class StreamingTests(unittest.TestCase):
 
         body = asyncio.run(run())
         self.assertTrue(slow.cancelled)
+        self.assertIsNotNone(slow.cancel_event)
+        self.assertTrue(slow.cancel_event.is_set())
         self.assertIn("event: status", body)
         self.assertNotIn("event: final", body)
         self.assertNotIn("nie powinno dojść", body)

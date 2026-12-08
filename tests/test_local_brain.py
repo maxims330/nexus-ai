@@ -64,6 +64,20 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(cost)
         self.assertIn("0 quota", cost["answer"])
 
+    def test_emoji_only_messages_are_handled_locally(self):
+        from nexus_core.local_brain import _is_emoji_only
+
+        for message in ("🙂🔥🚀", "👨‍👩‍👧‍👦", "🇵🇱", "👍🏽", "1️⃣"):
+            self.assertTrue(_is_emoji_only(message), message)
+            result = try_local_answer(message)
+            self.assertIsNotNone(result, message)
+            self.assertEqual(result["local_kind"], "emoji")
+            self.assertEqual(result["models_used"], ["local:instant"])
+
+        self.assertFalse(_is_emoji_only("123"))
+        self.assertFalse(_is_emoji_only("hej 🙂"))
+        self.assertIsNone(try_local_answer("hej 🙂"))
+
     def test_polish_day_phrases_and_names(self):
         for phrase in ("jaki dziś dzień", "jaki mamy dzień", "jaka data", "data"):
             hit = try_local_answer(phrase)
@@ -86,9 +100,30 @@ class LocalBrainUnitTests(unittest.TestCase):
             now = lb._now_pl()
         self.assertIsNotNone(now.tzinfo)
 
+    def test_polish_decimal_commas_and_percent_of_math(self):
+        cases = (
+            ("1,5+2,5", "4"),
+            ("oblicz 1,5*2", "3"),
+            ("ile to 20% z 150?", "30"),
+            ("policz 12,5% z 200", "25"),
+            ("calculate 20% of 150", "30"),
+            ("oblicz 20 procent z 150", "30"),
+        )
+        for prompt, expected in cases:
+            with self.subTest(prompt=prompt):
+                result = try_local_answer(prompt)
+                self.assertIsNotNone(result)
+                self.assertEqual(result["local_kind"], "math")
+                self.assertIn(expected, result["answer"])
+                self.assertEqual(result["models_used"], ["local:instant"])
+
     def test_unsafe_math_falls_through(self):
         self.assertIsNone(try_local_answer("oblicz __import__('os').system('x')"))
+        self.assertIsNone(try_local_answer("oblicz True"))
         self.assertIsNone(try_local_answer("napisz wiersz o morzu"))
+
+    def test_overflow_math_falls_through_without_exception(self):
+        self.assertIsNone(try_local_answer("oblicz 1e308*1e308"))
 
     def test_phone_and_core_modules_stay_identical(self):
         core = (ROOT / "nexus_core" / "local_brain.py").read_bytes()
@@ -121,6 +156,16 @@ class LocalBrainApiTests(unittest.TestCase):
         self.assertIn("56", payload["reply"])
         self.assertEqual(payload["models_used"], ["local:instant"])
         self.assertEqual(payload["mode"], "local_instant")
+        self.assertNotIn("SHOULD_NOT_CALL_PROVIDER", payload["reply"])
+
+    def test_chat_serves_emoji_only_without_provider(self):
+        with patch("backend.app.get_nexus_core", return_value=FakeNexusCore()):
+            response = self.client.post("/chat", json={"message": "🙂🔥🚀"})
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["models_used"], ["local:instant"])
+        self.assertEqual(payload["mode"], "local_instant")
+        self.assertIn("same emoji", payload["reply"])
         self.assertNotIn("SHOULD_NOT_CALL_PROVIDER", payload["reply"])
 
     def test_health_and_capabilities_advertise_local_brain(self):
