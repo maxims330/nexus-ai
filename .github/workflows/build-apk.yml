@@ -299,6 +299,7 @@ jobs:
               "status", "version", "models_count", "models_with_keys", "models_ready", "missing_key_envs"
           )}, ensure_ascii=False))
           assert health.get("status") == "ok", "Backend is not healthy/configured"
+          assert health.get("version") == "0.3.4", f"Backend version mismatch: expected 0.3.4, got {health.get('version')!r}"
           assert health.get("models_ready") is True, "No configured AI provider is ready"
           capabilities = request("/capabilities")
           assert capabilities.get("chat") is True
