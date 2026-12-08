@@ -14,6 +14,11 @@ class TextFormatTests(unittest.TestCase):
         self.assertEqual(text_format.strip_emoji("Cześć 😀 świecie"), "Cześć świecie")
         self.assertNotIn("1️⃣", text_format.strip_emoji("krok 1️⃣ dalej"))
 
+    def test_emoji_only_and_keycap_only_return_empty(self):
+        self.assertEqual(text_format.strip_emoji("😀"), "")
+        self.assertEqual(text_format.strip_emoji("1️⃣"), "")
+        self.assertEqual(text_format.strip_emoji("😀1️⃣"), "")
+
     def test_markdown_bold_italic_lists(self):
         out = text_format.markdown_to_markup("**mocne** i *lekko*\n- jeden\n- dwa")
         self.assertIn("[b]mocne[/b]", out)

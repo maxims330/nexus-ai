@@ -1,4 +1,4 @@
-__version__ = "0.3.4"
+__version__ = "0.3.5"
 
 import json
 import os
@@ -9,6 +9,7 @@ import time
 import traceback
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 from kivy.app import App
@@ -26,8 +27,48 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
 from kivy.uix.popup import Popup
+from kivy.uix.scrollview import ScrollView
 from kivy.uix.screenmanager import FadeTransition, Screen, ScreenManager
 from kivy.uix.widget import Widget
+
+
+
+_LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "10.0.2.2", "10.0.3.2"})
+
+
+def _validate_api_base(url):
+    """Reject cleartext public endpoints before any request can carry credentials."""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("Brak adresu backendu.")
+    try:
+        parsed = urlsplit(url.strip())
+        hostname = parsed.hostname
+        _ = parsed.port  # Validate malformed and out-of-range ports.
+    except ValueError as exc:
+        raise ValueError("Nieprawidłowy adres backendu.") from exc
+    if parsed.scheme not in ("http", "https") or not hostname:
+        raise ValueError("Adres backendu musi używać http:// lub https://.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Adres backendu nie może zawierać danych logowania.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Adres backendu nie może zawierać query ani fragmentu URL.")
+    hostname = hostname.rstrip(".").lower()
+    if parsed.scheme == "http" and hostname not in _LOCAL_HTTP_HOSTS:
+        raise ValueError("Niezabezpieczone HTTP jest zablokowane. Użyj publicznego adresu HTTPS.")
+    return True
+
+
+def _auth_headers_for_url(url, api_key, accept=None):
+    """Never put the API key on cleartext HTTP, including local emulator URLs."""
+    _validate_api_base(url)
+    headers = {}
+    if accept:
+        headers["Accept"] = accept
+    key = (api_key or "").strip()
+    if key and urlsplit(url.strip()).scheme.lower() == "https":
+        headers["X-Nexus-Api-Key"] = key
+    return headers
+
 
 try:
     from local_brain import try_local_answer
@@ -99,6 +140,10 @@ PINNED_FACTS_FILE = APP_DIR / "pinned_facts.json"
 DRAFT_FILE = APP_DIR / "draft.txt"
 PASSPORTS_FILE = APP_DIR / "reply_passports.json"
 CRASH_LOG_FILE = APP_DIR / "last_crash.txt"
+# Emulator smoke only: CI creates smoke_flag via `adb run-as` in app-private
+# storage, then drops one line into smoke_inbox.txt. Never armed in normal use.
+SMOKE_FLAG_FILE = APP_DIR / "smoke_flag"
+SMOKE_INBOX_FILE = APP_DIR / "smoke_inbox.txt"
 
 # Render Free cold start (~60s) + hedged free models + one soft retry budget.
 CHAT_TIMEOUT_SECONDS = 210
@@ -374,24 +419,17 @@ KV = r"""
     text_size: self.size
 
 <ChatBubble>:
+    # Plain, full-width conversation text. No message cards or speech bubbles.
     size_hint_y: None
-    size_hint_x: 0.88
+    size_hint_x: 1
     markup: True
-    height: max(self.texture_size[1] + dp(24), dp(36))
-    text_size: self.width - dp(28), None
-    padding: dp(14), dp(12)
+    height: max(self.texture_size[1] + dp(8), dp(28))
+    text_size: self.width - dp(4), None
+    padding: 0, dp(4)
     halign: "left"
     valign: "middle"
-    color: app.c_text
+    color: app.c_accent if self.role == "user" else app.c_text
     font_size: app.bubble_font
-    pos_hint: {"right": 1} if self.role == "user" else {"x": 0}
-    canvas.before:
-        Color:
-            rgba: app.c_assist if self.role == "assistant" else app.c_user
-        RoundedRectangle:
-            pos: self.pos
-            size: self.size
-            radius: [dp(16), dp(16), dp(4), dp(16)] if self.role == "user" else [dp(16), dp(16), dp(16), dp(4)]
 
 <SplashScreen>:
     name: "splash"
@@ -453,7 +491,7 @@ KV = r"""
 <ChatScreen>:
     name: "chat"
     status_text: "Gotowy"
-    link_text: "Połączenie: sprawdzanie…"
+    link_text: "Połączono z NEXUS"
     canvas.before:
         Color:
             rgba: app.c_bg
@@ -462,15 +500,17 @@ KV = r"""
             size: self.size
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14), dp(10)
+        padding: dp(16), dp(10), dp(16), dp(12)
         spacing: dp(8)
+
+        # Lekki pasek aplikacji zamiast panelu z szeregiem ciężkich przycisków.
         BoxLayout:
             size_hint_y: None
-            height: dp(64)
+            height: dp(54)
             spacing: dp(8)
             BoxLayout:
                 orientation: "vertical"
-                spacing: dp(2)
+                spacing: dp(1)
                 Label:
                     id: header_title
                     text: "NEXUS"
@@ -479,13 +519,12 @@ KV = r"""
                     halign: "left"
                     text_size: self.size
                     valign: "bottom"
-                    font_size: "22sp"
+                    font_size: "21sp"
                     shorten: True
                     shorten_from: "right"
                 Label:
                     id: header_link
                     text: root.link_text
-                    font_name: app.mono_font
                     color: app.c_muted
                     halign: "left"
                     text_size: self.size
@@ -494,20 +533,28 @@ KV = r"""
                     shorten: True
                     shorten_from: "right"
             GhostButton:
-                text: "Nowa"
+                text: "+"
+                font_size: "22sp"
                 size_hint_x: None
-                width: dp(66)
+                width: dp(42)
+                height: dp(42)
                 on_release: app.new_conversation()
             GhostButton:
                 text: "Historia"
+                font_size: "11sp"
                 size_hint_x: None
-                width: dp(78)
+                width: dp(66)
+                height: dp(42)
                 on_release: app.open_history()
             GhostButton:
-                text: "Ustawienia"
+                text: "Menu"
+                font_size: "11sp"
                 size_hint_x: None
-                width: dp(96)
+                width: dp(52)
+                height: dp(42)
                 on_release: app.open_settings()
+
+        # Delikatny separator, bez kart i tabel.
         Widget:
             size_hint_y: None
             height: dp(1)
@@ -517,98 +564,84 @@ KV = r"""
                 Rectangle:
                     pos: self.pos
                     size: self.size
+
+        # Historia rozmowy zajmuje całą dostępną przestrzeń.
+        ScrollView:
+            id: scroll
+            do_scroll_x: False
+            bar_width: dp(2)
+            bar_color: app.c_accent_dim
+            scroll_type: ["bars", "content"]
+            BoxLayout:
+                id: messages
+                orientation: "vertical"
+                size_hint_y: None
+                height: self.minimum_height
+                spacing: dp(14)
+                padding: dp(2), dp(12), dp(2), dp(18)
+
+        # Status jest dyskretny i nie konkuruje z treścią rozmowy.
         Label:
             text: root.status_text
             font_name: app.mono_font
             size_hint_y: None
             height: dp(18)
             color: app.c_muted
-            font_size: "12sp"
+            font_size: "10sp"
             halign: "left"
             text_size: self.size
-        ScrollView:
-            id: scroll
-            do_scroll_x: False
-            bar_width: dp(2)
-            bar_color: app.c_accent_dim
-            BoxLayout:
-                id: messages
-                orientation: "vertical"
-                size_hint_y: None
-                height: self.minimum_height
-                spacing: dp(10)
-                padding: dp(2), dp(6)
+            shorten: True
+            shorten_from: "right"
+
+        # Jedno pole kompozycji, przyklejone do dołu jak w komunikatorze AI.
         BoxLayout:
             size_hint_y: None
-            height: dp(38)
-            spacing: dp(6)
-            GhostButton:
-                text: "Ponów"
-                font_size: "12sp"
-                height: dp(36)
-                on_release: app.regenerate_last()
-            GhostButton:
-                text: "Kopiuj"
-                font_size: "12sp"
-                height: dp(36)
-                on_release: app.copy_last_answer()
-            GhostButton:
-                text: "Edytuj"
-                font_size: "12sp"
-                height: dp(36)
-                on_release: app.edit_last_user()
-            GhostButton:
-                text: "Wyczyść"
-                font_size: "12sp"
-                height: dp(36)
-                on_release: app.confirm_clear_history()
-        BoxLayout:
-            size_hint_y: None
-            height: dp(54)
+            height: dp(58)
             spacing: dp(8)
-            BoxLayout:
-                padding: dp(8), dp(2)
-                canvas.before:
-                    Color:
-                        rgba: app.c_line
-                    RoundedRectangle:
-                        pos: self.pos
-                        size: self.size
-                        radius: [self.height / 2]
-                    Color:
-                        rgba: app.c_panel_hi
-                    RoundedRectangle:
-                        pos: self.x + dp(1), self.y + dp(1)
-                        size: self.width - dp(2), self.height - dp(2)
-                        radius: [(self.height - dp(2)) / 2]
-                TextInput:
-                    id: message_input
-                    hint_text: "Napisz do NEXUS…"
-                    hint_text_color: app.c_muted
-                    multiline: False
-                    foreground_color: app.c_text
-                    cursor_color: app.c_accent
-                    background_normal: ""
-                    background_active: ""
-                    background_color: 0, 0, 0, 0
-                    padding: dp(12), (self.height - self.line_height) / 2
-                    font_size: "15sp"
-                    on_text_validate: app.send_message()
+            padding: dp(7), dp(6)
+            canvas.before:
+                Color:
+                    rgba: app.c_line
+                RoundedRectangle:
+                    pos: self.pos
+                    size: self.size
+                    radius: [dp(22)]
+                Color:
+                    rgba: app.c_panel_hi
+                RoundedRectangle:
+                    pos: self.x + dp(1), self.y + dp(1)
+                    size: self.width - dp(2), self.height - dp(2)
+                    radius: [dp(21)]
+            TextInput:
+                id: message_input
+                hint_text: "Napisz wiadomość…"
+                hint_text_color: app.c_muted
+                multiline: False
+                foreground_color: app.c_text
+                cursor_color: app.c_accent
+                background_normal: ""
+                background_active: ""
+                background_color: 0, 0, 0, 0
+                padding: dp(12), (self.height - self.line_height) / 2
+                font_size: "15sp"
+                on_text_validate: app.send_message()
             GhostButton:
                 id: cancel_btn
                 text: "Stop"
                 size_hint_x: None
-                width: dp(68)
-                height: dp(54)
+                width: dp(48)
+                height: dp(44)
+                font_size: "11sp"
                 color: app.c_muted
                 disabled: True
-                opacity: 0.45
+                opacity: 0.0
                 on_release: app.cancel_generation()
             AccentButton:
                 text: "Wyślij"
                 size_hint_x: None
-                width: dp(92)
-                height: dp(54)
+                width: dp(76)
+                height: dp(44)
+                font_size: "12sp"
                 on_release: app.send_message()
 
 <HistoryScreen>:
@@ -833,14 +866,14 @@ KV = r"""
                     size_hint_y: None
                     height: dp(44)
                     background_normal: ""
-                    background_color: (0.22, 0.07, 0.09, 1)
+                    background_color: (0.16, 0.10, 0.24, 1)
                     on_release: app.confirm_clear_history()
                 Button:
                     text: "Usuń wszystkie rozmowy"
                     size_hint_y: None
                     height: dp(44)
                     background_normal: ""
-                    background_color: (0.28, 0.06, 0.08, 1)
+                    background_color: (0.20, 0.11, 0.30, 1)
                     on_release: app.confirm_delete_all_conversations()
                 SectionLabel:
                     text: "O APLIKACJI"
@@ -1051,7 +1084,10 @@ KV = r"""
                         background_color: app.c_panel_hi
                         color: app.c_text
                     FieldLabel:
-                        text: "Emoji w odpowiedziach (Inter nie rysuje emoji — lepiej Bez emoji)"
+                        text: "Emoji w odpowiedziach (lepiej: Bez emoji)"
+                        height: dp(34)
+                        text_size: self.width, None
+                        valign: "middle"
                     Spinner:
                         id: emoji_style
                         text: "Bez emoji"
@@ -1425,6 +1461,32 @@ class NexusApp(App):
                 Window.softinput_mode = "pan"
             except Exception:
                 pass
+        # Smoke inbox is inert unless CI armed smoke_flag in app-private storage.
+        Clock.schedule_interval(self._poll_smoke_inbox, 0.5)
+
+    def _poll_smoke_inbox(self, _dt):
+        """CI-only: if smoke_flag + smoke_inbox exist (app-private), send via real path."""
+        try:
+            if not SMOKE_FLAG_FILE.is_file():
+                return
+            if not SMOKE_INBOX_FILE.is_file():
+                return
+            message = SMOKE_INBOX_FILE.read_text(encoding="utf-8").strip()
+            try:
+                SMOKE_INBOX_FILE.unlink()
+            except Exception:
+                pass
+        except Exception:
+            return
+        if not message or self.request_in_progress:
+            return
+        # Same path as tapping Wyślij: fill composer then send_message().
+        print("NEXUS_SMOKE_INBOX", message[:80], flush=True)
+        try:
+            self.chat_screen.ids.message_input.text = message
+        except Exception:
+            return
+        self.send_message()
 
     def _build_crash_screen(self, detail):
         _write_crash_log(detail)
@@ -1539,6 +1601,7 @@ class NexusApp(App):
         if not base:
             return
         try:
+            _validate_api_base(base)
             response = requests.get(
                 base + "/health",
                 timeout=HEALTH_WAKE_TIMEOUT_SECONDS,
@@ -1583,7 +1646,7 @@ class NexusApp(App):
                     lambda _dt, s=msg, l=link, m=models_line: self._set_connection_ui(s, l, m),
                     0,
                 )
-        except requests.RequestException:
+        except (requests.RequestException, ValueError):
             Clock.schedule_once(
                 lambda _dt: self._set_connection_ui(
                     "Offline / cold start — Local Brain działa lokalnie",
@@ -1682,6 +1745,9 @@ class NexusApp(App):
     def _finish_splash(self):
         self.open_chat()
         self.render_history()
+        # CI must verify that startup reached the actual chat screen, not only
+        # that Android created a process/window while Python is still unpacking.
+        print("NEXUS_UI_READY screen={}".format(self.sm.current), flush=True)
         # Real phones cannot reach the Android-emulator loopback default.
         url = (self.settings.get("api_url") or "").strip()
         if any(h in url for h in ("10.0.2.2", "10.0.3.2", "127.0.0.1", "localhost")):
@@ -1693,6 +1759,7 @@ class NexusApp(App):
 
     def open_chat(self):
         self.sm.current = "chat"
+        print("NEXUS_SCREEN_CHAT", flush=True)
         self._restore_draft()
 
     def _restore_draft(self, *_args):
@@ -1749,38 +1816,64 @@ class NexusApp(App):
         return "\n".join(lines)
 
     def open_history(self):
+        print("NEXUS_SCREEN_HISTORY", flush=True)
         container = self.history_screen.ids.conversation_list
         container.clear_widgets()
         if not self.conversations:
-            container.add_widget(
-                Label(
-                    text="Brak zapisanych rozmów.",
-                    color=C_MUTED,
-                    size_hint_y=None,
-                    height="40dp",
-                )
+            empty = Label(
+                text="Nie masz jeszcze zapisanych rozmów.\nNowa rozmowa zaczyna się na ekranie czatu.",
+                color=C_MUTED,
+                size_hint_y=None,
+                height=dp(64),
+                halign="left",
+                valign="middle",
             )
+            empty.bind(size=lambda widget, size: setattr(widget, "text_size", size))
+            container.add_widget(empty)
         for conv in self.conversations:
             title = conv.get("title") or "Rozmowa"
             count = len(conv.get("messages") or [])
-            row = BoxLayout(size_hint_y=None, height="52dp", spacing=8)
+            row = BoxLayout(
+                size_hint_y=None,
+                height=dp(64),
+                spacing=dp(8),
+                padding=(dp(10), dp(6)),
+            )
+            with row.canvas.before:
+                Color(*C_LINE)
+                RoundedRectangle(pos=row.pos, size=row.size, radius=[dp(16)])
+                Color(*C_PANEL)
+                RoundedRectangle(
+                    pos=(row.x + dp(1), row.y + dp(1)),
+                    size=(row.width - dp(2), row.height - dp(2)),
+                    radius=[dp(15)],
+                )
+            def redraw_row(widget, *_args):
+                widget.canvas.before.clear()
+                with widget.canvas.before:
+                    Color(*C_LINE)
+                    RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(16)])
+                    Color(*C_PANEL)
+                    RoundedRectangle(
+                        pos=(widget.x + dp(1), widget.y + dp(1)),
+                        size=(widget.width - dp(2), widget.height - dp(2)),
+                        radius=[dp(15)],
+                    )
+            row.bind(pos=redraw_row, size=redraw_row)
             open_btn = Button(
-                text="{} · {} wiad.".format(title[:36], count),
+                text="{}\n{} wiadomości".format(title[:42], count),
                 background_normal="",
                 background_down="",
-                background_color=C_PANEL_HI,
+                background_color=(0, 0, 0, 0),
                 color=C_TEXT,
                 halign="left",
                 valign="middle",
-                font_size="14sp",
-                shorten=True,
-                text_size=(None, None),
+                font_size="13sp",
+                shorten=False,
             )
-            open_btn.bind(
-                size=lambda btn, _sz: setattr(
-                    btn, "text_size", (btn.width - dp(12), btn.height)
-                )
-            )
+            open_btn.bind(size=lambda btn, _sz: setattr(
+                btn, "text_size", (btn.width - dp(8), btn.height)
+            ))
             cid = conv.get("id")
             open_btn.bind(
                 on_release=lambda _btn, conversation_id=cid: self.switch_conversation(
@@ -1790,12 +1883,12 @@ class NexusApp(App):
             del_btn = Button(
                 text="Usuń",
                 size_hint_x=None,
-                width="76dp",
+                width=dp(54),
                 background_normal="",
                 background_down="",
-                background_color=(0.28, 0.08, 0.1, 1),
-                color=C_TEXT,
-                font_size="13sp",
+                background_color=(0, 0, 0, 0),
+                color=C_MUTED,
+                font_size="11sp",
             )
             del_btn.bind(
                 on_release=lambda _btn, conversation_id=cid: self.confirm_delete_conversation(
@@ -1878,6 +1971,7 @@ class NexusApp(App):
         self.chat_screen.status_text = "Przełączono rozmowę"
 
     def new_conversation(self):
+        print("NEXUS_NEW_CONVERSATION", flush=True)
         self.active = self._create_conversation(title="Nowa rozmowa")
         self._clear_composer()
         self.open_chat()
@@ -1894,12 +1988,9 @@ class NexusApp(App):
         messages = self.active.get("messages") or []
         if not messages:
             self.add_bubble(
-                "Cześć — jestem {}, Twój darmowy asystent AI.\n\n"
-                "Pytaj o cokolwiek. Lokalne komendy (czas, math, limity, diag) "
-                "działają od razu bez quota. Resztę ogarnia hedged free models.\n\n"
-                "· Ponów · Kopiuj · Edytuj · Stop — jak w klasycznym czacie AI.".format(
-                    name
-                ),
+                "**Cześć. Jestem {}.**\n\n"
+                "W czym mogę Ci dzisiaj pomóc? Możesz zapytać o cokolwiek, "
+                "a ja zajmę się resztą.".format(name),
                 "assistant",
             )
             if self.settings.get("show_suggestions", True):
@@ -1920,23 +2011,50 @@ class NexusApp(App):
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
     def _add_suggestion_row(self):
-        grid = BoxLayout(orientation="vertical", size_hint_y=None, height="92dp", spacing=8)
-        prompts = list(SUGGESTION_PROMPTS)
-        for i in range(0, len(prompts), 2):
-            row = BoxLayout(size_hint_y=None, height="42dp", spacing=8)
-            for prompt in prompts[i:i + 2]:
-                btn = Button(
-                    text=prompt,
-                    background_normal="",
-                    background_down="",
-                    background_color=C_PANEL_HI,
-                    color=C_TEXT,
-                    font_size="12sp",
-                )
-                btn.bind(on_release=lambda _b, p=prompt: self._use_suggestion(p))
-                row.add_widget(btn)
-            grid.add_widget(row)
-        self.chat_screen.ids.messages.add_widget(grid)
+        # Compact, horizontally scrolling prompt chips instead of a grid of
+        # square desktop-style buttons.
+        scroll = ScrollView(
+            size_hint_y=None,
+            height=dp(42),
+            do_scroll_x=True,
+            do_scroll_y=False,
+            bar_width=0,
+            scroll_type=["content"],
+        )
+        row = BoxLayout(
+            orientation="horizontal",
+            size_hint=(None, None),
+            height=dp(38),
+            spacing=dp(8),
+        )
+        row.bind(minimum_width=row.setter("width"))
+        for prompt in SUGGESTION_PROMPTS:
+            btn = Button(
+                text=prompt,
+                size_hint=(None, None),
+                size=(dp(126), dp(36)),
+                background_normal="",
+                background_down="",
+                background_color=(0, 0, 0, 0),
+                color=C_TEXT,
+                font_size="11sp",
+            )
+            def draw_chip(widget, *_args):
+                widget.canvas.before.clear()
+                with widget.canvas.before:
+                    Color(*C_LINE)
+                    RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(18)])
+                    Color(*C_PANEL_HI)
+                    RoundedRectangle(
+                        pos=(widget.x + dp(1), widget.y + dp(1)),
+                        size=(widget.width - dp(2), widget.height - dp(2)),
+                        radius=[dp(17)],
+                    )
+            btn.bind(pos=draw_chip, size=draw_chip)
+            btn.bind(on_release=lambda _b, p=prompt: self._use_suggestion(p))
+            row.add_widget(btn)
+        scroll.add_widget(row)
+        self.chat_screen.ids.messages.add_widget(scroll)
 
     def _use_suggestion(self, prompt):
         if self.request_in_progress:
@@ -2149,6 +2267,7 @@ class NexusApp(App):
             )
 
     def open_personalize(self):
+        print("NEXUS_SCREEN_PERSONALIZE", flush=True)
         self._fill_personalize_fields()
         self.show_personalize_section(getattr(self, "_personalize_section", "look"))
         self.sm.current = "personalize"
@@ -2219,6 +2338,7 @@ class NexusApp(App):
         ids.quota_guard.text = self._bool_spinner(self.settings.get("quota_guard", True))
 
     def open_settings(self):
+        print("NEXUS_SCREEN_SETTINGS", flush=True)
         self._normalize_settings()
         ids = self.settings_screen.ids
         ids.assistant_name.text = str(self.settings.get("assistant_name", "NEXUS"))
@@ -2286,16 +2406,11 @@ class NexusApp(App):
             pid = self._prefs_ids()
         name = sid.assistant_name.text.strip()[:32] or "NEXUS"
         url = sid.api_url.text.strip().rstrip("/")
-        if not url.startswith(("http://", "https://")):
-            self.popup("Nieprawidłowy adres", "Adres serwera musi zaczynać się od http:// lub https://.")
+        try:
+            _validate_api_base(url)
+        except ValueError as exc:
+            self.popup("Niebezpieczny adres backendu", str(exc))
             return
-        if url.startswith("http://") and not any(
-            host in url for host in ("10.0.2.2", "10.0.3.2", "127.0.0.1", "localhost")
-        ):
-            self.popup(
-                "Uwaga HTTP",
-                "Produkcja wymaga HTTPS. Cleartext jest dozwolony tylko dla emulatora/localhost.",
-            )
         context = pid.context_messages.text.strip()
         if context not in ("8", "12", "16", "20"):
             context = "16"
@@ -2377,16 +2492,20 @@ class NexusApp(App):
         """Classic AI-app: verify server before chatting."""
         ids = self.settings_screen.ids
         url = ids.api_url.text.strip().rstrip("/")
-        if not url.startswith(("http://", "https://")):
-            self.settings_screen.connection_status = "Status: nieprawidłowy adres URL"
+        try:
+            _validate_api_base(url)
+        except ValueError as exc:
+            self.settings_screen.connection_status = "Status: {}".format(exc)
             return
         self.settings_screen.connection_status = "Status: sprawdzam…"
         key = ids.api_key.text.strip()
 
         def _run():
-            headers = {}
-            if key:
-                headers["X-Nexus-Api-Key"] = key
+            try:
+                headers = _auth_headers_for_url(url, key)
+            except ValueError as exc:
+                self.settings_screen.connection_status = "Status: {}".format(exc)
+                return
             try:
                 response = requests.get(
                     url + "/health",
@@ -2641,6 +2760,7 @@ class NexusApp(App):
         popup.open()
 
     def _dispatch_message(self, message):
+        print("NEXUS_MESSAGE_DISPATCHED", flush=True)
         field = self.chat_screen.ids.message_input
         field.text = ""
         self._save_draft("")
@@ -2660,6 +2780,9 @@ class NexusApp(App):
         )
         if local is not None and (local.get("answer") or "").strip():
             answer = local["answer"].strip()
+            # Diag is a whole-command local hit; enrich with a short /health probe.
+            if local.get("local_kind") == "diag":
+                answer = self._append_backend_health_to_diag(answer)
             provenance = "via local:instant · 0 quota"
             display = answer
             if self.settings.get("show_provenance", True):
@@ -2677,6 +2800,7 @@ class NexusApp(App):
                 message_preview=message,
             )
             self.chat_screen.status_text = "Local Instant Brain"
+            print("NEXUS_LOCAL_REPLY_COMPLETE", flush=True)
             self.chat_screen.ids.scroll.scroll_y = 0
             return
 
@@ -2691,12 +2815,53 @@ class NexusApp(App):
         self.chat_screen.status_text = "NEXUS myśli..."
         threading.Thread(target=self._request_reply, args=(message,), daemon=True).start()
 
+    def _append_backend_health_to_diag(self, local_answer):
+        """Append live /health fields to a local diag report (best-effort)."""
+        base = (self.settings.get("api_url") or "").rstrip("/")
+        lines = [local_answer.rstrip(), "", "Backend /health:"]
+        try:
+            _validate_api_base(base)
+            headers = _auth_headers_for_url(base, self.settings.get("api_key"))
+            response = requests.get(
+                "{}/health".format(base),
+                headers=headers,
+                timeout=HEALTH_WAKE_TIMEOUT_SECONDS,
+                allow_redirects=False,
+            )
+            if response.status_code >= 400:
+                lines.append(
+                    "• niedostępny (HTTP {})".format(response.status_code)
+                )
+                return "\n".join(lines)
+            payload = response.json() if response.content else {}
+            models = payload.get("models") or []
+            models_ready = payload.get(
+                "models_ready", payload.get("models_configured")
+            )
+            lines.append("• wersja: {}".format(payload.get("version") or "?"))
+            lines.append(
+                "• models_ready: {}".format(
+                    "tak" if models_ready else "nie"
+                )
+            )
+            if isinstance(models, list) and models:
+                lines.append(
+                    "• modele ({}): {}".format(
+                        len(models), ", ".join(str(m) for m in models)
+                    )
+                )
+            else:
+                count = payload.get("models_count") or payload.get("models_with_keys")
+                lines.append("• modele: {}".format(count if count is not None else "?"))
+        except Exception as exc:
+            lines.append("• niedostępny ({})".format(exc))
+        return "\n".join(lines)
+
     def _auth_headers(self):
-        headers = {"Accept": "text/event-stream"}
-        api_key = (self.settings.get("api_key") or "").strip()
-        if api_key:
-            headers["X-Nexus-Api-Key"] = api_key
-        return headers
+        base = (self.settings.get("api_url") or "").rstrip("/")
+        return _auth_headers_for_url(
+            base, self.settings.get("api_key"), accept="text/event-stream"
+        )
 
     def _context_limit(self):
         try:
@@ -2770,6 +2935,11 @@ class NexusApp(App):
         if not base:
             error = "Brak adresu backendu. Ustaw HTTPS w Ustawieniach."
             Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+            return
+        try:
+            _validate_api_base(base)
+        except ValueError as exc:
+            Clock.schedule_once(lambda _dt, e=str(exc): self._show_error(e), 0)
             return
         if self._cancel_event.is_set():
             Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
@@ -2864,9 +3034,21 @@ class NexusApp(App):
         except requests.RequestException:
             return None
         if response.status_code in (404, 405):
+            # This endpoint is unavailable; release the pooled connection before fallback.
+            try:
+                response.close()
+            except Exception:
+                pass
             return None
         if response.status_code >= 400:
-            response.raise_for_status()
+            # raise_for_status() raises before the streaming finally block below.
+            try:
+                response.raise_for_status()
+            finally:
+                try:
+                    response.close()
+                except Exception:
+                    pass
 
         self._stream_response = response
         Clock.schedule_once(lambda _dt: self._begin_stream_bubble(), 0)
@@ -2874,10 +3056,11 @@ class NexusApp(App):
         event_name = "message"
         data_lines = []
         final_reply = ""
+        final_received = False
         assembled = []
 
         def handle_event(name, raw):
-            nonlocal final_reply
+            nonlocal final_reply, final_received
             if not raw:
                 return
             try:
@@ -2910,6 +3093,7 @@ class NexusApp(App):
                         0,
                     )
             elif name == "final":
+                final_received = True
                 final_reply = (payload_obj.get("reply") or "").strip()
                 models = payload_obj.get("models_used") or []
                 mode = payload_obj.get("mode") or ""
@@ -2950,6 +3134,12 @@ class NexusApp(App):
                     data_lines.append(line[5:].lstrip())
             if data_lines:
                 handle_event(event_name, "\n".join(data_lines))
+        except Exception:
+            # Closing the socket from cancel_generation() can raise AttributeError
+            # ('NoneType'.read) or RequestException mid-iter_lines — treat as cancel.
+            if self._cancel_event.is_set():
+                return None
+            raise
         finally:
             self._stream_response = None
             try:
@@ -2957,7 +3147,19 @@ class NexusApp(App):
             except Exception:
                 pass
 
-        return final_reply or "".join(assembled).strip() or None
+        if self._cancel_event.is_set():
+            return None
+
+        # A streamed delta is only a preview. The explicit final event is the
+        # server's completion signal; EOF without it must never be saved as success.
+        if not final_received:
+            raise ValueError(
+                "Strumień zakończył się przed otrzymaniem zdarzenia final. "
+                "Odpowiedź mogła być niekompletna."
+            )
+        if not final_reply:
+            raise ValueError("Serwer zakończył strumień bez treści odpowiedzi.")
+        return final_reply
 
     def _show_reply(self, answer):
         # Cancel wins the race: do not append a second assistant turn.
@@ -3002,6 +3204,9 @@ class NexusApp(App):
         self._last_provenance = ""
         self._request_started_at = 0.0
         self.chat_screen.status_text = "Gotowy"
+        print("NEXUS_REMOTE_REPLY_COMPLETE chars={} test_token={}".format(
+            len(answer), "NEXUS_EMULATOR_REPLY_OK" in answer
+        ), flush=True)
         self.chat_screen.ids.scroll.scroll_y = 0
 
     def _show_error(self, message):
@@ -3053,7 +3258,18 @@ class NexusApp(App):
         self.chat_screen.status_text = "Rozmowa wyczyszczona"
 
     def popup(self, title, message):
-        self._noir_popup(title, Label(text=message, color=C_TEXT, halign="left", valign="middle")).open()
+        label = Label(
+            text=message or "",
+            color=C_TEXT,
+            halign="left",
+            valign="top",
+        )
+        label.bind(
+            size=lambda widget, _sz: setattr(
+                widget, "text_size", (widget.width, None)
+            )
+        )
+        self._noir_popup(title, label, size_hint=(0.9, 0.42)).open()
 
     def _noir_popup(self, title, content, size_hint=(0.88, 0.34)):
         popup = Popup(

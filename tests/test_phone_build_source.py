@@ -13,10 +13,24 @@ WORKFLOW = ROOT / ".github" / "workflows" / "build-apk.yml"
 
 
 class PhoneBuildSourceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The ZIP is generated from canonical phone/ sources; refresh the CI
+        # checkout before asserting its contents so source edits cannot drift.
+        import subprocess
+        import sys
+        subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "sync_phone_zip.py"), "--write"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.3.4"', text)
+        self.assertIn('__version__ = "0.3.5"', text)
         self.assertIn("_normalize_settings", text)
         self.assertIn("softinput_mode", text)
         self.assertIn("nexus-ai-backend-4z66.onrender.com", text)
@@ -35,6 +49,9 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("PersonalizeScreen", text)
         self.assertIn("open_personalize", text)
         self.assertIn("format_chat_text", text)
+        # Welcome copy is Markdown for format_chat_text, not pre-escaped Kivy markup.
+        self.assertIn('"**Cześć. Jestem {}.**\\n\\n"', text)
+        self.assertNotIn('"[b]Cześć. Jestem {}.[/b]\\\\n\\\\n"', text)
         appearance = (ROOT / "phone" / "appearance.py").read_text(encoding="utf-8")
         for name in ("Jasny", "Piasek", "Karmazyn"):
             self.assertIn(name, appearance)
@@ -44,6 +61,10 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("_append_stream_delta", text)
         self.assertIn("try_local_answer", text)
         self.assertIn("_wake_backend", text)
+        self.assertIn("smoke_inbox", text)
+        self.assertIn("smoke_flag", text)
+        self.assertIn("_poll_smoke_inbox", text)
+        self.assertIn("SMOKE_FLAG_FILE", text)
         self.assertIn("regenerate_last", text)
         self.assertIn("copy_last_answer", text)
         self.assertIn("edit_last_user", text)
@@ -68,8 +89,13 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("if self._cancel_event.is_set():", text)
         self.assertRegex(
             text,
-            r'GhostButton:[\s\S]{0,120}?text: "Ustawienia"',
+            r'GhostButton:[\s\S]{0,120}?text: "Menu"',
         )
+        self.assertIn('hint_text: "Napisz wiadomość…"', text)
+        self.assertIn('size_hint_x: 1', text)
+        self.assertIn('Plain, full-width conversation text. No message cards or speech bubbles.', text)
+        self.assertNotIn('RoundedRectangle:', text[text.index('<ChatBubble>:'):text.index('<SplashScreen>:')])
+        self.assertIn("from kivy.uix.scrollview import ScrollView", text)
         self.assertIn('elif "127.0.0.1" in base or "localhost" in base:', text)
 
     def test_zip_main_matches_phone_main_hash(self):
@@ -84,11 +110,22 @@ class PhoneBuildSourceTests(unittest.TestCase):
             self.assertTrue(any(n.endswith("assets/nexus_icon.png") for n in archive.namelist()))
         self.assertEqual(phone_hash, zip_hash)
 
+    def test_zip_buildozer_identity_matches_root_spec(self):
+        import configparser
+        root_spec = configparser.ConfigParser(interpolation=None)
+        root_spec.read(SPEC, encoding="utf-8")
+        with zipfile.ZipFile(ZIP_PATH) as archive:
+            zip_spec = configparser.ConfigParser(interpolation=None)
+            zip_spec.read_string(archive.read("nexus_ai/buildozer.spec").decode("utf-8"))
+        for key in ("package.name", "package.domain", "version", "android.archs"):
+            with self.subTest(key=key):
+                self.assertEqual(root_spec["app"].get(key), zip_spec["app"].get(key))
+
     def test_root_buildozer_keeps_app_nexusai_and_branding(self):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = app.nexusai", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.3.4", text)
+        self.assertIn("version = 0.3.5", text)
         self.assertIn("tzdata", text)
         self.assertIn("android.archs = arm64-v8a,x86_64", text)
         self.assertIn("icon.filename", text)
@@ -103,8 +140,12 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("cp -f phone/local_brain.py", text)
         self.assertIn("scripts/sync_phone_zip.py --check", text)
         self.assertIn("app.nexusai.nexusai", text)
-        self.assertIn("versionName='0\\.3\\.4'", text)
+        self.assertIn("versionName='0\\.3\\.5'", text)
         self.assertIn("emulator-smoke", text)
+        self.assertIn("NEXUS_UI_READY screen=chat", text)
+        self.assertIn("Traceback \\(most recent call last\\)", text)
+        self.assertIn("backend-integration:", text)
+        self.assertIn('parse_ver("0.3.4")', text)
         self.assertIn("nexus_build_identity.txt", text)
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):

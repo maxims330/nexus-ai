@@ -52,9 +52,9 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(quota)
         self.assertIn("429", quota["answer"])
 
-        diag = try_local_answer("nexus diag", app_version="0.3.4")
+        diag = try_local_answer("nexus diag", app_version="0.3.5")
         self.assertIsNotNone(diag)
-        self.assertIn("0.3.4", diag["answer"])
+        self.assertIn("0.3.5", diag["answer"])
 
         unique = try_local_answer("co jest unikalne")
         self.assertIsNotNone(unique)
@@ -92,6 +92,25 @@ class LocalBrainUnitTests(unittest.TestCase):
                 hit["answer"],
                 r"stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia",
             )
+
+    def test_compound_time_and_date_question(self):
+        hit = try_local_answer("która godzina i jaki dziś dzień?")
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["local_kind"], "datetime")
+        self.assertRegex(hit["answer"], r"Jest \d{2}:\d{2}:\d{2}")
+        self.assertIn("dziś jest", hit["answer"])
+        self.assertRegex(
+            hit["answer"],
+            r"poniedziałek|wtorek|środa|czwartek|piątek|sobota|niedziela",
+        )
+
+    def test_diag_is_whole_command_only(self):
+        self.assertIsNotNone(try_local_answer("diag"))
+        self.assertIsNotNone(try_local_answer("nexus diag"))
+        self.assertIsNotNone(try_local_answer("diagnostyka"))
+        # Substrings / normal words must fall through to providers.
+        self.assertIsNone(try_local_answer("diagnoza"))
+        self.assertIsNone(try_local_answer("zrób diagnozę pacjenta"))
 
     def test_now_pl_falls_back_without_zoneinfo(self):
         from nexus_core import local_brain as lb

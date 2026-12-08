@@ -77,8 +77,9 @@ _QUOTA_RE = re.compile(
     r"(?is)^\s*(limit|limity|quota|429|dlaczego\s+wolno|za\s+wolno|"
     r"brak\s+odpowiedzi|status\s+limit|free\s+tier)\b"
 )
+# Whole-command only: "diag" / "nexus diag" / "diagnostyka" — not "diagnoza".
 _DIAG_RE = re.compile(
-    r"(?is)^\s*(nexus\s+)?(diag|diagnostyka|self[\s\-]?test|status\s+nexus)\s*[?.!]?\s*$"
+    r"(?is)^\s*(?:nexus\s+)?(?:\bdiag\b|diagnostyka|self[\s\-]?test|status\s+nexus)\s*[?.!]?\s*$"
 )
 _VERSION_RE = re.compile(
     r"(?is)^\s*(jaka\s+)?wersja(\s+nexus)?\s*[?.!]?\s*$"
@@ -271,10 +272,21 @@ def try_local_answer(
         )
         return _result(answer, kind="unique")
 
-    if _TIME_RE.match(text) and len(text) < 80:
+    if _TIME_RE.match(text) and len(text) < 100:
         now = _now_pl()
         lower = text.lower()
-        if "dat" in lower or "dzie" in lower or "day" in lower or "date" in lower:
+        want_date = any(token in lower for token in ("dat", "dzie", "day", "date"))
+        want_time = any(
+            token in lower for token in ("czas", "godzin", "time", "clock", "hour")
+        )
+        # Compound: "która godzina i jaki dziś dzień?" → both clock and weekday/date.
+        if want_date and want_time:
+            answer = "Jest {} · dziś jest {} (Europe/Warsaw).".format(
+                now.strftime("%H:%M:%S"),
+                _format_date_pl(now),
+            )
+            return _result(answer, kind="datetime")
+        if want_date:
             answer = "Dziś jest {} (Europe/Warsaw).".format(_format_date_pl(now))
             return _result(answer, kind="date")
         answer = "Jest {} (Europe/Warsaw).".format(now.strftime("%H:%M:%S"))
