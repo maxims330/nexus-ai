@@ -93,9 +93,61 @@ def tap_xy(x, y):
 
 
 def tap_ratio(x, y):
-    # Header buttons are relative to the full display (status bar included).
+    # Full-display ratios — prefer content-frame helpers for in-app chrome.
     width, height = display_size()
     tap_xy(round(width * x), round(height * y))
+
+
+def _density_from_frame(frame):
+    """Pixels per dp from content width (emulator reports ~392dp @ 440dpi)."""
+    left, _top, right, _bottom = frame
+    width_px = max(1, right - left)
+    return width_px / 392.0
+
+
+def header_button_points(root=None):
+    """Centers for chat header (+ / Historia / Menu), content-frame anchored.
+
+    Full-display tap_ratio(y=0.055) lands at y≈125 on 2280px screens — just
+    above the GhostButtons (≈127–242). Measure from android:id/content + dp.
+    """
+    if root is None:
+        root = dump_ui_root()
+    frame = content_frame(root)
+    if frame is None:
+        width, height = display_size()
+        frame = (0, 0, width, height)
+    left, top, right, bottom = frame
+    d = _density_from_frame(frame)
+    # ChatScreen: padding top 10dp, header row 54dp, buttons height 42dp centered.
+    y = top + (10 + 27) * d
+    menu_x = right - (16 + 26) * d          # Menu width 52
+    hist_x = right - (16 + 52 + 8 + 33) * d  # Historia width 66
+    plus_x = right - (16 + 52 + 8 + 66 + 8 + 21) * d  # + width 42
+    points = {
+        "new": (round(plus_x), round(y)),
+        "history": (round(hist_x), round(y)),
+        "settings": (round(menu_x), round(y)),
+    }
+    print("PASS: header taps", points, "d={:.2f}".format(d))
+    return points
+
+
+def back_button_point(root=None):
+    """Wróć on History/Settings: padding 14dp, width 80dp, row 48dp."""
+    if root is None:
+        root = dump_ui_root()
+    frame = content_frame(root)
+    if frame is None:
+        width, height = display_size()
+        frame = (0, 0, width, height)
+    _left, top, right, _bottom = frame
+    d = _density_from_frame(frame)
+    x = right - (14 + 40) * d
+    y = top + (14 + 24) * d
+    point = (round(x), round(y))
+    print("PASS: back tap", point)
+    return point
 
 
 def hide_keyboard():
@@ -389,24 +441,27 @@ def main():
     wait_marker("NEXUS_REMOTE_REPLY_COMPLETE", timeout=120, contains="test_token=True")
     assert_no_traceback_and_alive()
 
-    # History/settings navigation and return to chat.
+    # History/settings navigation and return to chat (content-frame header taps).
     hide_keyboard()
+    header = header_button_points()
     before = count("NEXUS_SCREEN_HISTORY")
-    tap_ratio(0.78, 0.055)
+    tap_xy(*header["history"])
     wait_new_marker("NEXUS_SCREEN_HISTORY", before)
     before = count("NEXUS_SCREEN_CHAT")
-    tap_ratio(0.90, 0.055)
+    tap_xy(*back_button_point())
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
+    header = header_button_points()
     before = count("NEXUS_SCREEN_SETTINGS")
-    tap_ratio(0.92, 0.055)
+    tap_xy(*header["settings"])
     wait_new_marker("NEXUS_SCREEN_SETTINGS", before)
     before = count("NEXUS_SCREEN_CHAT")
-    tap_ratio(0.90, 0.055)
+    tap_xy(*back_button_point())
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
+    header = header_button_points()
     before = count("NEXUS_NEW_CONVERSATION")
-    tap_ratio(0.62, 0.055)
+    tap_xy(*header["new"])
     wait_new_marker("NEXUS_NEW_CONVERSATION", before)
     assert_no_traceback_and_alive()
 
