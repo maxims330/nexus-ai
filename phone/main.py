@@ -140,7 +140,9 @@ PINNED_FACTS_FILE = APP_DIR / "pinned_facts.json"
 DRAFT_FILE = APP_DIR / "draft.txt"
 PASSPORTS_FILE = APP_DIR / "reply_passports.json"
 CRASH_LOG_FILE = APP_DIR / "last_crash.txt"
-# Emulator smoke (debug APK): adb run-as writes one line; app dispatches it.
+# Emulator smoke only: CI creates smoke_flag via `adb run-as` in app-private
+# storage, then drops one line into smoke_inbox.txt. Never armed in normal use.
+SMOKE_FLAG_FILE = APP_DIR / "smoke_flag"
 SMOKE_INBOX_FILE = APP_DIR / "smoke_inbox.txt"
 
 # Render Free cold start (~60s) + hedged free models + one soft retry budget.
@@ -1459,12 +1461,14 @@ class NexusApp(App):
                 Window.softinput_mode = "pan"
             except Exception:
                 pass
-        # Poll a one-shot inbox so emulator CI can dispatch without fighting
-        # Kivy/SDL adb text input (virtual keyboard disabled on Android).
+        # Smoke inbox is inert unless CI armed smoke_flag in app-private storage.
         Clock.schedule_interval(self._poll_smoke_inbox, 0.5)
 
     def _poll_smoke_inbox(self, _dt):
+        """CI-only: if smoke_flag + smoke_inbox exist (app-private), send via real path."""
         try:
+            if not SMOKE_FLAG_FILE.is_file():
+                return
             if not SMOKE_INBOX_FILE.is_file():
                 return
             message = SMOKE_INBOX_FILE.read_text(encoding="utf-8").strip()
@@ -1476,8 +1480,12 @@ class NexusApp(App):
             return
         if not message or self.request_in_progress:
             return
+        # Same path as tapping Wyślij: fill composer then send_message().
         print("NEXUS_SMOKE_INBOX", message[:80], flush=True)
-        self.chat_screen.ids.message_input.text = message
+        try:
+            self.chat_screen.ids.message_input.text = message
+        except Exception:
+            return
         self.send_message()
 
     def _build_crash_screen(self, detail):

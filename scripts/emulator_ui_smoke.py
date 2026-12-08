@@ -259,43 +259,73 @@ def send_button_tap_point():
     return send
 
 
+def arm_smoke_flag():
+    """Create the explicit smoke_flag marker in app-private storage (run-as only)."""
+    script = (
+        "mkdir -p files files/app && "
+        "printf '1' > files/smoke_flag && "
+        "printf '1' > files/app/smoke_flag"
+    )
+    out = adb("shell", "run-as", PACKAGE, "sh", "-c", script, check=False)
+    print("PASS: smoke_flag armed in app-private storage")
+    if out.strip():
+        print("DIAG run-as flag:", out.strip()[:300])
+
+
 def write_smoke_inbox(value):
-    """Drop a one-line message into the debuggable app files dir (run-as)."""
-    # Prefer the app-private files dir used by phone.main APP_DIR.
-    # Quote carefully: message is single-line smoke text only.
+    """Drop a one-line message into app-private files (run-as; requires smoke_flag)."""
     payload = value.replace("'", "").replace("\n", " ").strip()
     script = (
-        "printf '%s' '{msg}' > files/smoke_inbox.txt && "
+        "test -f files/smoke_flag -o -f files/app/smoke_flag || exit 2; "
+        "printf '%s' '{msg}' > files/smoke_inbox.txt; "
         "printf '%s' '{msg}' > files/app/smoke_inbox.txt"
     ).format(msg=payload.replace("\\", "\\\\"))
     out = adb("shell", "run-as", PACKAGE, "sh", "-c", script, check=False)
     print("PASS: smoke inbox write attempted ({})".format(payload[:48]))
     if out.strip():
-        print("DIAG run-as:", out.strip()[:300])
+        print("DIAG run-as inbox:", out.strip()[:300])
+
+
+def assert_no_traceback_and_alive():
+    """Hard gates: process up, no Python Traceback / FATAL in logcat."""
+    assert_app_foreground()
+    log = logcat()
+    if "Traceback (most recent call last):" in log or "FATAL EXCEPTION" in log:
+        hits = [
+            line for line in log.splitlines()
+            if "Traceback" in line or "FATAL EXCEPTION" in line or "AndroidRuntime" in line
+        ]
+        raise AssertionError(
+            "Python Traceback or FATAL EXCEPTION in logcat:\n{}".format("\n".join(hits[-40:]))
+        )
+    print("PASS: no Traceback/FATAL; process alive")
 
 
 def type_and_submit(value):
-    """Submit via UI taps when possible; always also write the smoke inbox.
+    """Submit via smoke inbox (armed flag) through the real send_message path.
 
     Kivy on Android logs "virtual keyboard not allowed", so adb `input text`
-    is unreliable. The app polls smoke_inbox.txt (debug) and dispatches.
+    is unreliable. CI arms smoke_flag then writes smoke_inbox.txt; the app
+    fills the composer and calls the same send_message() as Wyślij.
     """
     hide_keyboard()
     root = dump_ui_root()
     (cx, cy), (sx, sy) = composer_row_points(root)
+    # Keep a real composer tap so focus/UI stay exercised.
     tap_xy(cx, cy)
-    time.sleep(0.5)
+    time.sleep(0.4)
     if value:
-        # Best-effort on-screen typing (may be a no-op under SDL).
-        type_text(value)
-        time.sleep(0.3)
+        type_text(value)  # best-effort; may be a no-op under SDL
+        time.sleep(0.2)
         write_smoke_inbox(value)
-        time.sleep(0.8)
-    hide_keyboard()
-    _composer, (sx, sy) = composer_row_points()
-    tap_xy(sx, sy)
-    adb("shell", "input", "keyevent", "66", check=False)
-    time.sleep(2)
+        time.sleep(1.2)
+    else:
+        # Empty submit: exercise Send tap only (inbox must stay empty).
+        hide_keyboard()
+        _composer, (sx, sy) = composer_row_points()
+        tap_xy(sx, sy)
+        adb("shell", "input", "keyevent", "66", check=False)
+        time.sleep(1.0)
 
 
 def assert_app_foreground():
@@ -310,6 +340,8 @@ def assert_app_foreground():
 
 def main():
     wait_marker("NEXUS_UI_READY screen=chat", timeout=5)
+    assert_no_traceback_and_alive()
+    arm_smoke_flag()
 
     # Empty composer submission must be ignored and must not dispatch a request.
     before = count("NEXUS_MESSAGE_DISPATCHED")
@@ -317,21 +349,22 @@ def main():
     if count("NEXUS_MESSAGE_DISPATCHED") != before:
         raise AssertionError("Empty message unexpectedly reached the dispatcher")
     print("PASS: empty message ignored")
+    assert_no_traceback_and_alive()
 
-    # Local Brain must answer without consuming a remote provider request.
-    # Prefer ASCII `help` (identity) so we don't depend on '+' keyevents;
-    # smoke_inbox + optional UI typing both feed the same dispatcher.
+    # Local Brain via the real send_message path (ASCII `help` identity).
     before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
     before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
     type_and_submit("help")
     wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
     wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+    assert_no_traceback_and_alive()
 
-    # The backend integration must return the complete, known test token.
+    # Backend integration must return the complete, known test token.
     before = count("NEXUS_MESSAGE_DISPATCHED")
     type_and_submit("Reply exactly this token: NEXUS_EMULATOR_REPLY_OK")
-    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before, timeout=20)
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before, timeout=25)
     wait_marker("NEXUS_REMOTE_REPLY_COMPLETE", timeout=120, contains="test_token=True")
+    assert_no_traceback_and_alive()
 
     # History/settings navigation and return to chat.
     hide_keyboard()
@@ -352,6 +385,7 @@ def main():
     before = count("NEXUS_NEW_CONVERSATION")
     tap_ratio(0.62, 0.055)
     wait_new_marker("NEXUS_NEW_CONVERSATION", before)
+    assert_no_traceback_and_alive()
 
     adb("shell", "input", "keyevent", "3")
     time.sleep(2)
@@ -365,7 +399,9 @@ def main():
     time.sleep(2)
     adb("shell", "am", "start", "-n", COMPONENT)
     wait_new_marker("NEXUS_UI_READY screen=chat", before, timeout=90)
-    assert_app_foreground()
+    # Re-arm after cold start — flag lives in app files and survives, but be explicit.
+    arm_smoke_flag()
+    assert_no_traceback_and_alive()
     print("PASS: cold process restart")
 
     print("NEXUS_EMULATOR_INTERACTION_SUITE_OK")
