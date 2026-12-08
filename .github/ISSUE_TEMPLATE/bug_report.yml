@@ -1,0 +1,47 @@
+name: Bug report
+description: Zgłoś błąd w aplikacji lub backendzie
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Dzięki za zgłoszenie. Im więcej szczegółów, tym szybciej naprawię.
+  - type: textarea
+    id: what
+    attributes:
+      label: Co się stało?
+      description: Opisz problem krótko i konkretnie.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Kroki do odtworzenia
+      placeholder: |
+        1. Otwórz czat
+        2. Wpisz ...
+        3. Zobacz błąd
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Oczekiwane zachowanie
+  - type: textarea
+    id: diag
+    attributes:
+      label: Raport diagnostyczny (nexus diag)
+      description: Wklej wynik z `nexus diag` lub `self-test` jeśli masz.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Obszar
+      options:
+        - Android / telefon
+        - Backend
+        - Ghost Hand
+        - CI / build
+        - Inne
+    validations:
+      required: true

@@ -1,0 +1,31 @@
+name: Feature request
+description: Propozycja nowej funkcji
+title: "[FEATURE] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Jaki problem to rozwiązuje?
+      description: Co obecnie jest niewygodne lub brakuje.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proponowane rozwiązanie
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatywy
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priorytet dla Ciebie
+      options:
+        - Niski
+        - Średni
+        - Wysoki
+        - Krytyczny
