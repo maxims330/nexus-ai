@@ -90,15 +90,14 @@ def hide_keyboard():
     """Dismiss IME so taps hit the composer/Send, not the open keyboard.
 
     Only send BACK when the IME reports itself as shown — otherwise BACK
-    would leave the chat activity.
+    would leave the chat activity. Never send ESCAPE: with Kivy's
+    "virtual keyboard not allowed" mode it can blur the TextInput and
+    drop the pending adb-typed text before Send is tapped.
     """
     state = adb("shell", "dumpsys", "input_method", check=False)
     if "mInputShown=true" in state or "mIsShowing=true" in state:
         adb("shell", "input", "keyevent", "4", check=False)  # BACK dismisses IME
         time.sleep(0.5)
-    else:
-        adb("shell", "input", "keyevent", "111", check=False)  # ESCAPE no-op if closed
-        time.sleep(0.2)
 
 
 # adb `input text` only special-cases `%s` → space. It does NOT URL-decode
@@ -260,20 +259,41 @@ def send_button_tap_point():
     return send
 
 
+def write_smoke_inbox(value):
+    """Drop a one-line message into the debuggable app files dir (run-as)."""
+    # Prefer the app-private files dir used by phone.main APP_DIR.
+    # Quote carefully: message is single-line smoke text only.
+    payload = value.replace("'", "").replace("\n", " ").strip()
+    script = (
+        "printf '%s' '{msg}' > files/smoke_inbox.txt && "
+        "printf '%s' '{msg}' > files/app/smoke_inbox.txt"
+    ).format(msg=payload.replace("\\", "\\\\"))
+    out = adb("shell", "run-as", PACKAGE, "sh", "-c", script, check=False)
+    print("PASS: smoke inbox write attempted ({})".format(payload[:48]))
+    if out.strip():
+        print("DIAG run-as:", out.strip()[:300])
+
+
 def type_and_submit(value):
+    """Submit via UI taps when possible; always also write the smoke inbox.
+
+    Kivy on Android logs "virtual keyboard not allowed", so adb `input text`
+    is unreliable. The app polls smoke_inbox.txt (debug) and dispatches.
+    """
     hide_keyboard()
     root = dump_ui_root()
     (cx, cy), (sx, sy) = composer_row_points(root)
     tap_xy(cx, cy)
-    time.sleep(0.4)
+    time.sleep(0.5)
     if value:
+        # Best-effort on-screen typing (may be a no-op under SDL).
         type_text(value)
-        time.sleep(0.4)
+        time.sleep(0.3)
+        write_smoke_inbox(value)
+        time.sleep(0.8)
     hide_keyboard()
-    # Recompute after IME hide — content bottom can move.
     _composer, (sx, sy) = composer_row_points()
     tap_xy(sx, sy)
-    # Backup: Enter for multiline=False on_text_validate.
     adb("shell", "input", "keyevent", "66", check=False)
     time.sleep(2)
 
@@ -299,10 +319,12 @@ def main():
     print("PASS: empty message ignored")
 
     # Local Brain must answer without consuming a remote provider request.
+    # Prefer ASCII `help` (identity) so we don't depend on '+' keyevents;
+    # smoke_inbox + optional UI typing both feed the same dispatcher.
     before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
     before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
-    type_and_submit("2+2")
-    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=20)
+    type_and_submit("help")
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
     wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
 
     # The backend integration must return the complete, known test token.

@@ -61,6 +61,8 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("_append_stream_delta", text)
         self.assertIn("try_local_answer", text)
         self.assertIn("_wake_backend", text)
+        self.assertIn("smoke_inbox", text)
+        self.assertIn("_poll_smoke_inbox", text)
         self.assertIn("regenerate_last", text)
         self.assertIn("copy_last_answer", text)
         self.assertIn("edit_last_user", text)

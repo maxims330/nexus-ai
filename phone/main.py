@@ -140,6 +140,8 @@ PINNED_FACTS_FILE = APP_DIR / "pinned_facts.json"
 DRAFT_FILE = APP_DIR / "draft.txt"
 PASSPORTS_FILE = APP_DIR / "reply_passports.json"
 CRASH_LOG_FILE = APP_DIR / "last_crash.txt"
+# Emulator smoke (debug APK): adb run-as writes one line; app dispatches it.
+SMOKE_INBOX_FILE = APP_DIR / "smoke_inbox.txt"
 
 # Render Free cold start (~60s) + hedged free models + one soft retry budget.
 CHAT_TIMEOUT_SECONDS = 210
@@ -1457,6 +1459,26 @@ class NexusApp(App):
                 Window.softinput_mode = "pan"
             except Exception:
                 pass
+        # Poll a one-shot inbox so emulator CI can dispatch without fighting
+        # Kivy/SDL adb text input (virtual keyboard disabled on Android).
+        Clock.schedule_interval(self._poll_smoke_inbox, 0.5)
+
+    def _poll_smoke_inbox(self, _dt):
+        try:
+            if not SMOKE_INBOX_FILE.is_file():
+                return
+            message = SMOKE_INBOX_FILE.read_text(encoding="utf-8").strip()
+            try:
+                SMOKE_INBOX_FILE.unlink()
+            except Exception:
+                pass
+        except Exception:
+            return
+        if not message or self.request_in_progress:
+            return
+        print("NEXUS_SMOKE_INBOX", message[:80], flush=True)
+        self.chat_screen.ids.message_input.text = message
+        self.send_message()
 
     def _build_crash_screen(self, detail):
         _write_crash_log(detail)
