@@ -2532,10 +2532,11 @@ class NexusApp(App):
                     models_ready = payload.get("models_ready", payload.get("models_configured"))
                     missing = payload.get("missing_key_envs") or []
                     text = (
-                        "Status: OK · engine={} · local_brain={} · cooling={} · modele={}/{}"
+                        "Status: OK · engine={} · local_brain={} · ghost_hand={} · cooling={} · modele={}/{}"
                     ).format(
                         payload.get("engine", "?"),
                         "tak" if local else "nie",
+                        "tak" if payload.get("ghost_hand") else "nie",
                         cooling,
                         models_count if models_ready else 0,
                         models_count,
