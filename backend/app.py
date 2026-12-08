@@ -22,12 +22,12 @@ from backend.security import (
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
 from nexus_core.local_brain import try_local_answer
 
-from nexus_ghost.manager import get_manager
-from nexus_ghost.chat_integration import handle_ghost_hand_message
+from nexus_ghost.sessions import get_session_manager
 from pathlib import Path
 
 APP_VERSION = "0.3.4"
 GHOST_HAND_WORKSPACE = Path(os.environ.get("NEXUS_GHOST_WORKSPACE", ".")).resolve()
+GHOST_SESSION_DB = Path(os.environ.get("NEXUS_GHOST_DB_PATH", str(GHOST_HAND_WORKSPACE / "scripts" / "reports" / "ghost_sessions.db")))
 
 
 def ghost_hand_available() -> bool:
@@ -428,6 +428,24 @@ async def chat_stream(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@app.post("/ghost/session")
+async def ghost_session(
+    request: Request,
+    _: None = Depends(enforce_rate_limit),
+    __: None = Depends(enforce_api_key),
+):
+    """Issue a short-lived Ghost Hand session token when workspace is available."""
+    if not ghost_hand_available():
+        raise HTTPException(status_code=503, detail="Ghost Hand niedostępny.")
+    client_ip = request.client.host if request.client else "unknown"
+    try:
+        manager = get_session_manager(GHOST_SESSION_DB)
+        token = manager.issue_token(client_ip)
+        return {"session_token": token, "session_id": token[:16]}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Nie udało się wydać sesji.") from exc
 
 
 class GhostHandRequest(BaseModel):

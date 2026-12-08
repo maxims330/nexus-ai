@@ -2865,15 +2865,29 @@ class NexusApp(App):
             self._show_error("Brak adresu backendu. Ustaw HTTPS w Ustawieniach.")
             return
         self.chat_screen.status_text = "Ghost Hand..."
-        session_id = getattr(self, "_ghost_session_id", None)
-        if not session_id:
-            import uuid
-            session_id = uuid.uuid4().hex[:16]
-            self._ghost_session_id = session_id
 
         def _worker():
             try:
                 headers = self._auth_headers()
+                # Prefer a server-issued session when available.
+                session_id = getattr(self, "_ghost_session_id", None)
+                if not session_id:
+                    try:
+                        sess = requests.post(
+                            base + "/ghost/session",
+                            headers=headers,
+                            timeout=15,
+                            allow_redirects=False,
+                        )
+                        if sess.status_code == 200:
+                            session_id = (sess.json().get("session_id") or "")[:32]
+                    except Exception:
+                        pass
+                if not session_id:
+                    import uuid
+                    session_id = uuid.uuid4().hex[:16]
+                self._ghost_session_id = session_id
+
                 payload = {
                     "message": message,
                     "session_id": session_id,
