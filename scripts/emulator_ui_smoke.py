@@ -70,7 +70,10 @@ def tap_ratio(x, y):
 
 
 def type_and_submit(value):
-    tap_ratio(0.34, 0.93)
+    # Composer sits near the bottom; try a couple of y positions for robustness.
+    for y in (0.93, 0.90, 0.95):
+        tap_ratio(0.34, y)
+        time.sleep(0.4)
     if value:
         adb("shell", "input", "text", value.replace(" ", "%s"))
     adb("shell", "input", "keyevent", "66")
