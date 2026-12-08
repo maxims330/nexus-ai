@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import http.client
 import json
 import os
 import threading
@@ -255,7 +256,7 @@ class NexusCore:
         self,
         providers: Iterable[ProviderConfig],
         judge_provider: Optional[str] = None,
-        max_tokens: int = 700,
+        max_tokens: int = 4096,
         soft_deadline_seconds: int = 12,
         min_answers_before_synthesis: int = 1,
         race_size: int = 2,
@@ -266,6 +267,8 @@ class NexusCore:
     ) -> None:
         self.providers = list(providers)
         self.judge_provider = judge_provider
+        if max_tokens < 256 or max_tokens > 8192:
+            raise ValueError("max_tokens must be between 256 and 8192")
         self.max_tokens = max_tokens
         if soft_deadline_seconds < 1 or soft_deadline_seconds > _MAX_TIMEOUT_SECONDS:
             raise ValueError(
@@ -353,6 +356,9 @@ class NexusCore:
         return cls(
             providers,
             judge_provider=judge,
+            # 700 cut long answers mid-word; 4096 leaves room for a ~1500-word
+            # answer plus Cloudflare reasoning tokens.
+            max_tokens=_env_int("NEXUS_MAX_TOKENS", 4096, minimum=256, maximum=8192),
             soft_deadline_seconds=_env_int(
                 "NEXUS_SOFT_DEADLINE_SECONDS", 12, minimum=1, maximum=_MAX_TIMEOUT_SECONDS
             ),
@@ -382,12 +388,17 @@ class NexusCore:
         groq_rank = 0 if provider.host == "api.groq.com" else 1
         return (groq_rank, provider.timeout_seconds, provider.name)
 
-    def _select_race_providers(self, race_size: Optional[int] = None) -> List[ProviderConfig]:
-        """Primary = fastest healthy model; backups rotate among the rest."""
+    def _select_race_providers(
+        self,
+        race_size: Optional[int] = None,
+        *,
+        rotate_backups: bool = True,
+    ) -> List[ProviderConfig]:
+        """Primary is fastest; precise mode keeps the fastest subset deterministic."""
         global _RACE_ROTATION
         available = [p for p in self.providers if _is_available(p.name)]
-        pool = available or list(self.providers)
-        ordered = sorted(pool, key=self._provider_sort_key)
+        # A cooldown is a hard stop, not merely a ranking hint.
+        ordered = sorted(available, key=self._provider_sort_key)
         if not ordered:
             return []
         effective = self.race_size if race_size is None else race_size
@@ -398,10 +409,13 @@ class NexusCore:
         rest = ordered[1:]
         if not rest:
             return [primary]
-        start = _RACE_ROTATION % len(rest)
-        _RACE_ROTATION = (_RACE_ROTATION + 1) % len(rest)
-        rotated = rest[start:] + rest[:start]
-        return [primary] + rotated[: size - 1]
+        if rotate_backups:
+            start = _RACE_ROTATION % len(rest)
+            _RACE_ROTATION = (_RACE_ROTATION + 1) % len(rest)
+            ordered_backups = rest[start:] + rest[:start]
+        else:
+            ordered_backups = rest
+        return [primary] + ordered_backups[: size - 1]
 
     def _launch(self, provider: ProviderConfig, messages: List[Dict[str, str]]) -> Future:
         return _PROVIDER_POOL.submit(
@@ -417,6 +431,7 @@ class NexusCore:
         extra_wait: Optional[float] = None,
         hedge_delay: Optional[float] = None,
         soft_deadline: Optional[int] = None,
+        cancel_event: Optional[threading.Event] = None,
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]]]:
         """Collect answers from a race subset.
 
@@ -426,7 +441,7 @@ class NexusCore:
         """
         answers: List[Dict[str, str]] = []
         errors: List[Dict[str, str]] = []
-        if not providers:
+        if not providers or (cancel_event is not None and cancel_event.is_set()):
             return answers, errors
 
         providers = list(providers)
@@ -449,7 +464,7 @@ class NexusCore:
         )
         # Accuracy mode: launch every raced provider immediately for synthesis.
         if min_ready > 1 and not_started:
-            while not_started:
+            while not_started and not (cancel_event is not None and cancel_event.is_set()):
                 backup = not_started.pop(0)
                 fut = self._launch(backup, messages)
                 future_map[fut] = backup
@@ -461,6 +476,8 @@ class NexusCore:
         started_names = {future_map[f].name for f in future_map}
 
         while pending or not_started:
+            if cancel_event is not None and cancel_event.is_set():
+                break
             now = time.monotonic()
             remaining = deadline - now
 
@@ -471,7 +488,9 @@ class NexusCore:
                 and (now - first_answer_at) >= extra_wait_s
             ):
                 break
-            if answers and remaining <= 0:
+            # The deadline is a hard stop even when no provider has answered.
+            # Do not keep waiting for provider-level timeouts after the request budget.
+            if remaining <= 0:
                 break
 
             # Hedge (fast mode): primary is slow / no answer yet → start backups.
@@ -479,8 +498,9 @@ class NexusCore:
                 not_started
                 and not answers
                 and now >= hedge_at
+                and not (cancel_event is not None and cancel_event.is_set())
             ):
-                while not_started:
+                while not_started and not (cancel_event is not None and cancel_event.is_set()):
                     backup = not_started.pop(0)
                     fut = self._launch(backup, messages)
                     future_map[fut] = backup
@@ -488,9 +508,9 @@ class NexusCore:
                     started_names.add(backup.name)
 
             if not pending:
-                if not_started and not answers:
+                if not_started and not answers and not (cancel_event is not None and cancel_event.is_set()):
                     # Primary finished with error before hedge — start backups now.
-                    while not_started:
+                    while not_started and not (cancel_event is not None and cancel_event.is_set()):
                         backup = not_started.pop(0)
                         fut = self._launch(backup, messages)
                         future_map[fut] = backup
@@ -502,10 +522,15 @@ class NexusCore:
             wait_timeout = remaining if remaining > 0 else 0.05
             if not answers and not_started and hedge_delay_s > 0:
                 wait_timeout = min(wait_timeout, max(hedge_at - now, 0.01))
-            if first_answer_at is not None:
+            # Apply the grace window only after the required answer count
+            # has been reached. Missing independent answers still get the
+            # remaining hard-deadline budget.
+            if first_answer_at is not None and len(answers) >= min_ready:
                 grace_left = extra_wait_s - (now - first_answer_at)
                 if grace_left >= 0:
                     wait_timeout = min(wait_timeout, max(grace_left, 0.01))
+            if cancel_event is not None:
+                wait_timeout = min(wait_timeout, 0.1)
 
             done, pending = wait(
                 pending,
@@ -513,8 +538,7 @@ class NexusCore:
                 return_when=FIRST_COMPLETED,
             )
             if not done:
-                if answers:
-                    break
+                # The first answer alone is not enough to end precise mode.
                 continue
             for future in done:
                 provider = future_map[future]
@@ -550,6 +574,7 @@ class NexusCore:
         extra_wait: Optional[float] = None,
         hedge_delay: Optional[float] = None,
         soft_deadline: Optional[int] = None,
+        cancel_event: Optional[threading.Event] = None,
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]], List[str]]:
         """Race a healthy subset; if empty, try one backup wave."""
         return await asyncio.to_thread(
@@ -560,6 +585,7 @@ class NexusCore:
             extra_wait=extra_wait,
             hedge_delay=hedge_delay,
             soft_deadline=soft_deadline,
+            cancel_event=cancel_event,
         )
 
     def _collect_parallel_answers_sync(
@@ -571,46 +597,88 @@ class NexusCore:
         extra_wait: Optional[float] = None,
         hedge_delay: Optional[float] = None,
         soft_deadline: Optional[int] = None,
+        cancel_event: Optional[threading.Event] = None,
     ) -> tuple[List[Dict[str, str]], List[Dict[str, str]], List[str]]:
+        if cancel_event is not None and cancel_event.is_set():
+            return [], [], []
         effective_race = self.race_size if race_size is None else race_size
-        raced = self._select_race_providers(effective_race)
+        budget_seconds = self.soft_deadline_seconds if soft_deadline is None else soft_deadline
+        request_deadline = time.monotonic() + budget_seconds
+        required_answers = min(
+            self.min_answers_before_synthesis if min_answers is None else min_answers,
+            len(self.providers),
+        )
+        raced = self._select_race_providers(
+            effective_race, rotate_backups=(race_size is None)
+        )
+        if not raced:
+            # All providers are cooling down. Do not send another guaranteed 429.
+            errors = [
+                {
+                    "model": provider.name,
+                    "error": "cooldown active; provider request skipped",
+                }
+                for provider in self.providers
+            ]
+            return [], errors, []
+
+        raced_names = [p.name for p in raced]
+        backups_exist = any(p.name not in raced_names and _is_available(p.name) for p in self.providers)
+        first_wave_budget = budget_seconds
+        if required_answers > 1 and backups_exist:
+            # Preserve half the precise-mode budget for untried providers.
+            first_wave_budget = budget_seconds * 0.5
+
         answers, errors = self._collect_from_providers(
             raced,
             messages,
             min_answers=min_answers,
             extra_wait=extra_wait,
             hedge_delay=hedge_delay,
-            soft_deadline=soft_deadline,
+            soft_deadline=first_wave_budget,
+            cancel_event=cancel_event,
         )
-        raced_names = [p.name for p in raced]
 
-        if answers:
+        if cancel_event is not None and cancel_event.is_set():
+            return answers, errors, raced_names
+        needed_answers = max(0, required_answers - len(answers))
+        if needed_answers == 0:
             return answers, errors, raced_names
 
-        # First wave failed (often 429). Try other providers that were not raced,
-        # preferring ones still outside cooldown.
+        # A partial first wave is not enough for precise synthesis. Try other
+        # providers that remain outside cooldown, without retrying cooled ones.
         backups = [
             p for p in sorted(self.providers, key=self._provider_sort_key)
             if p.name not in raced_names and _is_available(p.name)
         ]
-        if not backups:
-            backups = [
-                p for p in sorted(self.providers, key=self._provider_sort_key)
-                if p.name not in raced_names
-            ]
-        if backups:
+        remaining_budget = request_deadline - time.monotonic()
+        if backups and remaining_budget > 0:
             wave = backups[: effective_race]
             more_answers, more_errors = self._collect_from_providers(
                 wave,
                 messages,
-                min_answers=min_answers,
+                min_answers=needed_answers,
                 extra_wait=extra_wait,
                 hedge_delay=hedge_delay,
-                soft_deadline=soft_deadline,
+                soft_deadline=remaining_budget,
+                cancel_event=cancel_event,
             )
             answers.extend(more_answers)
             errors.extend(more_errors)
             raced_names.extend(p.name for p in wave)
+        elif backups:
+            errors.append({
+                "model": "nexus-core",
+                "error": "soft-deadline reached; backup wave skipped",
+            })
+
+        if len(answers) < required_answers:
+            errors.append({
+                "model": "nexus-core",
+                "error": "insufficient independent model answers: {} of {} required".format(
+                    len(answers), required_answers
+                ),
+            })
 
         return answers, errors, raced_names
 
@@ -672,7 +740,10 @@ class NexusCore:
                     time.sleep(_RETRY_BACKOFF_SECONDS)
                     continue
                 raise last_error from exc
-            except (urllib.error.URLError, TimeoutError) as exc:
+            except (urllib.error.URLError, TimeoutError, OSError,
+                    http.client.HTTPException) as exc:
+                # Includes resets / RemoteDisconnected / IncompleteRead while
+                # reading the body; treat them like other transient failures.
                 last_error = NexusCoreError(
                     "{} connection failed".format(provider.name)
                 )
@@ -717,14 +788,18 @@ class NexusCore:
         """Map user-facing quality to race/synthesis knobs (thread-safe, no self mutate)."""
         q = (quality or "fast").strip().lower()
         if q in {"precise", "dokladny", "dokładny", "accurate", "synteza"}:
-            race = min(4, max(2, provider_count))
+            race = min(3, max(2, provider_count))
             return {
                 "quality": "precise",
                 "race_size": race,
-                "min_answers": min(3, race),
+                "min_answers": min(2, race),
                 "extra_wait": 2.0,
                 "hedge_delay": 0.0,
-                "soft_deadline": 18,
+                # Groq/Cloudflare free endpoints can exceed 18s; precise mode
+                # intentionally waits longer so slower independent answers can join.
+                # Reserve one provider-timeout window for the primary race
+                # and one for backups if the race cannot collect enough answers.
+                "soft_deadline": 80,
             }
         return {
             "quality": "fast",
@@ -742,6 +817,7 @@ class NexusCore:
         context: str = "",
         instructions: str = "",
         quality: str = "fast",
+        cancel_event: Optional[threading.Event] = None,
     ) -> Dict[str, Any]:
         question = (question or "").strip()
         if not question:
@@ -781,7 +857,10 @@ class NexusCore:
             extra_wait=knobs["extra_wait"],
             hedge_delay=knobs["hedge_delay"],
             soft_deadline=knobs["soft_deadline"],
+            cancel_event=cancel_event,
         )
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError
 
         if not answers:
             summary = "; ".join(item["model"] + ": " + item["error"] for item in errors)
@@ -827,6 +906,9 @@ class NexusCore:
             }
             _cache_put(cache_key, result, self.cache_ttl_seconds)
             return result
+
+        if cancel_event is not None and cancel_event.is_set():
+            raise asyncio.CancelledError
 
         judge = next(
             (p for p in self.providers if p.name == self.judge_provider and
