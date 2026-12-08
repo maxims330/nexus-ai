@@ -1412,6 +1412,31 @@ KV = r"""
 class ChatBubble(Label):
     role = StringProperty("assistant")
     markup = True
+    raw_text = StringProperty("")
+
+    def __init__(self, **kwargs):
+        self.raw_text = kwargs.pop("raw_text", "")
+        super().__init__(**kwargs)
+        self._long_press_scheduled = False
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            self._long_press_scheduled = True
+            Clock.schedule_once(self._on_long_press, 0.55)
+            return super().on_touch_down(touch)
+        return False
+
+    def on_touch_up(self, touch):
+        if self._long_press_scheduled:
+            Clock.unschedule(self._on_long_press)
+            self._long_press_scheduled = False
+        return super().on_touch_up(touch)
+
+    def _on_long_press(self, *_args):
+        self._long_press_scheduled = False
+        app = App.get_running_app()
+        if app and hasattr(app, "show_bubble_actions"):
+            app.show_bubble_actions(self)
 
 
 class ThemeCard(BoxLayout):
@@ -2237,9 +2262,45 @@ class NexusApp(App):
         self.send_message()
 
     def add_bubble(self, text, role):
-        bubble = ChatBubble(text=format_chat_text(text), role=role)
+        bubble = ChatBubble(text=format_chat_text(text), role=role, raw_text=text or "")
         self.chat_screen.ids.messages.add_widget(bubble)
         return bubble
+
+    def show_bubble_actions(self, bubble):
+        """Long-press quick actions on a message."""
+        raw = (bubble.raw_text or bubble.text or "").strip()
+        if not raw:
+            return
+        content = BoxLayout(orientation="vertical", padding=12, spacing=8)
+        content.add_widget(Label(text="Szybkie akcje", color=C_TEXT, size_hint_y=None, height=dp(28)))
+        actions = BoxLayout(orientation="vertical", spacing=6)
+        def _copy(*_):
+            try:
+                Clipboard.copy(raw)
+                self.chat_screen.status_text = "Skopiowano"
+            except Exception:
+                pass
+            popup.dismiss()
+        def _pin(*_):
+            fact = raw[:180]
+            existing = (self.settings.get("pinned_facts") or "").strip()
+            merged = (existing + "\n" + fact).strip() if existing else fact
+            self.settings["pinned_facts"] = merged[:2000]
+            self.persist()
+            self.chat_screen.status_text = "Dodano pinezkę"
+            popup.dismiss()
+        def _note(*_):
+            self._save_quick_note(raw[:300])
+            self.chat_screen.status_text = "Zapisano jako notatkę"
+            popup.dismiss()
+        for label, fn in (("Kopiuj", _copy), ("Pineżka", _pin), ("Notatka", _note)):
+            btn = Button(text=label, size_hint_y=None, height=dp(40),
+                         background_normal="", background_color=C_PANEL_HI, color=C_TEXT)
+            btn.bind(on_release=fn)
+            actions.add_widget(btn)
+        content.add_widget(actions)
+        popup = self._noir_popup("Akcje", content, size_hint=(0.8, 0.42))
+        popup.open()
 
     def _set_cancel_enabled(self, enabled):
         btn = self.chat_screen.ids.cancel_btn
