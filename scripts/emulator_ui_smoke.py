@@ -81,6 +81,7 @@ def tap_xy(x, y):
 
 
 def tap_ratio(x, y):
+    # Header buttons are relative to the full display (status bar included).
     width, height = display_size()
     tap_xy(round(width * x), round(height * y))
 
@@ -100,21 +101,52 @@ def hide_keyboard():
         time.sleep(0.2)
 
 
-def encode_adb_text(value):
-    """Encode text for `adb shell input text`.
+# adb `input text` only special-cases `%s` → space. It does NOT URL-decode
+# `%2B`, so percent-encoding `+` types the literal characters `%2B` or, with
+# a device shell, can fail to insert anything. Use keyevents for operators.
+_SAFE_TEXT = re.compile(r"^[A-Za-z0-9._,?!\:\-]+$")
+_KEYEVENT_CHARS = {
+    "+": "81",   # KEYCODE_PLUS
+    "*": "17",   # KEYCODE_STAR
+    "/": "76",   # KEYCODE_SLASH
+    "=": "70",   # KEYCODE_EQUALS
+    "-": "69",   # KEYCODE_MINUS
+    " ": "62",   # KEYCODE_SPACE
+}
 
-    Space must be `%s`. Other reserved shell/input characters need percent-encoding
-    (`+` especially — otherwise `2+2` becomes `2 2` and Local Brain misses it).
-    """
-    out = []
+
+def encode_adb_text(value):
+    """Encode a safe alphanumeric chunk for `adb shell input text` (`%s` = space)."""
+    return "".join("%s" if char == " " else char for char in value)
+
+
+def type_text(value):
+    """Type into the focused field without losing `+` / other operators."""
+    if not value:
+        return
+    buffer = []
+
+    def flush():
+        if not buffer:
+            return
+        chunk = "".join(buffer)
+        buffer.clear()
+        adb("shell", "input", "text", encode_adb_text(chunk))
+        time.sleep(0.15)
+
     for char in value:
-        if char == " ":
-            out.append("%s")
-        elif char.isalnum() or char in ("-", "_", ".", ",", "?", "!", ":"):
-            out.append(char)
+        if char in _KEYEVENT_CHARS:
+            flush()
+            adb("shell", "input", "keyevent", _KEYEVENT_CHARS[char])
+            time.sleep(0.12)
+        elif _SAFE_TEXT.match(char):
+            buffer.append(char)
         else:
-            out.append(urllib.parse.quote(char, safe=""))
-    return "".join(out)
+            flush()
+            # Last resort: percent-encode only when keyevent is unavailable.
+            adb("shell", "input", "text", urllib.parse.quote(char, safe=""))
+            time.sleep(0.12)
+    flush()
 
 
 def dump_ui_root():
@@ -126,11 +158,18 @@ def dump_ui_root():
         return None
 
 
-def bounds_center(bounds):
+def parse_bounds(bounds):
     match = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds or "")
     if not match:
         return None
-    x1, y1, x2, y2 = map(int, match.groups())
+    return tuple(map(int, match.groups()))
+
+
+def bounds_center(bounds):
+    parsed = parse_bounds(bounds)
+    if not parsed:
+        return None
+    x1, y1, x2, y2 = parsed
     return ((x1 + x2) / 2.0, (y1 + y2) / 2.0)
 
 
@@ -144,35 +183,75 @@ def find_edit_center(root):
     return None
 
 
+def content_frame(root=None):
+    """Locate the NEXUS content surface via uiautomator (Kivy has no EditText)."""
+    if root is None:
+        root = dump_ui_root()
+    if root is None:
+        return None
+    for node in root.iter("node"):
+        if node.attrib.get("resource-id") == "android:id/content":
+            parsed = parse_bounds(node.attrib.get("bounds"))
+            if parsed:
+                return parsed
+    # Fall back to the focused SDL/Kivy surface.
+    for node in root.iter("node"):
+        if node.attrib.get("focused") == "true":
+            parsed = parse_bounds(node.attrib.get("bounds"))
+            if parsed:
+                return parsed
+    return None
+
+
+def composer_row_points(root=None):
+    """Return (composer_xy, send_xy) using content-frame geometry, not full wm size.
+
+    The nav bar makes Physical size taller than the Kivy surface; tapping
+    `0.93 * display_height` can miss the composer. Anchor to content bottom.
+    """
+    if root is None:
+        root = dump_ui_root()
+    edit = find_edit_center(root)
+    frame = content_frame(root)
+    if frame is None:
+        width, height = display_size()
+        frame = (0, 0, width, height)
+        print("WARN: no uiautomator content frame; using wm size", frame)
+    else:
+        print("PASS: content frame", frame)
+    left, top, right, bottom = frame
+    width = max(1, right - left)
+    height = max(1, bottom - top)
+    # Composer row ≈ bottom 58dp of the chat surface (~8% of a 750dp-tall frame).
+    row_y = bottom - max(48, round(height * 0.045))
+    composer = edit or (left + round(width * 0.34), row_y)
+    send = (right - round(width * 0.08), row_y)
+    print("PASS: composer tap {} send tap {}".format(composer, send))
+    return composer, send
+
+
 def composer_tap_point():
-    """Prefer uiautomator EditText bounds; fall back to bottom-left composer ratio."""
-    root = dump_ui_root()
-    center = find_edit_center(root)
-    if center:
-        print("PASS: composer EditText at", center)
-        return center
-    width, height = display_size()
-    point = (round(width * 0.34), round(height * 0.93))
-    print("WARN: no EditText in uiautomator dump; fallback composer tap", point)
-    return point
+    composer, _send = composer_row_points()
+    return composer
 
 
 def send_button_tap_point():
-    width, height = display_size()
-    # Wyślij sits at the bottom-right of the composer row.
-    return (round(width * 0.93), round(height * 0.93))
+    _composer, send = composer_row_points()
+    return send
 
 
 def type_and_submit(value):
     hide_keyboard()
-    cx, cy = composer_tap_point()
+    root = dump_ui_root()
+    (cx, cy), (sx, sy) = composer_row_points(root)
     tap_xy(cx, cy)
     time.sleep(0.4)
     if value:
-        adb("shell", "input", "text", encode_adb_text(value))
-        time.sleep(0.5)
+        type_text(value)
+        time.sleep(0.4)
     hide_keyboard()
-    sx, sy = send_button_tap_point()
+    # Recompute after IME hide — content bottom can move.
+    _composer, (sx, sy) = composer_row_points()
     tap_xy(sx, sy)
     # Backup: Enter for multiline=False on_text_validate.
     adb("shell", "input", "keyevent", "66", check=False)
