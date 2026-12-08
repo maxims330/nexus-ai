@@ -186,6 +186,10 @@ DEFAULT_SETTINGS = {
     "speech_pace": "Naturalna",
     # Inter has no emoji glyphs on APK — default off so replies don't render as boxes.
     "emoji_style": "Bez emoji",
+    "local_brain_enabled": True,
+    "quota_guard_level": "Normalny",
+    "passport_enabled": True,
+    "auto_diag_on_error": True,
 }
 
 _ON = "Włączone"
@@ -879,6 +883,60 @@ KV = r"""
                 AccentButton:
                     text: "Otwórz personalizację"
                     on_release: app.open_personalize()
+                SectionLabel:
+                    text: "UNIKALNE NEXUS"
+                FieldLabel:
+                    text: "Local Instant Brain (czas/math/diag bez quota)"
+                Spinner:
+                    id: local_brain_enabled
+                    text: "Włączone"
+                    values: ("Włączone", "Wyłączone")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                FieldLabel:
+                    text: "Strażnik quoty (ostrzeżenie przed 429)"
+                Spinner:
+                    id: quota_guard_level
+                    text: "Normalny"
+                    values: ("Wyłączony", "Delikatny", "Normalny", "Agresywny")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                FieldLabel:
+                    text: "Paszport odpowiedzi (lokalny audyt)"
+                Spinner:
+                    id: passport_enabled
+                    text: "Włączone"
+                    values: ("Włączone", "Wyłączone")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                FieldLabel:
+                    text: "Auto-diagnostyka przy błędzie"
+                Spinner:
+                    id: auto_diag_on_error
+                    text: "Włączone"
+                    values: ("Włączone", "Wyłączone")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                Label:
+                    text: "Te opcje są tylko na urządzeniu — zero chmury."
+                    size_hint_y: None
+                    height: dp(28)
+                    color: app.c_muted
+                    font_size: "11sp"
+                    halign: "left"
+                    text_size: self.size
                 SectionLabel:
                     text: "ROZMOWY"
                 Button:
@@ -2421,6 +2479,18 @@ class NexusApp(App):
         ids.api_key.text = str(self.settings.get("api_key", ""))
         ids.api_key.password = True
         ids.toggle_key_btn.text = "Pokaż"
+        ids.local_brain_enabled.text = self._bool_spinner(
+            self.settings.get("local_brain_enabled", True)
+        )
+        ids.quota_guard_level.text = str(
+            self.settings.get("quota_guard_level", "Normalny")
+        )
+        ids.passport_enabled.text = self._bool_spinner(
+            self.settings.get("passport_enabled", True)
+        )
+        ids.auto_diag_on_error.text = self._bool_spinner(
+            self.settings.get("auto_diag_on_error", True)
+        )
         ids.build_info.text = (
             "NEXUS AI v{} · pakiet app.nexusai\n"
             "Local Instant Brain · pinezki · paszport · personalizacja motywów/mowy\n"
@@ -2557,6 +2627,14 @@ class NexusApp(App):
             "speech_form": speech_form,
             "speech_pace": speech_pace,
             "emoji_style": emoji_style,
+            "local_brain_enabled": self._spinner_bool(sid.local_brain_enabled.text, True),
+            "quota_guard_level": (
+                sid.quota_guard_level.text
+                if sid.quota_guard_level.text in ("Wyłączony", "Delikatny", "Normalny", "Agresywny")
+                else "Normalny"
+            ),
+            "passport_enabled": self._spinner_bool(sid.passport_enabled.text, True),
+            "auto_diag_on_error": self._spinner_bool(sid.auto_diag_on_error.text, True),
         })
         self.apply_theme(theme, accent, persist=False)
         self.bubble_font = _FONT_SIZES[font_size]
@@ -2863,11 +2941,14 @@ class NexusApp(App):
         self.persist()
 
         # Unique: answer clock/math/diag on-device before any network / free quota.
-        local = try_local_answer(
-            message,
-            assistant_name=self.settings.get("assistant_name", "NEXUS"),
-            app_version=__version__,
-        )
+        if self.settings.get("local_brain_enabled", True):
+            local = try_local_answer(
+                message,
+                assistant_name=self.settings.get("assistant_name", "NEXUS"),
+                app_version=__version__,
+            )
+        else:
+            local = None
         if local is not None and (local.get("answer") or "").strip():
             answer = local["answer"].strip()
             # Enrich pure diag commands with on-device report for Ari.
@@ -2889,12 +2970,13 @@ class NexusApp(App):
             )
             self.active["updated_at"] = int(time.time())
             self.persist()
-            self._record_passport(
-                path="local_instant",
-                provenance=provenance,
-                latency_ms=(time.monotonic() - started) * 1000,
-                message_preview=message,
-            )
+            if self.settings.get("passport_enabled", True):
+                self._record_passport(
+                    path="local_instant",
+                    provenance=provenance,
+                    latency_ms=(time.monotonic() - started) * 1000,
+                    message_preview=message,
+                )
             self.chat_screen.status_text = "Local Instant Brain"
             print("NEXUS_LOCAL_REPLY_COMPLETE", flush=True)
             self.chat_screen.ids.scroll.scroll_y = 0
@@ -3346,6 +3428,13 @@ class NexusApp(App):
             message = (
                 "{}\nNapisz „nexus diag” — raport zostanie skopiowany do schowka dla Ari."
             ).format(message)
+        if self.settings.get("auto_diag_on_error", True) and ("połączen" in lower or "timeout" in lower or "serwer" in lower):
+            try:
+                report = self.collect_diagnostic_report()
+                Clipboard.copy(report)
+                message += "\n(Raport diagnostyczny skopiowany automatycznie.)"
+            except Exception:
+                pass
         self.chat_screen.status_text = message
 
     def confirm_clear_history(self):
