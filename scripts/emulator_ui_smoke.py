@@ -173,16 +173,6 @@ def bounds_center(bounds):
     return ((x1 + x2) / 2.0, (y1 + y2) / 2.0)
 
 
-def find_edit_center(root):
-    if root is None:
-        return None
-    for node in root.iter("node"):
-        clazz = node.attrib.get("class", "")
-        if "EditText" in clazz and node.attrib.get("bounds"):
-            return bounds_center(node.attrib.get("bounds"))
-    return None
-
-
 def content_frame(root=None):
     """Locate the NEXUS content surface via uiautomator (Kivy has no EditText)."""
     if root is None:
@@ -198,8 +188,34 @@ def content_frame(root=None):
     for node in root.iter("node"):
         if node.attrib.get("focused") == "true":
             parsed = parse_bounds(node.attrib.get("bounds"))
-            if parsed:
+            if parsed and parsed[3] - parsed[1] > 400:
                 return parsed
+    return None
+
+
+def find_composer_edit_center(root, frame):
+    """Accept an EditText only if it sits in the bottom composer band.
+
+    After focus, uiautomator sometimes exposes a spurious top-of-screen
+    EditText (IME / accessibility). Using that yanked taps to y≈177 and
+    broke MESSAGE_DISPATCHED. Ignore anything above the lower 25% of the
+    content frame.
+    """
+    if root is None or frame is None:
+        return None
+    _left, top, _right, bottom = frame
+    band_top = top + int((bottom - top) * 0.75)
+    for node in root.iter("node"):
+        clazz = node.attrib.get("class", "")
+        if "EditText" not in clazz:
+            continue
+        parsed = parse_bounds(node.attrib.get("bounds"))
+        if not parsed:
+            continue
+        _x1, y1, _x2, y2 = parsed
+        mid_y = (y1 + y2) / 2.0
+        if mid_y >= band_top:
+            return bounds_center(node.attrib.get("bounds"))
     return None
 
 
@@ -211,7 +227,6 @@ def composer_row_points(root=None):
     """
     if root is None:
         root = dump_ui_root()
-    edit = find_edit_center(root)
     frame = content_frame(root)
     if frame is None:
         width, height = display_size()
@@ -224,7 +239,12 @@ def composer_row_points(root=None):
     height = max(1, bottom - top)
     # Composer row ≈ bottom 58dp of the chat surface (~8% of a 750dp-tall frame).
     row_y = bottom - max(48, round(height * 0.045))
-    composer = edit or (left + round(width * 0.34), row_y)
+    edit = find_composer_edit_center(root, frame)
+    if edit:
+        print("PASS: bottom-band EditText at", edit)
+        composer = (edit[0], row_y)  # keep Y on the composer row
+    else:
+        composer = (left + round(width * 0.34), row_y)
     send = (right - round(width * 0.08), row_y)
     print("PASS: composer tap {} send tap {}".format(composer, send))
     return composer, send
