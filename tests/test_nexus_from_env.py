@@ -32,6 +32,7 @@ class NexusFromEnvTests(unittest.TestCase):
         self.assertEqual(core.extra_answer_wait_seconds, 0)
         self.assertEqual(core.hedge_delay_seconds, 1.2)
         self.assertEqual(core.cache_ttl_seconds, 90)
+        self.assertEqual(core.max_tokens, 4096)
 
     def test_from_env_reads_soft_deadline_knobs(self):
         models = [
@@ -53,6 +54,7 @@ class NexusFromEnvTests(unittest.TestCase):
             "NEXUS_PROVIDER_COOLDOWN_SECONDS": "90",
             "NEXUS_HEDGE_DELAY_SECONDS": "0.8",
             "NEXUS_ANSWER_CACHE_TTL_SECONDS": "30",
+            "NEXUS_MAX_TOKENS": "2048",
         }
         with patch.dict(os.environ, env, clear=False):
             core = NexusCore.from_env()
@@ -63,6 +65,26 @@ class NexusFromEnvTests(unittest.TestCase):
         self.assertEqual(core.cooldown_seconds, 90)
         self.assertEqual(core.hedge_delay_seconds, 0.8)
         self.assertEqual(core.cache_ttl_seconds, 30)
+        self.assertEqual(core.max_tokens, 2048)
+
+    def test_from_env_rejects_invalid_max_tokens(self):
+        models = [
+            {
+                "name": "groq-oss-20b",
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key_env": "GROQ_API_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+            }
+        ]
+        env = {
+            "NEXUS_FREE_MODELS": json.dumps(models),
+            "GROQ_API_KEY": "test-key",
+            "NEXUS_MAX_TOKENS": "100",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            with self.assertRaises(ValueError):
+                NexusCore.from_env()
 
     def test_from_env_rejects_invalid_json(self):
         with patch.dict(os.environ, {"NEXUS_FREE_MODELS": "{bad"}, clear=False):
@@ -119,6 +141,44 @@ class NexusFromEnvTests(unittest.TestCase):
         self.assertEqual([p.name for p in core.providers], ["groq-oss-20b"])
         # Judge pointing at a skipped provider is cleared, not fatal.
         self.assertIsNone(core.judge_provider)
+
+    def test_from_env_skips_malformed_provider_urls_without_bricking_valid_models(self):
+        malformed_urls = [
+            "https://",
+            "https:///v1",
+            "https://:443/v1",
+            "https://[",
+            "https://api.groq.com:99999/openai/v1",
+        ]
+        models = [
+            {
+                "name": "broken-{}".format(index),
+                "base_url": url,
+                "api_key_env": "GROQ_API_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+                "timeout_seconds": 20,
+            }
+            for index, url in enumerate(malformed_urls)
+        ]
+        models.append({
+            "name": "groq-valid",
+            "base_url": "https://api.groq.com/openai/v1",
+            "api_key_env": "GROQ_API_KEY",
+            "model": "openai/gpt-oss-20b",
+            "free_tier_only": True,
+            "timeout_seconds": 20,
+        })
+        with patch.dict(
+            os.environ,
+            {
+                "NEXUS_FREE_MODELS": json.dumps(models),
+                "GROQ_API_KEY": "test-key",
+            },
+            clear=False,
+        ):
+            core = NexusCore.from_env()
+        self.assertEqual([provider.name for provider in core.providers], ["groq-valid"])
 
     def test_from_env_rejects_when_no_valid_providers_remain(self):
         models = [{
