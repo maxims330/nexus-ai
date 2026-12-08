@@ -121,8 +121,10 @@ def header_button_points(root=None):
         frame = (0, 0, width, height)
     _left, top, right, _bottom = frame
     d = _density_from_frame(frame)
-    # ChatScreen: padding top 10dp, header row 54dp, buttons height 42dp centered.
-    y = top + (10 + 27) * d
+    # Android content starts below the status bar. On the 1080x2280 CI
+    # emulator the rendered 42dp buttons center at ~43dp from content top;
+    # the old 37dp estimate landed near the upper edge and missed Kivy taps.
+    y = top + 43 * d
     # Centers measured from the right edge (padding 16dp).
     menu_x = right - (16 + 26) * d
     notes_x = right - (16 + 52 + 8 + 33) * d
@@ -136,6 +138,32 @@ def header_button_points(root=None):
     }
     print("PASS: header taps", points, "d={:.2f}".format(d))
     return points
+
+
+def tap_header_and_wait(header, name, marker, before, timeout=12):
+    """Tap a header control at its visual center, retrying tiny Y offsets.
+
+    Kivy's SDL surface is a single native Android view, so UIAutomator cannot
+    expose child bounds. Use measured content-frame geometry and require the
+    app's own screen marker after each physical tap.
+    """
+    x, y = header[name]
+    _left, top, _right, _bottom = content_frame() or (0, 0, *display_size())
+    d = _density_from_frame(content_frame() or (0, 0, *display_size()))
+    for offset_dp in (0, -5, 5):
+        tap_xy(x, round(y + offset_dp * d))
+        deadline = time.monotonic() + timeout / 3
+        while time.monotonic() < deadline:
+            if count(marker) > before:
+                print("PASS: {} opened via tap at ({}, {})".format(marker, x, round(y + offset_dp * d)))
+                return
+            time.sleep(0.5)
+    relevant = [line for line in logcat().splitlines() if marker in line or "NEXUS_SCREEN_" in line]
+    raise AssertionError(
+        "Header control {!r} did not emit {} after center/offset taps. Recent screen markers: {}".format(
+            name, marker, relevant[-20:]
+        )
+    )
 
 
 def back_button_point(root=None):
@@ -450,32 +478,28 @@ def main():
     hide_keyboard()
     header = header_button_points()
     before = count("NEXUS_SCREEN_HISTORY")
-    tap_xy(*header["history"])
-    wait_new_marker("NEXUS_SCREEN_HISTORY", before)
+    tap_header_and_wait(header, "history", "NEXUS_SCREEN_HISTORY", before)
     before = count("NEXUS_SCREEN_CHAT")
     tap_xy(*back_button_point())
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
     header = header_button_points()
     before = count("NEXUS_SCREEN_NOTES")
-    tap_xy(*header["notes"])
-    wait_new_marker("NEXUS_SCREEN_NOTES", before)
+    tap_header_and_wait(header, "notes", "NEXUS_SCREEN_NOTES", before)
     before = count("NEXUS_SCREEN_CHAT")
     tap_xy(*back_button_point())
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
     header = header_button_points()
     before = count("NEXUS_SCREEN_SETTINGS")
-    tap_xy(*header["settings"])
-    wait_new_marker("NEXUS_SCREEN_SETTINGS", before)
+    tap_header_and_wait(header, "settings", "NEXUS_SCREEN_SETTINGS", before)
     before = count("NEXUS_SCREEN_CHAT")
     tap_xy(*back_button_point())
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
     header = header_button_points()
     before = count("NEXUS_NEW_CONVERSATION")
-    tap_xy(*header["new"])
-    wait_new_marker("NEXUS_NEW_CONVERSATION", before)
+    tap_header_and_wait(header, "new", "NEXUS_NEW_CONVERSATION", before)
     assert_no_traceback_and_alive()
 
     adb("shell", "input", "keyevent", "3")
