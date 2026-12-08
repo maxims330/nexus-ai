@@ -1785,18 +1785,23 @@ class NexusApp(App):
     def collect_diagnostic_report(self) -> str:
         """Clean, secret-free report for Ari / debugging."""
         lines = [
-            "=== NEXUS Diagnostic Report ===",
+            "=== NEXUS Diagnostic Report (dla Ari) ===",
             "version: {}".format(__version__),
             "time: {}".format(time.strftime("%Y-%m-%d %H:%M:%S")),
-            "api_url: {}".format((self.settings.get("api_url") or "(brak)")[:80]),
+            "api_url: {}".format((self.settings.get("api_url") or "(brak)")[:100]),
             "assistant: {}".format(self.settings.get("assistant_name", "NEXUS")),
+            "theme: {} / accent: {}".format(
+                self.settings.get("theme", "?"),
+                self.settings.get("accent", "?"),
+            ),
             "streaming: {}".format(bool(self.settings.get("streaming_enabled", True))),
+            "font_size: {}".format(self.settings.get("font_size", "Normalny")),
             "",
             "--- Last crash (snippet) ---",
         ]
         try:
             if CRASH_LOG_FILE.exists():
-                crash = CRASH_LOG_FILE.read_text(encoding="utf-8", errors="replace")[:800]
+                crash = CRASH_LOG_FILE.read_text(encoding="utf-8", errors="replace")[:1000]
                 lines.append(crash or "(pusty)")
             else:
                 lines.append("(brak last_crash.txt)")
@@ -1806,7 +1811,7 @@ class NexusApp(App):
         lines.append("--- Recent passports ---")
         lines.append(self.last_passport_text())
         lines.append("")
-        lines.append("Wyślij ten raport Ari lub wklej w czacie.")
+        lines.append("Skopiuj cały ten raport i wyślij Ari.")
         return "\n".join(lines)
 
     def open_history(self):
@@ -2778,6 +2783,11 @@ class NexusApp(App):
             lower = message.lower().strip()
             if any(k in lower for k in ("diag", "self-test", "selftest", "sprawdź się", "sprawdz sie")):
                 answer = answer + "\n\n" + self.collect_diagnostic_report()
+                try:
+                    Clipboard.copy(answer)
+                    self.chat_screen.status_text = "Raport skopiowany do schowka (dla Ari)"
+                except Exception:
+                    pass
             provenance = "via local:instant · 0 quota"
             display = answer
             if self.settings.get("show_provenance", True):
@@ -3243,7 +3253,7 @@ class NexusApp(App):
             ).format(message)
         elif "połączen" in lower or "connection" in lower or "timeout" in lower or "serwer" in lower:
             message = (
-                "{}\nMożesz napisać „nexus diag” lub „self-test” — lokalna diagnostyka bez sieci."
+                "{}\nNapisz „nexus diag” — raport zostanie skopiowany do schowka dla Ari."
             ).format(message)
         self.chat_screen.status_text = message
 
