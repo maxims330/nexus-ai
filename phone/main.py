@@ -190,6 +190,8 @@ DEFAULT_SETTINGS = {
     "quota_guard_level": "Normalny",
     "passport_enabled": True,
     "auto_diag_on_error": True,
+    "focus_mode": False,
+    "moments_enabled": True,
 }
 
 _ON = "Włączone"
@@ -929,8 +931,35 @@ KV = r"""
                     background_normal: ""
                     background_color: app.c_panel_hi
                     color: app.c_text
+                FieldLabel:
+                    text: "Tryb skupienia (ukrywa sugestie i statusy)"
+                Spinner:
+                    id: focus_mode
+                    text: "Wyłączony"
+                    values: ("Wyłączony", "Włączony")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                FieldLabel:
+                    text: "Dziennik momentów (lokalny, bez chmury)"
+                Spinner:
+                    id: moments_enabled
+                    text: "Włączone"
+                    values: ("Włączone", "Wyłączone")
+                    size_hint_y: None
+                    height: dp(42)
+                    background_normal: ""
+                    background_color: app.c_panel_hi
+                    color: app.c_text
+                GhostButton:
+                    text: "Eksportuj aktywną rozmowę"
+                    size_hint_y: None
+                    height: dp(40)
+                    on_release: app.export_active_conversation()
                 Label:
-                    text: "Te opcje są tylko na urządzeniu — zero chmury."
+                    text: "Premium lokalnie — zero subskrypcji, zero chmury."
                     size_hint_y: None
                     height: dp(28)
                     color: app.c_muted
@@ -2107,7 +2136,7 @@ class NexusApp(App):
                 "a ja zajmę się resztą.".format(name),
                 "assistant",
             )
-            if self.settings.get("show_suggestions", True):
+            if self.settings.get("show_suggestions", True) and not self.settings.get("focus_mode", False):
                 self._add_suggestion_row()
         else:
             for item in messages[-100:]:
@@ -2466,6 +2495,46 @@ class NexusApp(App):
         ids.pinned_facts.text = self.settings.get("pinned_facts", "")
         ids.quota_guard.text = self._bool_spinner(self.settings.get("quota_guard", True))
 
+    def export_active_conversation(self):
+        """Premium free: export current chat to a local text file."""
+        if not self.active or not self.active.get("messages"):
+            self.popup("Eksport", "Brak wiadomości do eksportu.")
+            return
+        lines = ["NEXUS — eksport rozmowy", ""]
+        for msg in self.active.get("messages") or []:
+            role = "Ty" if msg.get("role") == "user" else "NEXUS"
+            lines.append("{}: {}".format(role, (msg.get("content") or "").strip()))
+            lines.append("")
+        text = "\n".join(lines)
+        path = APP_DIR / "nexus_export_{}.txt".format(int(time.time()))
+        try:
+            path.write_text(text, encoding="utf-8")
+            Clipboard.copy(text)
+            self.popup("Eksport", "Zapisano i skopiowano:\n{}".format(path.name))
+        except Exception as exc:
+            self.popup("Eksport", "Nie udało się: {}".format(exc))
+
+    def _record_moment(self, kind, detail):
+        """Premium free: local moments journal (no cloud)."""
+        if not self.settings.get("moments_enabled", True):
+            return
+        try:
+            moments = load_json(APP_DIR / "moments.json", [])
+            if not isinstance(moments, list):
+                moments = []
+            moments.insert(0, {
+                "ts": int(time.time()),
+                "kind": kind,
+                "detail": str(detail)[:200],
+            })
+            moments = moments[:50]
+            (APP_DIR / "moments.json").write_text(
+                json.dumps(moments, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
     def open_settings(self):
         print("NEXUS_SCREEN_SETTINGS", flush=True)
         self._normalize_settings()
@@ -2490,6 +2559,12 @@ class NexusApp(App):
         )
         ids.auto_diag_on_error.text = self._bool_spinner(
             self.settings.get("auto_diag_on_error", True)
+        )
+        ids.focus_mode.text = self._bool_spinner(
+            self.settings.get("focus_mode", False)
+        )
+        ids.moments_enabled.text = self._bool_spinner(
+            self.settings.get("moments_enabled", True)
         )
         ids.build_info.text = (
             "NEXUS AI v{} · pakiet app.nexusai\n"
@@ -2635,6 +2710,8 @@ class NexusApp(App):
             ),
             "passport_enabled": self._spinner_bool(sid.passport_enabled.text, True),
             "auto_diag_on_error": self._spinner_bool(sid.auto_diag_on_error.text, True),
+            "focus_mode": self._spinner_bool(sid.focus_mode.text, False),
+            "moments_enabled": self._spinner_bool(sid.moments_enabled.text, True),
         })
         self.apply_theme(theme, accent, persist=False)
         self.bubble_font = _FONT_SIZES[font_size]
@@ -2978,6 +3055,7 @@ class NexusApp(App):
                     message_preview=message,
                 )
             self.chat_screen.status_text = "Local Instant Brain"
+            self._record_moment("local_reply", message[:80])
             print("NEXUS_LOCAL_REPLY_COMPLETE", flush=True)
             self.chat_screen.ids.scroll.scroll_y = 0
             return
