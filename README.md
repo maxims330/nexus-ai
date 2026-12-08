@@ -14,6 +14,8 @@ Local Instant Brain (czas/math/diag) działa bez spalania darmowego quota.
 - `NEXUS_CORE_FREE_ONLINE.md` — silnik i dozwolone modele
 - `NEXUS_BACKEND_DEPLOY_PL.md` — przygotowanie Render (sam plik nic nie wdraża)
 - `NEXUS_STATUS.md` — co jest na gałęzi main
+- `DEVELOPMENT.md` — szybki przewodnik dla ludzi i asystentów AI (ChatGPT, Grok…)
+- `.github/CONTRIBUTING.md` — zasady współpracy
 
 ## Testy
 
