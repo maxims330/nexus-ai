@@ -207,7 +207,7 @@ def try_local_answer(
             "• Local Instant Brain: aktywny (czas/math/diag/limity)\n"
             "• Free models: hedged + cooldown po 429 (~60s)\n"
             "• Keep-warm: ping /health żeby Render Free nie spał\n"
-            "• Ghost Hand: nieaktywny w tym wydaniu (lokalna diagnostyka zamiast code-repair)\n"
+            "• Ghost Hand: dostępny gdy backend ma NEXUS_GHOST_WORKSPACE (wpisz „ghost hand” lub „napraw ...”)\n"
             "\n"
             "Szybkie self-testy (wpisz dokładnie):\n"
             "• „czas” / „data” — lokalny zegar\n"

@@ -56,7 +56,7 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(diag)
         self.assertIn("0.3.4", diag["answer"])
         self.assertIn("self-testy", diag["answer"].lower())
-        self.assertIn("Ghost Hand: nieaktywny", diag["answer"])
+        self.assertIn("Ghost Hand: dostępny", diag["answer"])
 
         selftest = try_local_answer("self-test")
         self.assertIsNotNone(selftest)

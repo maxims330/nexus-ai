@@ -22,7 +22,24 @@ from backend.security import (
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
 from nexus_core.local_brain import try_local_answer
 
+from nexus_ghost.manager import get_manager
+from nexus_ghost.chat_integration import handle_ghost_hand_message
+from pathlib import Path
+
 APP_VERSION = "0.3.4"
+GHOST_HAND_WORKSPACE = Path(os.environ.get("NEXUS_GHOST_WORKSPACE", ".")).resolve()
+
+
+def ghost_hand_available() -> bool:
+    """Ghost Hand is available only when NEXUS_GHOST_WORKSPACE is explicitly set and writable."""
+    env = os.environ.get("NEXUS_GHOST_WORKSPACE", "").strip()
+    if not env:
+        return False
+    try:
+        path = Path(env).resolve()
+        return path.is_dir() and os.access(path, os.W_OK)
+    except Exception:
+        return False
 
 app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
 
@@ -126,7 +143,7 @@ def health():
         "config_error": pool["config_error"],
         "auth_required": bool(configured_api_key()),
         "rate_limit_per_minute": rate_limit_per_minute(),
-        "ghost_hand": False,
+        "ghost_hand": ghost_hand_available(),
         "local_instant_brain": True,
         "providers_cooling": cool["providers_cooling"],
         "answer_cache_entries": cool["answer_cache_entries"],
@@ -155,8 +172,12 @@ def capabilities():
             "Czas, data, bezpieczna matematyka, limity i diag odpowiadają lokalnie "
             "bez spalania darmowego quota (telefon + serwer)."
         ),
-        "ghost_hand": False,
-        "ghost_hand_note": "Ghost Hand nie jest częścią tego wydania.",
+        "ghost_hand": ghost_hand_available(),
+        "ghost_hand_note": (
+            "Aktywny przy NEXUS_GHOST_WORKSPACE. Wymaga potwierdzenia planu przed zmianami."
+            if ghost_hand_available()
+            else "Ghost Hand nieaktywny na tym wdrożeniu (brak zapisywalnego workspace)."
+        ),
         "stream": True,
         "streaming_note": (
             "POST /chat/stream wysyła SSE: status, delta, final albo error. "
@@ -407,3 +428,40 @@ async def chat_stream(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+class GhostHandRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    session_id: str = Field(min_length=8, max_length=64)
+    logs: str | None = Field(default=None, max_length=8000)
+
+
+@app.post("/ghost-hand")
+async def ghost_hand(
+    body: GhostHandRequest,
+    _: None = Depends(enforce_rate_limit),
+    __: None = Depends(enforce_api_key),
+):
+    """Invoke Ghost Hand when a writable workspace is available."""
+    if not ghost_hand_available():
+        raise HTTPException(
+            status_code=503,
+            detail="Ghost Hand niedostępny: brak zapisywalnego workspace (NEXUS_GHOST_WORKSPACE).",
+        )
+    try:
+        manager = get_manager(GHOST_HAND_WORKSPACE)
+        controller = manager.get(body.session_id)
+        result = await handle_ghost_hand_message(
+            body.message,
+            controller,
+            logs=body.logs,
+            core=None,  # patch generation uses configured models when available
+        )
+        if result is None:
+            return {"status": "ignored", "reply": "Nie rozpoznano polecenia Ghost Hand."}
+        return result
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Błąd Ghost Hand: {}".format(redact_text(str(exc))[:200]),
+        ) from exc

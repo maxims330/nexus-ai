@@ -2768,6 +2768,12 @@ class NexusApp(App):
             self.chat_screen.ids.scroll.scroll_y = 0
             return
 
+        # Ghost Hand: route repair requests to backend when available.
+        lower_msg = message.lower()
+        if "ghost hand" in lower_msg or lower_msg.startswith("napraw "):
+            self._dispatch_ghost_hand(message)
+            return
+
         self.request_in_progress = True
         self._cancel_event.clear()
         self._stream_response = None
@@ -2851,6 +2857,50 @@ class NexusApp(App):
             "custom_instructions": self._compose_instructions(),
             "quality": _QUALITY_API.get(quality_label, "precise"),
         }
+
+    def _dispatch_ghost_hand(self, message):
+        """Send a repair request to the Ghost Hand endpoint."""
+        base = (self.settings.get("api_url") or "").rstrip("/")
+        if not base:
+            self._show_error("Brak adresu backendu. Ustaw HTTPS w Ustawieniach.")
+            return
+        self.chat_screen.status_text = "Ghost Hand..."
+        session_id = getattr(self, "_ghost_session_id", None)
+        if not session_id:
+            import uuid
+            session_id = uuid.uuid4().hex[:16]
+            self._ghost_session_id = session_id
+
+        def _worker():
+            try:
+                headers = self._auth_headers()
+                payload = {
+                    "message": message,
+                    "session_id": session_id,
+                    "logs": None,
+                }
+                response = requests.post(
+                    base + "/ghost-hand",
+                    json=payload,
+                    headers=headers,
+                    timeout=120,
+                    allow_redirects=False,
+                )
+                if response.status_code >= 400:
+                    detail = response.json().get("detail", response.text[:200])
+                    Clock.schedule_once(
+                        lambda _dt, d=detail: self._show_error("Ghost Hand: {}".format(d)), 0
+                    )
+                    return
+                data = response.json()
+                reply = data.get("reply") or data.get("message") or str(data)
+                Clock.schedule_once(lambda _dt, r=reply: self._show_reply(r), 0)
+            except Exception as exc:
+                Clock.schedule_once(
+                    lambda _dt, e=str(exc): self._show_error("Ghost Hand: {}".format(e)), 0
+                )
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _request_reply(self, message):
         base = (self.settings.get("api_url") or "").rstrip("/")
@@ -3145,6 +3195,10 @@ class NexusApp(App):
         if "429" in lower or "rate" in lower or "limit" in lower:
             message = (
                 "{}\nNapisz „limity” (Local Brain) albo poczekaj ~60s na cooldown."
+            ).format(message)
+        elif "połączen" in lower or "connection" in lower or "timeout" in lower or "serwer" in lower:
+            message = (
+                "{}\nMożesz napisać „nexus diag” lub „self-test” — lokalna diagnostyka bez sieci."
             ).format(message)
         self.chat_screen.status_text = message
 
