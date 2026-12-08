@@ -958,6 +958,21 @@ KV = r"""
                     size_hint_y: None
                     height: dp(40)
                     on_release: app.export_active_conversation()
+                GhostButton:
+                    text: "Kopiuj ostatnią odpowiedź"
+                    size_hint_y: None
+                    height: dp(40)
+                    on_release: app.copy_last_answer()
+                GhostButton:
+                    text: "Pokaż dziennik momentów"
+                    size_hint_y: None
+                    height: dp(40)
+                    on_release: app.show_moments()
+                GhostButton:
+                    text: "Szybkie skróty NEXUS"
+                    size_hint_y: None
+                    height: dp(40)
+                    on_release: app.show_shortcuts()
                 Label:
                     text: "Premium lokalnie — zero subskrypcji, zero chmury."
                     size_hint_y: None
@@ -2171,7 +2186,8 @@ class NexusApp(App):
             spacing=dp(8),
         )
         row.bind(minimum_width=row.setter("width"))
-        for prompt in SUGGESTION_PROMPTS:
+        prompts = self._smart_suggestions() if hasattr(self, "_smart_suggestions") else SUGGESTION_PROMPTS
+        for prompt in prompts:
             btn = Button(
                 text=prompt,
                 size_hint=(None, None),
@@ -2494,6 +2510,46 @@ class NexusApp(App):
         )
         ids.pinned_facts.text = self.settings.get("pinned_facts", "")
         ids.quota_guard.text = self._bool_spinner(self.settings.get("quota_guard", True))
+
+    def show_moments(self):
+        """Show local moments journal."""
+        try:
+            moments = load_json(APP_DIR / "moments.json", [])
+            if not isinstance(moments, list) or not moments:
+                self.popup("Momenty", "Brak zapisanych momentów.")
+                return
+            lines = ["Ostatnie momenty (lokalnie):"]
+            for m in moments[:12]:
+                ts = time.strftime("%H:%M", time.localtime(m.get("ts") or 0))
+                lines.append("· {} · {} · {}".format(ts, m.get("kind", "?"), m.get("detail", "")[:60]))
+            self.popup("Dziennik momentów", "\n".join(lines))
+        except Exception as exc:
+            self.popup("Momenty", str(exc))
+
+    def show_shortcuts(self):
+        """Premium free: local command shortcuts."""
+        text = (
+            "Skróty NEXUS (lokalne):\n"
+            "· nexus diag / self-test — raport diagnostyczny\n"
+            "· limity — status quoty\n"
+            "· która godzina — czas bez sieci\n"
+            "· paszport — ostatnie ścieżki odpowiedzi\n"
+            "· ghost hand … — naprawa (gdy workspace)\n"
+            "· napraw … — to samo\n"
+            "Wszystko działa bez chmury."
+        )
+        self.popup("Skróty", text)
+
+    def _smart_suggestions(self):
+        """Time-aware suggestions (premium free)."""
+        hour = time.localtime().tm_hour
+        if 5 <= hour < 11:
+            return ("Dzień dobry", "Co mam dziś zrobić?", "Pogoda w Gdańsku", "nexus diag")
+        if 11 <= hour < 17:
+            return ("Podsumuj dzień", "Szybka notatka", "limity", "paszport")
+        if 17 <= hour < 22:
+            return ("Co dziś zrobiłem?", "Plan na jutro", "self-test", "ghost hand")
+        return ("Dobranoc", "Cicha diagnostyka", "limity", "paszport")
 
     def export_active_conversation(self):
         """Premium free: export current chat to a local text file."""
