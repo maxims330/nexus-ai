@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
+from typing import Annotated
 import asyncio
 import json
 import os
@@ -12,6 +13,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.core import build_instructions, sanitize_history
+from ghost_intents import classify_ghost_intent
+from nexus_ghost.patch_generator import diagnose_plan
 from backend.security import (
     configured_api_key,
     enforce_api_key,
@@ -488,6 +491,75 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
         if task is not None and not task.done():
             cancel_event.set()
             task.cancel()
+
+
+def require_ghost_hand_api_key_configured() -> None:
+    """Keep the reserved Ghost Hand surface closed until a server key exists."""
+    if not configured_api_key():
+        raise HTTPException(
+            status_code=503,
+            detail="Ghost Hand API jest zablokowane do czasu konfiguracji klucza serwera.",
+        )
+
+
+class GhostDiagnosticsRequest(BaseModel):
+    summary: str = Field(min_length=1, max_length=2000)
+    evidence: list[Annotated[str, Field(max_length=4000)]] = Field(default_factory=list, max_length=8)
+
+
+@app.post("/ghost/diagnose")
+async def ghost_diagnose(
+    body: GhostDiagnosticsRequest,
+    _: None = Depends(enforce_rate_limit),
+    __: None = Depends(require_ghost_hand_api_key_configured),
+    ___: None = Depends(enforce_api_key),
+):
+    """Analyze bounded, user-supplied evidence; never read files or execute code."""
+    try:
+        core = get_nexus_core()
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="NEXUS CORE nie jest gotowy do analizy diagnostycznej.",
+        ) from exc
+
+    safe_summary = redact_text(body.summary[:2000])
+    safe_evidence = [
+        redact_text(item[:4000])
+        for item in body.evidence
+        if isinstance(item, str)
+    ]
+    diagnosis = await diagnose_plan(
+        {"summary": safe_summary},
+        {"user_supplied_evidence": safe_evidence},
+        core=core,
+    )
+    return {
+        "diagnosis": redact_text(diagnosis)[:2200],
+        "execution_enabled": False,
+        "mode": "diagnostics_only",
+        "evidence_items": len(safe_evidence),
+    }
+
+
+class GhostIntentRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/ghost/intent")
+def ghost_intent(
+    body: GhostIntentRequest,
+    _: None = Depends(enforce_rate_limit),
+    __: None = Depends(require_ghost_hand_api_key_configured),
+    ___: None = Depends(enforce_api_key),
+):
+    """Classify a NEXUS intent only; this endpoint never runs repairs or tools."""
+    intent = classify_ghost_intent(body.message)
+    return {
+        "intent": intent,
+        "execution_enabled": False,
+        "mode": "classification_only",
+    }
 
 
 @app.post("/chat", response_model=ChatResponse)
