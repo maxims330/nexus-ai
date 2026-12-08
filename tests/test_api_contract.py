@@ -45,7 +45,8 @@ class ApiContractTests(unittest.TestCase):
         self.assertIn("models_configured", payload)
         self.assertIn("models", payload)
         self.assertIn("models_count", payload)
-        self.assertIn("missing_key_envs", payload)
+        self.assertIn("missing_key_env_count", payload)
+        self.assertNotIn("missing_key_envs", payload)
         self.assertFalse(payload["ghost_hand"])
 
     def test_chat_contract_matches_android_client(self):

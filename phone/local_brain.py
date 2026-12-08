@@ -7,8 +7,10 @@ cold starts and provider 429s do not brick everyday questions.
 from __future__ import annotations
 
 import ast
+import math
 import operator
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -18,6 +20,26 @@ except Exception:  # pragma: no cover - broken/missing zoneinfo on some APKs
     _ZoneInfo = None
 
 _SOURCE = "local:instant"
+
+
+def _is_emoji_only(value: str) -> bool:
+    """Recognize emoji/symbol-only messages without classifying plain digits as emoji."""
+    value = value or ""
+    if not value.strip():
+        return False
+    has_keycap = "\u20e3" in value
+    for char in value:
+        codepoint = ord(char)
+        if char.isspace() or char in ("\u200d", "\ufe0e", "\ufe0f", "\u20e3"):
+            continue
+        if 0xE0020 <= codepoint <= 0xE007F:  # emoji tag sequence
+            continue
+        if has_keycap and char in "0123456789#*":
+            continue
+        if unicodedata.category(char) in ("So", "Sk"):
+            continue
+        return False
+    return True
 
 _SAFE_BINOPS = {
     ast.Add: operator.add,
@@ -36,7 +58,12 @@ _SAFE_UNARY = {
 _MATH_PREFIX = re.compile(
     r"(?is)^\s*(?:oblicz|policz|ile\s+(?:to|jest|wynosi)|calculate|compute|math)\s*[:\-]?\s*(.+)$"
 )
-_BARE_MATH = re.compile(r"^\s*[\d\(\)\.\s\+\-\*/%^]+[=?]?\s*$")
+_BARE_MATH = re.compile(r"^\s*[\d\(\)\.,\s\+\-\*/%^]+[=?]?\s*$")
+_PERCENT_OF = re.compile(
+    r"(?is)^\s*([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*"
+    r"(?:%|procent(?:a|ów)?)\s*(?:z|of)\s*"
+    r"([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*$"
+)
 # Match clock/date: "która godzina", "jaka data", "jaki dziś dzień", "jaki mamy dzień".
 _TIME_RE = re.compile(
     r"(?is)^\s*((jaki|jaka|kt[oó]ra)\s+((jest|mamy|dzi[sś])\s+)*)?"
@@ -93,7 +120,7 @@ _MONTHS_PL = (
 def _eval_ast(node: ast.AST) -> float:
     if isinstance(node, ast.Expression):
         return _eval_ast(node.body)
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
         return float(node.value)
     if isinstance(node, ast.BinOp) and type(node.op) in _SAFE_BINOPS:
         left = _eval_ast(node.left)
@@ -108,18 +135,31 @@ def _eval_ast(node: ast.AST) -> float:
     raise ValueError("unsupported expression")
 
 
+def _format_math_value(value: float) -> Optional[str]:
+    if not math.isfinite(value):
+        return None
+    if abs(value - round(value)) < 1e-9:
+        return str(int(round(value)))
+    return "{:.10g}".format(value)
+
+
 def _safe_math(expression: str) -> Optional[str]:
     cleaned = expression.strip().rstrip("=?").replace("^", "**")
     if not cleaned or len(cleaned) > 80:
         return None
     try:
+        # Polish decimal comma and explicit "percent of" expressions are
+        # normalized before AST parsing. No eval/exec or arbitrary names.
+        percent_match = _PERCENT_OF.fullmatch(cleaned)
+        if percent_match:
+            percent = float(percent_match.group(1).replace(",", "."))
+            base = float(percent_match.group(2).replace(",", "."))
+            return _format_math_value(percent * base / 100.0)
+        cleaned = re.sub(r"(?<=\d),(?=\d)", ".", cleaned)
         tree = ast.parse(cleaned, mode="eval")
-        value = _eval_ast(tree)
-    except Exception:
+        return _format_math_value(_eval_ast(tree))
+    except (ArithmeticError, OverflowError, ValueError, TypeError):
         return None
-    if abs(value - round(value)) < 1e-9:
-        return str(int(round(value)))
-    return "{:.10g}".format(value)
 
 
 def _now_pl() -> datetime:
@@ -167,6 +207,9 @@ def try_local_answer(
     text = (message or "").strip()
     if not text or len(text) > 400:
         return None
+
+    if _is_emoji_only(text):
+        return _result("Widzę same emoji 🙂 Co chcesz nimi przekazać?", kind="emoji")
 
     name = (assistant_name or "NEXUS").strip() or "NEXUS"
 
