@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
 
 
 COMPONENT = "app.nexusai.nexusai/org.kivy.android.PythonActivity"
@@ -43,8 +44,8 @@ def wait_marker(marker, timeout=30, *, contains=None, after=0):
         time.sleep(2)
     relevant = [line for line in last.splitlines() if "NEXUS_" in line or "Traceback" in line]
     raise AssertionError(
-        "Timed out waiting for {!r}. Recent app markers:\\n{}".format(
-            marker, "\\n".join(relevant[-50:])
+        "Timed out waiting for {!r}. Recent app markers:\n{}".format(
+            marker, "\n".join(relevant[-50:])
         )
     )
 
@@ -60,19 +61,45 @@ def wait_new_marker(marker, before, timeout=25):
     raise AssertionError("UI action did not emit marker: " + marker)
 
 
-def tap_ratio(x, y):
+def display_size():
     match = re.search(r"(?:Physical|Override) size:\s*(\d+)x(\d+)", adb("shell", "wm", "size"))
     if not match:
         raise AssertionError("Cannot determine emulator display size")
-    width, height = map(int, match.groups())
+    return map(int, match.groups())
+
+
+def tap_ratio(x, y):
+    width, height = display_size()
     adb("shell", "input", "tap", str(round(width * x)), str(round(height * y)))
     time.sleep(1)
 
 
+def encode_adb_text(value):
+    """Encode text for `adb shell input text`.
+
+    Space must be `%s`. Other reserved shell/input characters need percent-encoding
+    (`+` especially — otherwise `2+2` becomes `2 2` and Local Brain misses it).
+    """
+    out = []
+    for char in value:
+        if char == " ":
+            out.append("%s")
+        elif char.isalnum() or char in ("-", "_", ".", ",", "?", "!", ":"):
+            out.append(char)
+        else:
+            out.append(urllib.parse.quote(char, safe=""))
+    return "".join(out)
+
+
 def type_and_submit(value):
+    # Focus composer (left/center of bottom input row).
     tap_ratio(0.34, 0.93)
     if value:
-        adb("shell", "input", "text", value.replace(" ", "%s"))
+        adb("shell", "input", "text", encode_adb_text(value))
+        time.sleep(0.5)
+    # Prefer the Wyślij button — more reliable than Enter on some Kivy/SDL builds.
+    tap_ratio(0.93, 0.93)
+    # Also fire Enter for multiline=False on_text_validate as a backup.
     adb("shell", "input", "keyevent", "66")
     time.sleep(2)
 
@@ -98,9 +125,12 @@ def main():
     print("PASS: empty message ignored")
 
     # Local Brain must answer without consuming a remote provider request.
-    before = count("NEXUS_LOCAL_REPLY_COMPLETE")
+    # Use encoded "2+2" so adb does not turn '+' into a space.
+    before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+    before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
     type_and_submit("2+2")
-    wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before, timeout=30)
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=20)
+    wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
 
     # The backend integration must return the complete, known test token.
     before = count("NEXUS_MESSAGE_DISPATCHED")
@@ -109,23 +139,24 @@ def main():
     wait_marker("NEXUS_REMOTE_REPLY_COMPLETE", timeout=120, contains="test_token=True")
 
     # History/settings navigation and return to chat.
+    # Header: [title ...][+][Historia][Menu] — ratios for 1080-wide Pixel 4.
     before = count("NEXUS_SCREEN_HISTORY")
-    tap_ratio(0.70, 0.055)
+    tap_ratio(0.78, 0.055)
     wait_new_marker("NEXUS_SCREEN_HISTORY", before)
     before = count("NEXUS_SCREEN_CHAT")
-    tap_ratio(0.84, 0.055)
+    tap_ratio(0.90, 0.055)
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
     before = count("NEXUS_SCREEN_SETTINGS")
-    tap_ratio(0.87, 0.055)
+    tap_ratio(0.92, 0.055)
     wait_new_marker("NEXUS_SCREEN_SETTINGS", before)
     before = count("NEXUS_SCREEN_CHAT")
-    tap_ratio(0.84, 0.055)
+    tap_ratio(0.90, 0.055)
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
-    # New conversation action must be responsive.
+    # New conversation action must be responsive ("+" near right of title).
     before = count("NEXUS_NEW_CONVERSATION")
-    tap_ratio(0.58, 0.055)
+    tap_ratio(0.62, 0.055)
     wait_new_marker("NEXUS_NEW_CONVERSATION", before)
 
     # Android HOME -> return to NEXUS. Verify the app remains alive and foregrounded.
