@@ -973,6 +973,21 @@ KV = r"""
                     size_hint_y: None
                     height: dp(40)
                     on_release: app.show_shortcuts()
+                GhostButton:
+                    text: "Szybka notatka"
+                    size_hint_y: None
+                    height: dp(40)
+                    on_release: app.quick_note()
+                GhostButton:
+                    text: "Dzisiejsze notatki"
+                    size_hint_y: None
+                    height: dp(40)
+                    on_release: app.show_today_notes()
+                GhostButton:
+                    text: "Wyczyść szkic"
+                    size_hint_y: None
+                    height: dp(40)
+                    on_release: app.clear_draft()
                 Label:
                     text: "Premium lokalnie — zero subskrypcji, zero chmury."
                     size_hint_y: None
@@ -2526,6 +2541,77 @@ class NexusApp(App):
         except Exception as exc:
             self.popup("Momenty", str(exc))
 
+    def quick_note(self):
+        """Daily: save a quick local note."""
+        content = BoxLayout(orientation="vertical", padding=12, spacing=8)
+        field = TextInput(
+            hint_text="Szybka notatka…",
+            multiline=True,
+            size_hint_y=None,
+            height=dp(100),
+            foreground_color=C_TEXT,
+            background_color=C_PANEL_HI,
+        )
+        content.add_widget(field)
+        actions = BoxLayout(size_hint_y=None, height=dp(40), spacing=8)
+        save = Button(text="Zapisz", background_normal="", background_color=C_ACCENT, color=C_TEXT)
+        cancel = Button(text="Anuluj", background_normal="", background_color=C_PANEL_HI, color=C_TEXT)
+        actions.add_widget(save)
+        actions.add_widget(cancel)
+        content.add_widget(actions)
+        popup = self._noir_popup("Szybka notatka", content, size_hint=(0.9, 0.4))
+        def _save(*_):
+            text = (field.text or "").strip()
+            if text:
+                self._save_quick_note(text)
+                self.popup("Notatka", "Zapisano lokalnie.")
+            popup.dismiss()
+        save.bind(on_release=_save)
+        cancel.bind(on_release=popup.dismiss)
+        popup.open()
+
+    def _save_quick_note(self, text):
+        try:
+            notes = load_json(APP_DIR / "quick_notes.json", [])
+            if not isinstance(notes, list):
+                notes = []
+            notes.insert(0, {"ts": int(time.time()), "text": text[:500]})
+            notes = notes[:30]
+            (APP_DIR / "quick_notes.json").write_text(
+                json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            self._record_moment("quick_note", text[:80])
+        except Exception:
+            pass
+
+    def show_today_notes(self):
+        """Show today's quick notes."""
+        try:
+            notes = load_json(APP_DIR / "quick_notes.json", [])
+            if not isinstance(notes, list) or not notes:
+                self.popup("Notatki", "Brak notatek.")
+                return
+            today = time.strftime("%Y-%m-%d")
+            lines = ["Dzisiejsze notatki:"]
+            for n in notes[:15]:
+                ts = time.strftime("%H:%M", time.localtime(n.get("ts") or 0))
+                if time.strftime("%Y-%m-%d", time.localtime(n.get("ts") or 0)) == today:
+                    lines.append("· {} · {}".format(ts, (n.get("text") or "")[:70]))
+            if len(lines) == 1:
+                lines.append("(brak na dziś)")
+            self.popup("Notatki", "\n".join(lines))
+        except Exception as exc:
+            self.popup("Notatki", str(exc))
+
+    def clear_draft(self):
+        """Clear the composer draft."""
+        self._save_draft("")
+        try:
+            self.chat_screen.ids.message_input.text = ""
+        except Exception:
+            pass
+        self.chat_screen.status_text = "Szkic wyczyszczony"
+
     def show_shortcuts(self):
         """Premium free: local command shortcuts."""
         text = (
@@ -2978,6 +3064,15 @@ class NexusApp(App):
 
         # Unique local commands that no cloud chat UI ships.
         lower = message.lower().strip()
+        if lower in ("notatki", "moje notatki", "today notes"):
+            self.show_today_notes()
+            return
+        if lower.startswith("notatka ") or lower.startswith("zapisz "):
+            text = message.split(" ", 1)[1] if " " in message else ""
+            if text.strip():
+                self._save_quick_note(text.strip())
+                self.add_bubble("Notatka zapisana lokalnie.", "assistant")
+                return
         if lower in ("paszport", "paszporty", "passport"):
             field.text = ""
             self._save_draft("")
