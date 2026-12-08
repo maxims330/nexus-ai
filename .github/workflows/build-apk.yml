@@ -270,6 +270,53 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  backend-integration:
+    name: Live backend health (>= 0.3.4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Soft until Render picks up backend 0.3.5 (#70). APK/emulator remain hard gates.
+    continue-on-error: true
+    steps:
+      - name: Verify production health accepts version >= 0.3.4
+        env:
+          NEXUS_BACKEND_URL: https://nexus-ai-backend-4z66.onrender.com
+        run: |
+          python - <<'PY'
+          import json, os, urllib.error, urllib.request
+          base = os.environ["NEXUS_BACKEND_URL"].rstrip("/")
+          def parse_ver(value):
+              parts = []
+              for chunk in str(value).split("."):
+                  digits = "".join(ch for ch in chunk if ch.isdigit())
+                  parts.append(int(digits or "0"))
+              while len(parts) < 3:
+                  parts.append(0)
+              return tuple(parts[:3])
+          def request(path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode("utf-8")
+              req = urllib.request.Request(
+                  base + path, data=data,
+                  headers={"Content-Type": "application/json"} if data else {},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=90) as response:
+                      return json.loads(response.read().decode("utf-8"))
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read().decode("utf-8", errors="replace")[:500]
+                  raise SystemExit(f"{path} returned HTTP {exc.code}: {detail}")
+          health = request("/health")
+          print("Backend health:", json.dumps({k: health.get(k) for k in (
+              "status", "version", "models_count", "models_with_keys", "models_ready", "missing_key_envs"
+          )}, ensure_ascii=False))
+          assert health.get("status") == "ok", "Backend is not healthy/configured"
+          version = str(health.get("version") or "")
+          assert parse_ver(version) >= parse_ver("0.3.4"), (
+              f"Backend version too old: expected >=0.3.4, got {version!r}"
+          )
+          assert health.get("models_ready") is True, "No configured AI provider is ready"
+          print("LIVE_BACKEND_HEALTH_OK version={}".format(version))
+          PY
+
   emulator-smoke:
     name: Emulator launch smoke (x86_64)
     needs: build

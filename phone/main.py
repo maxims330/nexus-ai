@@ -1080,7 +1080,10 @@ KV = r"""
                         background_color: app.c_panel_hi
                         color: app.c_text
                     FieldLabel:
-                        text: "Emoji w odpowiedziach (Inter nie rysuje emoji — lepiej Bez emoji)"
+                        text: "Emoji w odpowiedziach (lepiej: Bez emoji)"
+                        height: dp(34)
+                        text_size: self.width, None
+                        valign: "middle"
                     Spinner:
                         id: emoji_style
                         text: "Bez emoji"
@@ -1828,7 +1831,7 @@ class NexusApp(App):
                     )
             row.bind(pos=redraw_row, size=redraw_row)
             open_btn = Button(
-                text="{}\\n{} wiadomości".format(title[:42], count),
+                text="{}\n{} wiadomości".format(title[:42], count),
                 background_normal="",
                 background_down="",
                 background_color=(0, 0, 0, 0),
@@ -1836,7 +1839,7 @@ class NexusApp(App):
                 halign="left",
                 valign="middle",
                 font_size="13sp",
-                shorten=True,
+                shorten=False,
             )
             open_btn.bind(size=lambda btn, _sz: setattr(
                 btn, "text_size", (btn.width - dp(8), btn.height)
@@ -2747,6 +2750,9 @@ class NexusApp(App):
         )
         if local is not None and (local.get("answer") or "").strip():
             answer = local["answer"].strip()
+            # Diag is a whole-command local hit; enrich with a short /health probe.
+            if local.get("local_kind") == "diag":
+                answer = self._append_backend_health_to_diag(answer)
             provenance = "via local:instant · 0 quota"
             display = answer
             if self.settings.get("show_provenance", True):
@@ -2778,6 +2784,48 @@ class NexusApp(App):
         self._set_cancel_enabled(True)
         self.chat_screen.status_text = "NEXUS myśli..."
         threading.Thread(target=self._request_reply, args=(message,), daemon=True).start()
+
+    def _append_backend_health_to_diag(self, local_answer):
+        """Append live /health fields to a local diag report (best-effort)."""
+        base = (self.settings.get("api_url") or "").rstrip("/")
+        lines = [local_answer.rstrip(), "", "Backend /health:"]
+        try:
+            _validate_api_base(base)
+            headers = _auth_headers_for_url(base, self.settings.get("api_key"))
+            response = requests.get(
+                "{}/health".format(base),
+                headers=headers,
+                timeout=HEALTH_WAKE_TIMEOUT_SECONDS,
+                allow_redirects=False,
+            )
+            if response.status_code >= 400:
+                lines.append(
+                    "• niedostępny (HTTP {})".format(response.status_code)
+                )
+                return "\n".join(lines)
+            payload = response.json() if response.content else {}
+            models = payload.get("models") or []
+            models_ready = payload.get(
+                "models_ready", payload.get("models_configured")
+            )
+            lines.append("• wersja: {}".format(payload.get("version") or "?"))
+            lines.append(
+                "• models_ready: {}".format(
+                    "tak" if models_ready else "nie"
+                )
+            )
+            if isinstance(models, list) and models:
+                lines.append(
+                    "• modele ({}): {}".format(
+                        len(models), ", ".join(str(m) for m in models)
+                    )
+                )
+            else:
+                count = payload.get("models_count") or payload.get("models_with_keys")
+                lines.append("• modele: {}".format(count if count is not None else "?"))
+        except Exception as exc:
+            lines.append("• niedostępny ({})".format(exc))
+        return "\n".join(lines)
 
     def _auth_headers(self):
         base = (self.settings.get("api_url") or "").rstrip("/")
@@ -3056,12 +3104,21 @@ class NexusApp(App):
                     data_lines.append(line[5:].lstrip())
             if data_lines:
                 handle_event(event_name, "\n".join(data_lines))
+        except Exception:
+            # Closing the socket from cancel_generation() can raise AttributeError
+            # ('NoneType'.read) or RequestException mid-iter_lines — treat as cancel.
+            if self._cancel_event.is_set():
+                return None
+            raise
         finally:
             self._stream_response = None
             try:
                 response.close()
             except Exception:
                 pass
+
+        if self._cancel_event.is_set():
+            return None
 
         # A streamed delta is only a preview. The explicit final event is the
         # server's completion signal; EOF without it must never be saved as success.
@@ -3171,7 +3228,18 @@ class NexusApp(App):
         self.chat_screen.status_text = "Rozmowa wyczyszczona"
 
     def popup(self, title, message):
-        self._noir_popup(title, Label(text=message, color=C_TEXT, halign="left", valign="middle")).open()
+        label = Label(
+            text=message or "",
+            color=C_TEXT,
+            halign="left",
+            valign="top",
+        )
+        label.bind(
+            size=lambda widget, _sz: setattr(
+                widget, "text_size", (widget.width, None)
+            )
+        )
+        self._noir_popup(title, label, size_hint=(0.9, 0.42)).open()
 
     def _noir_popup(self, title, content, size_hint=(0.88, 0.34)):
         popup = Popup(

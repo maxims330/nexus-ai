@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+import xml.etree.ElementTree as ET
 
 
 COMPONENT = "app.nexusai.nexusai/org.kivy.android.PythonActivity"
@@ -58,6 +59,12 @@ def wait_new_marker(marker, before, timeout=25):
             print("PASS: {} observed ({} -> {})".format(marker, before, current))
             return
         time.sleep(1)
+    # Pull a diagnostic slice so CI logs show whether dispatch fired at all.
+    relevant = [
+        line for line in logcat().splitlines()
+        if "NEXUS_" in line or "Traceback" in line or "python" in line.lower()
+    ]
+    print("DIAG logcat tail:\n{}".format("\n".join(relevant[-80:])))
     raise AssertionError("UI action did not emit marker: " + marker)
 
 
@@ -65,13 +72,32 @@ def display_size():
     match = re.search(r"(?:Physical|Override) size:\s*(\d+)x(\d+)", adb("shell", "wm", "size"))
     if not match:
         raise AssertionError("Cannot determine emulator display size")
-    return map(int, match.groups())
+    return tuple(map(int, match.groups()))
+
+
+def tap_xy(x, y):
+    adb("shell", "input", "tap", str(int(x)), str(int(y)))
+    time.sleep(0.6)
 
 
 def tap_ratio(x, y):
     width, height = display_size()
-    adb("shell", "input", "tap", str(round(width * x)), str(round(height * y)))
-    time.sleep(1)
+    tap_xy(round(width * x), round(height * y))
+
+
+def hide_keyboard():
+    """Dismiss IME so taps hit the composer/Send, not the open keyboard.
+
+    Only send BACK when the IME reports itself as shown — otherwise BACK
+    would leave the chat activity.
+    """
+    state = adb("shell", "dumpsys", "input_method", check=False)
+    if "mInputShown=true" in state or "mIsShowing=true" in state:
+        adb("shell", "input", "keyevent", "4", check=False)  # BACK dismisses IME
+        time.sleep(0.5)
+    else:
+        adb("shell", "input", "keyevent", "111", check=False)  # ESCAPE no-op if closed
+        time.sleep(0.2)
 
 
 def encode_adb_text(value):
@@ -91,16 +117,65 @@ def encode_adb_text(value):
     return "".join(out)
 
 
+def dump_ui_root():
+    adb("shell", "uiautomator", "dump", "/sdcard/nexus-ui.xml", check=False)
+    adb("pull", "/sdcard/nexus-ui.xml", "nexus-ui-smoke.xml", check=False)
+    try:
+        return ET.parse("nexus-ui-smoke.xml").getroot()
+    except Exception:
+        return None
+
+
+def bounds_center(bounds):
+    match = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds or "")
+    if not match:
+        return None
+    x1, y1, x2, y2 = map(int, match.groups())
+    return ((x1 + x2) / 2.0, (y1 + y2) / 2.0)
+
+
+def find_edit_center(root):
+    if root is None:
+        return None
+    for node in root.iter("node"):
+        clazz = node.attrib.get("class", "")
+        if "EditText" in clazz and node.attrib.get("bounds"):
+            return bounds_center(node.attrib.get("bounds"))
+    return None
+
+
+def composer_tap_point():
+    """Prefer uiautomator EditText bounds; fall back to bottom-left composer ratio."""
+    root = dump_ui_root()
+    center = find_edit_center(root)
+    if center:
+        print("PASS: composer EditText at", center)
+        return center
+    width, height = display_size()
+    point = (round(width * 0.34), round(height * 0.93))
+    print("WARN: no EditText in uiautomator dump; fallback composer tap", point)
+    return point
+
+
+def send_button_tap_point():
+    width, height = display_size()
+    # Wyślij sits at the bottom-right of the composer row.
+    return (round(width * 0.93), round(height * 0.93))
+
+
 def type_and_submit(value):
-    # Focus composer (left/center of bottom input row).
-    tap_ratio(0.34, 0.93)
+    hide_keyboard()
+    cx, cy = composer_tap_point()
+    tap_xy(cx, cy)
+    time.sleep(0.4)
     if value:
         adb("shell", "input", "text", encode_adb_text(value))
         time.sleep(0.5)
-    # Prefer the Wyślij button — more reliable than Enter on some Kivy/SDL builds.
-    tap_ratio(0.93, 0.93)
-    # Also fire Enter for multiline=False on_text_validate as a backup.
-    adb("shell", "input", "keyevent", "66")
+    hide_keyboard()
+    sx, sy = send_button_tap_point()
+    tap_xy(sx, sy)
+    # Backup: Enter for multiline=False on_text_validate.
+    adb("shell", "input", "keyevent", "66", check=False)
     time.sleep(2)
 
 
@@ -125,7 +200,6 @@ def main():
     print("PASS: empty message ignored")
 
     # Local Brain must answer without consuming a remote provider request.
-    # Use encoded "2+2" so adb does not turn '+' into a space.
     before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
     before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
     type_and_submit("2+2")
@@ -139,7 +213,7 @@ def main():
     wait_marker("NEXUS_REMOTE_REPLY_COMPLETE", timeout=120, contains="test_token=True")
 
     # History/settings navigation and return to chat.
-    # Header: [title ...][+][Historia][Menu] — ratios for 1080-wide Pixel 4.
+    hide_keyboard()
     before = count("NEXUS_SCREEN_HISTORY")
     tap_ratio(0.78, 0.055)
     wait_new_marker("NEXUS_SCREEN_HISTORY", before)
@@ -154,12 +228,10 @@ def main():
     tap_ratio(0.90, 0.055)
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
-    # New conversation action must be responsive ("+" near right of title).
     before = count("NEXUS_NEW_CONVERSATION")
     tap_ratio(0.62, 0.055)
     wait_new_marker("NEXUS_NEW_CONVERSATION", before)
 
-    # Android HOME -> return to NEXUS. Verify the app remains alive and foregrounded.
     adb("shell", "input", "keyevent", "3")
     time.sleep(2)
     adb("shell", "am", "start", "-n", COMPONENT)
@@ -167,7 +239,6 @@ def main():
     assert_app_foreground()
     print("PASS: background and foreground resume")
 
-    # A full process restart must boot back to the real chat-ready state.
     before = count("NEXUS_UI_READY screen=chat")
     adb("shell", "am", "force-stop", PACKAGE)
     time.sleep(2)

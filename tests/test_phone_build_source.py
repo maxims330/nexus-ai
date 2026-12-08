@@ -140,7 +140,8 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("emulator-smoke", text)
         self.assertIn("NEXUS_UI_READY screen=chat", text)
         self.assertIn("Traceback \\(most recent call last\\)", text)
-        self.assertNotIn("backend-integration:", text)
+        self.assertIn("backend-integration:", text)
+        self.assertIn('parse_ver("0.3.4")', text)
         self.assertIn("nexus_build_identity.txt", text)
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
