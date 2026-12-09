@@ -120,7 +120,7 @@ class LongTermMemory:
     def list(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute("SELECT id,category,content,source,created_at,updated_at,importance FROM memories WHERE active=1 ORDER BY importance DESC, updated_at DESC LIMIT ?",
-                              (max(1, min(300, int(limit))),)).fetchall()
+                              (max(1, min(10000, int(limit))),)).fetchall()
         return [dict(row) for row in rows]
 
     def search(self, query: str, limit: int = 12) -> list[dict[str, Any]]:
@@ -201,6 +201,10 @@ class LongTermMemory:
                 count += 1
         return count
 
+    def count(self) -> int:
+        with self._connect() as db:
+            return int(db.execute("SELECT COUNT(*) FROM memories WHERE active=1").fetchone()[0])
+
     def clear_all(self) -> int:
         """Delete every saved memory and its search index entries."""
         with self._connect() as db:
@@ -211,4 +215,4 @@ class LongTermMemory:
         return int(count)
 
     def export_json(self) -> str:
-        return json.dumps({"version": 1, "memories": self.list(300)}, ensure_ascii=False, indent=2)
+        return json.dumps({"version": 1, "memories": self.list(10000)}, ensure_ascii=False, indent=2)
