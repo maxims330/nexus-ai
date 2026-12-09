@@ -170,32 +170,11 @@ class NexusApp(NexusAppBase):
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
         memory_snapshot = list(self.memory[:50])
-        if hasattr(self, "memory_store"):
-            threading.Thread(
-                target=self._capture_memory_background,
-                args=(message,),
-                daemon=True,
-            ).start()
         threading.Thread(
             target=self._request_reply,
             args=(message, history_snapshot, memory_snapshot, settings_snapshot),
             daemon=True,
         ).start()
-
-    def _capture_memory_background(self, message: str) -> None:
-        """Save explicit and clearly stable user facts locally, without blocking chat."""
-        try:
-            saved = self.memory_store.capture_user_message(message)
-            if saved:
-                Clock.schedule_once(lambda _dt: self._after_memory_capture(), 0)
-        except Exception:
-            import logging
-            logging.getLogger("NEXUS.memory").exception("Background memory capture failed")
-
-    def _after_memory_capture(self) -> None:
-        self.refresh_memory_cache()
-        self.persist()
-        self._refresh_settings_info()
 
     def _unlock_send(self) -> None:
         self.request_in_progress = False
@@ -217,26 +196,10 @@ class NexusApp(NexusAppBase):
             length = "short"
         elif thinking == "deep":
             length = "detailed"
-        # Recall is local and runs on this worker, never on the Kivy UI thread.
-        if hasattr(self, "memory_store"):
-            try:
-                memory_snapshot = self.memory_store.context_for(message, limit=12)
-            except Exception:
-                import logging
-                logging.getLogger("NEXUS.memory").exception("Memory retrieval failed")
-        conversation_context = ""
-        try:
-            conversation_context = self.conversations.context_for(
-                message, limit=6, max_chars=5000
-            )
-        except Exception:
-            import logging
-            logging.getLogger("NEXUS.memory").exception("Conversation retrieval failed")
         payload = {
             "message": message,
             "history": history_snapshot,
             "memory": memory_snapshot,
-            "conversation_context": conversation_context,
             "assistant_name": settings_snapshot.get("assistant_name", "NEXUS"),
             "personality": settings_snapshot.get("personality", DEFAULT_SETTINGS["personality"]),
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
