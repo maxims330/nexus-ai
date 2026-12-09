@@ -4,7 +4,8 @@ Data: 2026-12-09
 Gałąź: `cursor/further-bugfixes-82bf`  
 PR: #74  
 SHA bazowy: `e3a71c12026a53fc61c3ea1818d7a55ad9e4ac02`  
-SHA końcowy: `f1c021363c992e2bccf938d1f2103aeac5285e70`  
+SHA końcowy (tip gałęzi): `d266d0e43eaf776e66652aa4d901534a90641307`  
+SHA naprawczy (fail-closed + phone data): `20094079088f2d547cf4d0498a2983dad2d8ef9a`  
 
 Zakres: sprawność i bezpieczeństwo. **Bez zmian designu / UI Ari.**
 
