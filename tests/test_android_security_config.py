@@ -10,7 +10,7 @@ class TestAndroidSecurityConfig(unittest.TestCase):
     def test_non_placeholder_application_id(self):
         spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
         self.assertIn("package.domain = app.nexusai", spec)
-        self.assertIn("package.name = mobile", spec)
+        self.assertIn("package.name = nexusai", spec)
         self.assertNotIn("package.domain = org.example", spec)
 
     def test_android_requests_no_broad_storage_permissions(self):
