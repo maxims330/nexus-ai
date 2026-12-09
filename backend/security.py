@@ -97,6 +97,29 @@ def _keys_match(provided: str, expected: str) -> bool:
     return hmac.compare_digest(left, right)
 
 
+def configured_dev_api_key() -> str:
+    return os.environ.get("NEXUS_DEV_API_KEY", "").strip()
+
+
+def enforce_dev_api_key(
+    x_nexus_dev_key: Optional[str] = Header(default=None, alias="X-Nexus-Dev-Key"),
+) -> None:
+    """Require a dedicated dev key. Missing configuration is a closed door.
+
+    Chat keeps using NEXUS_API_KEY. An empty dev key must not fall open the
+    way an empty chat key does, because /dev can apply file changes.
+    """
+    expected = configured_dev_api_key()
+    if not expected:
+        raise HTTPException(status_code=404, detail="Not found")
+    provided = (x_nexus_dev_key or "").strip()
+    if not provided or not _keys_match(provided, expected):
+        raise HTTPException(
+            status_code=401,
+            detail="Brak lub nieprawidłowy klucz NEXUS DEV.",
+        )
+
+
 def enforce_api_key(
     x_nexus_api_key: Optional[str] = Header(default=None),
     authorization: Optional[str] = Header(default=None),

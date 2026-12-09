@@ -31,12 +31,16 @@ from nexus_dev.errors import (
     WorkspaceViolation,
 )
 from nexus_dev.manager import DevEngine, get_dev_engine
-from backend.security import enforce_api_key, enforce_rate_limit
+from backend.security import enforce_api_key, enforce_dev_api_key, enforce_rate_limit
 
 router = APIRouter(
     prefix="/dev",
     tags=["nexus-dev"],
-    dependencies=[Depends(enforce_rate_limit), Depends(enforce_api_key)],
+    dependencies=[
+        Depends(enforce_rate_limit),
+        Depends(enforce_api_key),
+        Depends(enforce_dev_api_key),
+    ],
 )
 
 
@@ -151,7 +155,9 @@ def dev_status(request: Request) -> dict[str, Any]:
     engine = get_engine()
     status = engine.status()
     status["auth_enforced"] = True
-    status["protected_by"] = "router dependencies: enforce_rate_limit + enforce_api_key"
+    status["protected_by"] = (
+        "router dependencies: enforce_rate_limit + enforce_api_key + enforce_dev_api_key"
+    )
     return status
 
 
