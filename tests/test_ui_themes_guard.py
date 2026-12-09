@@ -16,6 +16,8 @@ UI_MODULES = (
     "nexus_ui/settings_mixin.py",
     "nexus_ui/app_base.py",
     "nexus_ui/app.py",
+    "nexus_ui/runtime_fixes.py",
+    "nexus_ui/ghost_hand_client.py",
     "main.py",
 )
 
@@ -72,11 +74,13 @@ class TestMainPyStructure(unittest.TestCase):
             "open_plus_menu",
             "thinking_mode",
             "is_usable_reply",
+            "should_route_to_ghost_hand",
+            "_dispatch_ghost_hand",
         ):
             self.assertIn(name, self.source)
 
     def test_version_bumped(self):
-        self.assertIn('__version__ = "0.4.4"', self.source)
+        self.assertIn('__version__ = "0.4.5"', self.source)
 
     def test_hub_entry_removed(self):
         self.assertNotIn("go_hub", self.source)

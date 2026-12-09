@@ -123,9 +123,9 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
-          grep -q "version = 0.4.4" buildozer.spec
+          grep -q "version = 0.4.5" buildozer.spec
           grep -q 'nexus_ui/*' buildozer.spec
-          grep -q '__version__ = "0.4.4"' main.py
+          grep -q '__version__ = "0.4.5"' main.py
           grep -q 'softinput_mode' nexus_ui/app_base.py
           grep -q 'nexus-ai-backend-042.onrender.com' nexus_ui/storage.py
           grep -q 'NEXUS_UI_READY screen=chat' nexus_ui/app_base.py
@@ -133,6 +133,9 @@ jobs:
           grep -q 'class ChatInput' nexus_ui/widgets.py
           grep -q 'probe_backend' nexus_ui/settings_mixin.py
           grep -q 'requests.post(base + "/chat"' nexus_ui/app.py
+          grep -q '_dispatch_ghost_hand' nexus_ui/runtime_fixes.py
+          grep -q '/ghost-hand' nexus_ui/runtime_fixes.py
+          grep -q 'should_route_to_ghost_hand' nexus_ui/ghost_hand_client.py
           # Legacy CI literal kept as a comment in storage.py (default theme is violet).
           grep -q '"theme": "mint"' nexus_ui/storage.py
           ! grep -q 'verify=False' nexus_ui/*.py main.py
@@ -190,7 +193,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.4\.4'"
+          echo "$BADGING" | grep -E "versionName='0\.4\.5'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
           # Require both phone (arm64) and emulator (x86_64) ABIs for CI smoke.
           echo "$BADGING" | grep -E "native-code:.*'arm64-v8a'"
@@ -217,7 +220,7 @@ jobs:
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
           for needle in (
-              "0.4.4",
+              "0.4.5",
               "nexus_ui",
               "NexusApp",
           ):

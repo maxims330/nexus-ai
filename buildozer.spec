@@ -7,7 +7,7 @@ source.dir = .
 source.include_exts = py,kv,png,jpg,json,xml,svg
 source.include_patterns = android/res/*,assets/*,nexus_ui/*
 source.exclude_dirs = backend,nexus_core,nexus_ghost,phone,tests,.github,.buildozer,.venv,scripts,_nexus_source,docs,verified-packages,app,public
-version = 0.4.4
+version = 0.4.5
 requirements = python3,kivy==2.3.2,requests,charset-normalizer==3.4.4,urllib3,idna,certifi
 orientation = portrait
 fullscreen = 0

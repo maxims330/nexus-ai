@@ -153,3 +153,13 @@ Format wpisu:
 - **Testy niewykonane:** Pełne interaction smoke pod nowy layout (soft).
 - **Nierozwiązane problemy / blokady:** Notatki/Ghost Hand/everyday intents z `phone/` nie są jeszcze w Ari `nexus_ui`.
 - **Zadania do kontynuacji:** Pobrać APK 0.4.4 po CI; odinstalować starą aplikację przed instalacją.
+
+## Handoff — 2026-12-09 16:25 UTC — Cursor (Ghost Hand in Ari APK)
+
+- **Zadanie:** Przywrócić korzystanie z Ghost Hand w APK Ari (nexus_ui) dla drobnych napraw technicznych.
+- **Branch:** `cursor/further-bugfixes-82bf`
+- **Commit SHA:** (this commit)
+- **Zmienione pliki:** nexus_ui/ghost_hand_client.py, nexus_ui/runtime_fixes.py, nexus_ui/settings_mixin.py, main.py, buildozer.spec, backend/app.py (0.4.5), workflow/tests
+- **Opis zmian:** `napraw` / `ghost hand` / `potwierdź plan_id:` → POST `/ghost-hand`; 503/ignored → fallback `/chat`; status Ghost Hand w probe `/health`. Blokada UI/design bez zmian.
+- **Testy:** 317 passed.
+- **Zadania do kontynuacji:** APK 0.4.5; publish nadal wymaga NEXUS_GITHUB_TOKEN na Render.

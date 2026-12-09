@@ -254,12 +254,25 @@ class SettingsMixin:
                     payload = response.json()
                 except ValueError:
                     payload = {}
+                if isinstance(payload, dict):
+                    self._capabilities = {
+                        "ghost_hand": payload.get("ghost_hand"),
+                        "ghost_hand_git": payload.get("ghost_hand_git"),
+                        "ghost_hand_publish": payload.get("ghost_hand_publish"),
+                        "models_ready": payload.get("models_ready", payload.get("models_configured")),
+                        "version": payload.get("version"),
+                    }
+                from nexus_ui.ghost_hand_client import format_ghost_hand_status
+
                 ready = payload.get("core_ready")
+                if ready is None:
+                    ready = payload.get("models_ready", payload.get("models_configured"))
                 msg = "Serwer HTTPS odpowiada (HTTP 200)."
                 if ready is False:
                     msg = "Serwer działa, ale CORE nie ma skonfigurowanych modeli."
                 elif ready is True:
                     msg = "Serwer HTTPS i NEXUS CORE gotowe."
+                msg = msg + " · " + format_ghost_hand_status(getattr(self, "_capabilities", {}))
                 Clock.schedule_once(lambda _dt, m=msg: self._set_connection_hint(m), 0)
                 if not silent and hasattr(self, "chat_screen"):
                     Clock.schedule_once(

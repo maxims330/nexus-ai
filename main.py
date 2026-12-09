@@ -1,6 +1,6 @@
 """NEXUS AI entry — install mixins; RuntimeFixes wins over older methods."""
 
-__version__ = "0.4.4"
+__version__ = "0.4.5"
 
 # Capture Python-level startup crashes on Android instead of losing the traceback
 # when the process exits. The file is stored in the app's private data directory.
@@ -100,6 +100,8 @@ for _name in (
     "_compose_outgoing",
     "send_message",
     "_request_reply",
+    "_dispatch_ghost_hand",
+    "_ghost_hand_fallback_to_chat",
 ):
     setattr(NexusApp, _name, getattr(RuntimeFixesMixin, _name))
 

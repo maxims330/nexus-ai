@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import uuid
 
 import requests
 from kivy.clock import Clock
@@ -15,6 +16,11 @@ from kivy.factory import Factory
 
 from nexus_ui.attachments import pick_files
 from nexus_ui.file_payload import build_chat_attachments
+from nexus_ui.ghost_hand_client import (
+    format_ghost_hand_status,
+    ghost_hand_reply_text,
+    should_route_to_ghost_hand,
+)
 from nexus_ui.reply_quality import is_usable_reply, normalize_reply
 from nexus_ui.storage import DEFAULT_SETTINGS
 
@@ -206,10 +212,20 @@ class RuntimeFixesMixin:
         self.history.append({"role": "user", "content": display[:4000]})
         self.add_bubble(display[:2000] + ("…" if len(display) > 2000 else ""), "user")
         self.persist()
-        self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
         memory_snapshot = list(self.memory[:50])
+        caps = getattr(self, "_capabilities", None) or {}
+        if should_route_to_ghost_hand(message, caps) and not api_attachments:
+            self.chat_screen.status_text = "Ghost Hand…"
+            self._dispatch_ghost_hand(
+                message[:2000],
+                history_snapshot,
+                memory_snapshot,
+                settings_snapshot,
+            )
+            return
+        self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         threading.Thread(
             target=self._request_reply,
             args=(
@@ -218,6 +234,129 @@ class RuntimeFixesMixin:
                 memory_snapshot,
                 settings_snapshot,
                 api_attachments,
+            ),
+            daemon=True,
+        ).start()
+
+    def _dispatch_ghost_hand(
+        self, message, history_snapshot, memory_snapshot, settings_snapshot
+    ) -> None:
+        """POST /ghost-hand; on 503 fall back to normal /chat for the same turn."""
+        base = str(settings_snapshot.get("api_url", "")).rstrip("/")
+        if not base:
+            Clock.schedule_once(
+                lambda _dt: self._show_error("Ustaw adres HTTPS serwera w Ustawieniach."),
+                0,
+            )
+            return
+        session_id = getattr(self, "_ghost_session_id", None)
+        if not session_id:
+            session_id = uuid.uuid4().hex[:16]
+            self._ghost_session_id = session_id
+
+        def _worker():
+            try:
+                headers = {}
+                api_key = str(settings_snapshot.get("api_key") or "").strip()
+                if api_key:
+                    headers["Authorization"] = "Bearer " + api_key
+                response = requests.post(
+                    base + "/ghost-hand",
+                    json={
+                        "message": message[:2000],
+                        "session_id": session_id,
+                        "logs": None,
+                    },
+                    headers=headers or None,
+                    timeout=120,
+                    allow_redirects=False,
+                )
+                if response.status_code == 503:
+                    Clock.schedule_once(
+                        lambda _dt: self._ghost_hand_fallback_to_chat(
+                            message,
+                            history_snapshot,
+                            memory_snapshot,
+                            settings_snapshot,
+                        ),
+                        0,
+                    )
+                    return
+                if response.status_code >= 400:
+                    detail = "błąd HTTP {}".format(response.status_code)
+                    try:
+                        body = response.json()
+                        if isinstance(body, dict) and body.get("detail"):
+                            detail = str(body.get("detail"))[:200]
+                    except ValueError:
+                        detail = (response.text or detail)[:200]
+                    Clock.schedule_once(
+                        lambda _dt, d=detail: self._show_error("Ghost Hand: " + d),
+                        0,
+                    )
+                    return
+                data = response.json() if response.content else {}
+                if isinstance(data, dict) and data.get("status") == "ignored":
+                    # Not a repair command after all — continue with models.
+                    Clock.schedule_once(
+                        lambda _dt: self._ghost_hand_fallback_to_chat(
+                            message,
+                            history_snapshot,
+                            memory_snapshot,
+                            settings_snapshot,
+                        ),
+                        0,
+                    )
+                    return
+                answer = normalize_reply(ghost_hand_reply_text(data if isinstance(data, dict) else {}))
+                if not is_usable_reply(answer):
+                    raise ValueError("Pusta odpowiedź Ghost Hand.")
+                report = {
+                    "models_used": ["ghost-hand"],
+                    "model_answers": [],
+                    "synthesis_model": "ghost-hand",
+                    "errors": [],
+                    "ghost_hand": True,
+                    "status": (data or {}).get("status") if isinstance(data, dict) else None,
+                    "plan_id": (data or {}).get("plan_id") if isinstance(data, dict) else None,
+                }
+                Clock.schedule_once(lambda _dt: self._show_reply(answer, report), 0)
+            except requests.exceptions.SSLError:
+                Clock.schedule_once(
+                    lambda _dt: self._show_error("Błąd SSL HTTPS. Sprawdź certyfikat serwera."),
+                    0,
+                )
+            except requests.exceptions.ConnectionError:
+                Clock.schedule_once(
+                    lambda _dt: self._show_error("Brak połączenia z backendem."),
+                    0,
+                )
+            except requests.exceptions.Timeout:
+                Clock.schedule_once(
+                    lambda _dt: self._show_error("Timeout Ghost Hand."),
+                    0,
+                )
+            except (requests.RequestException, ValueError) as exc:
+                Clock.schedule_once(
+                    lambda _dt, e=str(exc)[:180]: self._show_error("Ghost Hand: " + e),
+                    0,
+                )
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _ghost_hand_fallback_to_chat(
+        self, message, history_snapshot, memory_snapshot, settings_snapshot
+    ) -> None:
+        """Ghost Hand unavailable — continue the same turn with normal models."""
+        self.chat_screen.status_text = "Ghost Hand wyłączony · pytam modele…"
+        threading.Thread(
+            target=self._request_reply,
+            args=(
+                message[:4000],
+                history_snapshot,
+                memory_snapshot,
+                settings_snapshot,
+                [],
             ),
             daemon=True,
         ).start()
