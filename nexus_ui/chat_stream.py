@@ -19,9 +19,15 @@ MESSAGE_LIMIT = 4000
 HISTORY_LIMIT = 20
 
 LENGTH_HINTS = {
-    "short": "Odpowiadaj krótko: 1-3 zdania, bez wstępów.",
+    # "balanced" adds nothing: the server's own style rules already keep small
+    # talk short and longer answers only when the question needs it.
+    "short": "Użytkownik woli, żeby odpowiadać krótko: zwykle 1-3 zdania, bez wstępów.",
     "balanced": "",
-    "detailed": "Odpowiadaj szczegółowo i wyczerpująco, z przykładami gdy pomagają.",
+    "detailed": (
+        "Użytkownik woli bardziej szczegółowe odpowiedzi: rozwijaj temat "
+        "i podawaj przykłady, gdy pomagają. Nie dotyczy to small talku — "
+        "na powitanie nadal odpowiadaj krótko."
+    ),
 }
 
 QUALITY_FAST = "fast"
