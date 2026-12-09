@@ -635,3 +635,8 @@ def tools_convert(
         return convert_units(float(value), from_unit, to)
     except (ValueError, TypeError, KeyError) as exc:
         return _tool_error_response(exc)
+
+# Register after backend initialization to avoid import-order/circular-init issues.
+from backend.dev_api import router as dev_router
+
+app.include_router(dev_router)
