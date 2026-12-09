@@ -26,7 +26,7 @@ class NexusDevRouteSecurityTests(unittest.TestCase):
             "/dev/rollback",
             "/dev/pending",
             "/dev/report",
-        }.issubset(paths))
+        }.issubset(paths), "registered paths: " + repr(sorted(route.path for route in app.routes)))
 
     def test_every_dev_route_has_auth_and_rate_limit_dependencies(self):
         routes = [
