@@ -17,13 +17,13 @@ _TIMER_HOURS_RE = re.compile(
 )
 
 _ALARM_DATE_RE = re.compile(
-    r"(?i)\\b(?:jutro|dzisiaj|dziś|dzis|pojutrze|today|tomorrow|"
+    r"(?i)\b(?:jutro|dzisiaj|dziś|dzis|pojutrze|today|tomorrow|"
     r"poniedział(?:ek|ku)|poniedzial(?:ek|ku)|wtorek|środ(?:a|ę|e)|srod(?:a|e)|"
     r"czwart(?:ek|ku)|piątk(?:ek|u)|piatk(?:ek|u)|sobot(?:a|ę|e)|niedziel(?:a|ę|e)|"
-    r"za\\s+(?:\\d+|jeden|jedna|dwa|dwie|trzy|cztery)\\s+dni|"
-    r"za\\s+tydzień|za\\s+tydzien|w\\s+przyszłym\\s+tygodniu|"
-    r"w\\s+przyszlym\\s+tygodniu)\\b|"
-    r"\\b\\d{1,2}[./-]\\d{1,2}(?:[./-]\\d{2,4})?\\b"
+    r"za\s+(?:\d+|jeden|jedna|dwa|dwie|trzy|cztery)\s+dni|"
+    r"za\s+tydzień|za\s+tydzien|w\s+przyszłym\s+tygodniu|"
+    r"w\s+przyszlym\s+tygodniu)\b|"
+    r"\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b"
 )
 
 
