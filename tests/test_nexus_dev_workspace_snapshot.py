@@ -50,10 +50,13 @@ class NexusDevWorkspaceSnapshotTests(unittest.TestCase):
             source = Path(root) / "source"
             (source / "backend").mkdir(parents=True)
             (source / ".git").mkdir()
+            (source / "secrets").mkdir()
             (source / "backend" / "app.py").write_text("SAFE = True\n", encoding="utf-8")
             (source / ".env").write_text("API_TOKEN=do-not-copy\n", encoding="utf-8")
             (source / ".env.production").write_text("SECRET=do-not-copy\n", encoding="utf-8")
             (source / ".git" / "config").write_text("[remote]\n", encoding="utf-8")
+            (source / "secrets" / "service.json").write_text("SECRET=do-not-copy\n", encoding="utf-8")
+            (source / "client.pem").write_text("PRIVATE KEY\n", encoding="utf-8")
 
             work = ControlledWorkspace.create_temp(source_root=source)
             try:
@@ -61,6 +64,8 @@ class NexusDevWorkspaceSnapshotTests(unittest.TestCase):
                 self.assertFalse((work.root / ".env").exists())
                 self.assertFalse((work.root / ".env.production").exists())
                 self.assertFalse((work.root / ".git").exists())
+                self.assertFalse((work.root / "secrets").exists())
+                self.assertFalse((work.root / "client.pem").exists())
                 self.assertFalse((work.root / "secrets").exists())
                 self.assertFalse((work.root / "client.pem").exists())
             finally:
