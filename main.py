@@ -68,6 +68,15 @@ for _name in (
     "autosave_from_spinners",
     "autosave_profile_fields",
     "save_connection_settings",
+    "on_api_url_changed",
+    "reset_api_url",
+    "flush_settings_save",
+    "settings_back",
+    "_refresh_settings_info",
+    "_confirm_destructive",
+    "confirm_clear_memory",
+    "open_choice_picker",
+    "_clear_memory",
 ):
     setattr(NexusApp, _name, getattr(SettingsActionsMixin, _name))
 

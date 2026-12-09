@@ -9,7 +9,7 @@ from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.lang import Builder
 from kivy.metrics import dp
-from kivy.properties import BooleanProperty, ListProperty, StringProperty
+from kivy.properties import BooleanProperty, ListProperty, ObjectProperty, StringProperty
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.screenmanager import ScreenManager, SlideTransition
 from kivy.uix.widget import Widget
@@ -35,6 +35,7 @@ from nexus_ui.widgets import (
     ChatEntry,
     ChatScreen,
     HistoryScreen,
+    NavScrim,
     SettingsDrawer,
     SettingsScreen,
     SplashScreen,
@@ -62,8 +63,21 @@ class NexusAppBase(SettingsMixin, App):
     c_splash_tint = ListProperty([1, 1, 1, 0.82])
     c_chat_tint = ListProperty([1, 1, 1, 0.55])
 
+    # Vertical gradient (top -> bottom) used by active accent elements.
+    accent_gradient = ObjectProperty(None, allownone=True)
+    accent_gradient_press = ObjectProperty(None, allownone=True)
+    # Lighter lavender -> accent gradient for small icons on black.
+    icon_gradient = ObjectProperty(None, allownone=True)
+    # White = no tint (other themes keep flat colours); light lavender sheen for violet.
+    sheen_color = ListProperty([1, 1, 1, 0])
+
     theme_name = StringProperty(DEFAULT_THEME)
     drawer_open = BooleanProperty(False)
+
+    # Settings screen state (see settings_actions.SettingsActionsMixin).
+    _settings_loading = False
+    _persist_event = None
+    _persist_pending = False
 
     def build(self):
         Window.clearcolor = THEMES[DEFAULT_THEME]["bg"]
@@ -134,12 +148,15 @@ class NexusAppBase(SettingsMixin, App):
         self.sm.current = "splash"
         self.root_layout.add_widget(self.sm)
 
-        self.scrim = Widget(size_hint=(1, 1), opacity=0)
+        self.scrim = NavScrim(size_hint=(1, 1), opacity=0)
         self.scrim.bind(on_touch_down=self._on_scrim_touch)
         self.root_layout.add_widget(self.scrim)
 
-        self.drawer = SettingsDrawer(size_hint=(None, 1), width=dp(300), x=-dp(300), y=0)
+        drawer_w = self._drawer_width()
+        self.drawer = SettingsDrawer(size_hint=(None, 1), width=drawer_w, x=-drawer_w, y=0)
         self.root_layout.add_widget(self.drawer)
+        Window.bind(width=self._on_window_width)
+        Window.bind(on_keyboard=self._on_back_key)
 
         self._sync_chat_header()
         # Startup work is isolated: a failed optional task must not terminate the UI.
@@ -172,6 +189,30 @@ class NexusAppBase(SettingsMixin, App):
         self.chat_screen.chat_title = str(active.get("title") or "Nowa rozmowa")
         model = self.settings.get("preferred_model", "auto")
         self.chat_screen.model_label = str(model)
+        name = str(self.settings.get("assistant_name") or "").strip() or "NEXUS"
+        self.chat_screen.input_hint = "Zapytaj " + name
+        self.chat_screen.model_display = self._model_display_name(model)
+        self.chat_screen.empty = not self.history
+        initial = name[:1].upper() or "N"
+        for target in (getattr(self, "drawer", None), getattr(self, "settings_screen", None)):
+            if target is not None:
+                target.profile_name = name
+                target.profile_initial = initial
+
+    def _model_display_name(self, model) -> str:
+        """Short friendly model name for the pill in the top bar."""
+        model = str(model or "auto")
+        if model == "auto":
+            text = "NEXUS Auto"
+        else:
+            text = model
+            for option in getattr(self, "model_options", []) or []:
+                if option.get("id") == model:
+                    text = str(option.get("label") or model)
+                    break
+            text = text.replace("(zalecany)", "").replace("(niedostępny)", "").strip()
+            text = text.split(" · ")[0].split("/")[-1]
+        return text if len(text) <= 24 else text[:23] + "…"
 
     def _apply_theme_colors(self, key: str) -> None:
         key = normalize_theme(key)
@@ -195,6 +236,16 @@ class NexusAppBase(SettingsMixin, App):
         self.c_splash_tint = list(palette["splash_tint"])
         self.c_chat_tint = list(palette["chat_tint"])
         Window.clearcolor = palette["bg"]
+        from nexus_ui.gradients import shade, vertical_gradient
+
+        top = palette.get("grad_top", shade(palette["accent"], 1.12))
+        bottom = palette.get("grad_bottom", shade(palette["accent"], 0.55))
+        self.accent_gradient = vertical_gradient(top, bottom)
+        self.accent_gradient_press = vertical_gradient(shade(top, 0.82), shade(bottom, 0.82))
+        self.sheen_color = list(palette.get("sheen", (1, 1, 1, 1)))[:3] + [0.30]
+        self.icon_gradient = vertical_gradient(
+            palette.get("accent_line", top), shade(palette["accent"], 1.08)
+        )
 
     def apply_theme(self, key: str, persist: bool = True) -> None:
         key = normalize_theme(key)
@@ -224,6 +275,22 @@ class NexusAppBase(SettingsMixin, App):
         if self.sm.current == "splash":
             self.sm.current = "chat"
 
+    def _on_back_key(self, _window, key, *_args):
+        """Android back button / Esc: close the drawer, leave sub-screens, else exit."""
+        if key != 27:
+            return False
+        if self.drawer_open:
+            self.close_settings_drawer()
+            return True
+        current = self.sm.current
+        if current == "settings":
+            self.settings_back()
+            return True
+        if current == "history":
+            self.go_chat()
+            return True
+        return False
+
     def _on_scrim_touch(self, _widget, touch):
         if self.drawer_open and self.scrim.collide_point(*touch.pos):
             if not self.drawer.collide_point(*touch.pos):
@@ -232,6 +299,7 @@ class NexusAppBase(SettingsMixin, App):
         return False
 
     def go_chat(self) -> None:
+        self._close_drawer_now()
         self.sm.current = "chat"
 
     def go_history(self) -> None:
@@ -239,9 +307,12 @@ class NexusAppBase(SettingsMixin, App):
         self.sm.current = "history"
 
     def go_settings(self) -> None:
+        self._close_drawer_now()
         self._fill_settings_screen()
         if hasattr(self, "rebuild_theme_tiles"):
             self.rebuild_theme_tiles()
+        if hasattr(self, "_refresh_settings_info"):
+            self._refresh_settings_info()
         self.sm.current = "settings"
 
     def render_history(self) -> None:
@@ -250,15 +321,14 @@ class NexusAppBase(SettingsMixin, App):
         self._sync_chat_header()
         container = self.chat_screen.ids.messages
         container.clear_widgets()
-        if not self.history:
-            self.add_bubble("Cześć! Jestem NEXUS. Napisz, w czym mogę pomóc.", "assistant")
-        else:
-            for item in self.history[-100:]:
-                self.add_bubble(item["content"], item["role"])
+        # An empty conversation shows the centred "Witaj ponownie" state instead of a message.
+        for item in self.history[-100:]:
+            self.add_bubble(item["content"], item["role"])
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
     def add_bubble(self, text: str, role: str) -> None:
         entry = ChatEntry(content=str(text), role=role, size_hint_x=1)
+        self.chat_screen.empty = False
         if role == "assistant":
             for index in range(len(self.history) - 1, -1, -1):
                 item = self.history[index]

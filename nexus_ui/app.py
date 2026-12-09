@@ -270,6 +270,11 @@ class NexusApp(NexusAppBase):
         self.chat_screen.status_text = message
         self._unlock_send()
 
+    def copy_text(self, text: str) -> None:
+        """Copy-icon under a NEXUS answer."""
+        Clipboard.copy(str(text or ""))
+        self.chat_screen.status_text = "Skopiowano odpowiedź"
+
     def copy_last_assistant(self) -> None:
         for item in reversed(self.history):
             if item.get("role") == "assistant":
@@ -464,40 +469,10 @@ class NexusApp(NexusAppBase):
         popup.open()
 
     def _fill_settings_screen(self) -> None:
-        ids = self.settings_screen.ids
-        if "assistant_name" not in ids:
-            return
-        ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
-        ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
-        ids.custom_instructions.text = self.settings.get("custom_instructions", "")
-        ids.theme_select.text = "NEXUS RED" if self.settings.get("theme", "mint") == "mint" else self.settings.get("theme", "mint").upper()
-        length_map = {
-            "short": "Krótka odpowiedź",
-            "balanced": "Zwykła długość",
-            "detailed": "Szczegółowa odpowiedź",
-        }
-        ids.response_length.text = length_map.get(
-            self.settings.get("response_length", "balanced"), "Zwykła długość"
-        )
-        think_map = {
-            "fast": "Tryb szybki",
-            "standard": "Tryb zwykły",
-            "deep": "Tryb intensywny",
-        }
-        if "thinking_mode" in ids:
-            ids.thinking_mode.text = think_map.get(
-                self.settings.get("thinking_mode", "standard"), "Tryb zwykły"
-            )
-        if "multi_brain" in ids:
-            ids.multi_brain.text = (
-                "Włączone" if self.settings.get("multi_brain") else "Wyłączone"
-            )
-        ids.model_select.values = tuple(item["label"] for item in self.model_options)
-        selected = self.settings.get("preferred_model", "auto")
-        ids.model_select.text = next(
-            (item["label"] for item in self.model_options if item["id"] == selected),
-            self.model_options[0]["label"],
-        )
+        # Same implementation as the one main.py installs (single source of truth).
+        from nexus_ui.runtime_fixes import RuntimeFixesMixin
+
+        RuntimeFixesMixin._fill_settings_screen(self)
 
     def save_settings_screen(self) -> None:
         ids = self.settings_screen.ids
@@ -506,8 +481,6 @@ class NexusApp(NexusAppBase):
             self.popup("HTTPS", "Adres musi zaczynać się od https://")
             return
         from nexus_ui.storage import is_valid_backend_url
-        from nexus_ui.themes import label_to_key
-
         if not is_valid_backend_url(url):
             self.popup("Adres", "Nieprawidłowy adres HTTPS.")
             return
@@ -534,10 +507,9 @@ class NexusApp(NexusAppBase):
                 }.get(ids.response_length.text, "balanced"),
                 "thinking_mode": think,
                 "multi_brain": multi,
-                "theme": label_to_key(ids.theme_select.text),
             }
         )
-        self.apply_theme(self.settings["theme"], persist=True)
+        self.apply_theme(self.settings.get("theme"), persist=True)
         self._sync_chat_header()
         self.chat_screen.status_text = "Ustawienia zapisane"
         self.go_chat()
@@ -551,6 +523,7 @@ class NexusApp(NexusAppBase):
         scroll.add_widget(list_box)
         content.add_widget(scroll)
         popup = Factory.NexusPopup(title="Pamięć NEXUS", content=content, size_hint=(0.92, 0.75))
+        popup.bind(on_dismiss=lambda *_: self._refresh_settings_info())
 
         def refresh():
             list_box.clear_widgets()
@@ -619,25 +592,34 @@ class NexusApp(NexusAppBase):
         popup.open()
 
     def confirm_clear_history(self) -> None:
-        content = BoxLayout(orientation="vertical", padding=12, spacing=12)
-        content.add_widget(Label(text="Wyczyścić aktywną rozmowę?"))
-        actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-        popup = Factory.NexusPopup(title="Potwierdź", content=content, size_hint=(0.85, 0.3))
-        yes = Factory.NexusButton(text="Usuń")
-        no = Factory.NexusButton(text="Anuluj")
-        actions.add_widget(yes)
-        actions.add_widget(no)
-        content.add_widget(actions)
-        yes.bind(on_release=lambda *_: self._clear_history(popup))
-        no.bind(on_release=popup.dismiss)
-        popup.open()
+        self._confirm_destructive(
+            "Wyczyścić rozmowę?",
+            "Wszystkie wiadomości w aktywnej rozmowie zostaną usunięte. "
+            "Tej operacji nie można cofnąć.",
+            "Usuń rozmowę",
+            lambda: self._clear_history(None),
+        )
 
     def _clear_history(self, popup) -> None:
         self.history = []
         self.persist()
         self.render_history()
-        popup.dismiss()
+        if popup is not None:
+            popup.dismiss()
         self.chat_screen.status_text = "Rozmowa wyczyszczona"
 
     def popup(self, title: str, message: str) -> None:
-        Factory.NexusPopup(title=title, content=Label(text=message), size_hint=(0.85, 0.3)).open()
+        content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(14))
+        label = Label(
+            text=message, color=self.c_text, font_size="14sp", halign="center", valign="middle"
+        )
+        label.bind(size=lambda w, s: setattr(w, "text_size", (s[0], None)))
+        content.add_widget(label)
+        popup = Factory.NexusPopup(
+            title=title, content=content, size_hint=(0.88, None), height=dp(220)
+        )
+        ok = Factory.SettingsButton(text="OK")
+        ok.primary = True  # KV-declared property: set after init
+        ok.bind(on_release=popup.dismiss)
+        content.add_widget(ok)
+        popup.open()
