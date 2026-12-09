@@ -204,5 +204,51 @@ class NexusFromEnvTests(unittest.TestCase):
                 NexusCore.from_env()
 
 
+    def test_from_env_reports_skipped_providers_without_exposing_secrets(self):
+        models = [
+            {
+                "name": "groq-valid",
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key_env": "GROQ_API_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+            },
+            {
+                "name": "bad-provider",
+                "base_url": "http://example.invalid/v1",
+                "api_key_env": "BROKEN_PROVIDER_KEY",
+                "model": "not-allowed",
+                "free_tier_only": True,
+            },
+            {
+                "name": "missing-key",
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key_env": "MISSING_PROVIDER_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+            },
+        ]
+        secret_marker = "DO_NOT_LEAK_THIS_SECRET"
+        with patch.dict(
+            os.environ,
+            {
+                "NEXUS_FREE_MODELS": json.dumps(models),
+                "GROQ_API_KEY": "test-key",
+                "BROKEN_PROVIDER_KEY": secret_marker,
+                "MISSING_PROVIDER_KEY": "",
+            },
+            clear=False,
+        ):
+            core = NexusCore.from_env()
+
+        self.assertEqual([provider.name for provider in core.providers], ["groq-valid"])
+        self.assertEqual(len(core.config_warnings), 2)
+        warning_text = json.dumps(core.config_warnings)
+        self.assertIn("bad-provider", warning_text)
+        self.assertIn("missing-key", warning_text)
+        self.assertNotIn(secret_marker, warning_text)
+        self.assertNotIn("test-key", warning_text)
+
+
 if __name__ == "__main__":
     unittest.main()
