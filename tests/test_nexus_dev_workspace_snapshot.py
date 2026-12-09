@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nexus_dev.sandbox import ControlledWorkspace
+from nexus_dev.errors import WorkspaceViolation\nfrom nexus_dev.sandbox import ControlledWorkspace
 
 
 def test_create_temp_copies_project_context_and_existing_file_baseline(tmp_path):
