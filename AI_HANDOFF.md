@@ -40,8 +40,8 @@ Format wpisu:
 
 - **Zadanie:** Kontynuacja naprawy błędów NEXUS na linii 0.4.0 (stacked after collaboration system).
 - **Branch:** `cursor/further-bugfixes-82bf` (based on `ai/collaboration-system-2026-12-09`)
-- **Commit SHA:** (pending push)
-- **Zmienione pliki:** phone/android_intents.py, backend/tools/intent_router.py, backend/tools/currency.py, scripts/ai_audit_changes.py, tests/test_client_everyday.py, tests/test_everyday_tools.py, nexus_ai_phone_build.zip, AI_HANDOFF.md
+- **Commit SHA:** `51b61502202cb999beb0f12607cbcd51ea14b937`
+- **Zmienione pliki:** phone/android_intents.py, backend/tools/intent_router.py, backend/tools/currency.py, scripts/ai_audit_changes.py, tests/test_client_everyday.py, tests/test_everyday_tools.py, nexus_ai_phone_build.zip, .gitignore, AI_HANDOFF.md
 - **Opis zmian:** Relative „za N minut/godzin” reminders now become Android timers instead of wrong clock alarms; ASCII `m3` unit tokens parse in the intent router; Polish genitive currency aliases (dolara/funta/…); audit script no longer floods on lowercase `todo` / markdown status text.
 - **Naprawione błędy:**
   1. `przypomnij mi za 10 minut` / `alarm za 15 minut` incorrectly set alarms at 10:00 / 15:00.
