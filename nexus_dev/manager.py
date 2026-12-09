@@ -420,6 +420,7 @@ class DevEngine:
         pozostają dostępne.
         """
         diag = self.collector.collect()
+        isolation = TestEngine(self.workspace, timeout=self.test_timeout).isolation_status()
         return {
             "workspace": "(redacted)",
             "branch": diag.current_branch,
@@ -427,6 +428,14 @@ class DevEngine:
             "git_available": diag.git_available,
             "model_available": self.gateway.available,
             "syntax_ok": diag.syntax_ok,
+            "test_execution_ready": bool(isolation.get("available")),
+            "test_isolation": isolation,
+            "repair_capabilities": {
+                "diagnostics": True,
+                "repair_planning": bool(self.gateway.available),
+                "workspace_changes_require_approval": True,
+                "production_changes": False,
+            },
             "pending_approvals": self.approvals.list_pending(),
             "applied_changes": sorted(self._applied.keys()),
             "modules": [
