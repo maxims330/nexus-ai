@@ -145,7 +145,7 @@ class SettingsMixin:
         from kivy.factory import Factory
         from kivy.uix.boxlayout import BoxLayout
 
-        from nexus_ui.sheets import open_sheet
+        from nexus_ui.sheets import open_menu
 
         cid = row.conv_id
 
@@ -153,14 +153,12 @@ class SettingsMixin:
             self.conversations.toggle_pin(cid)
             self.refresh_drawer_list()
 
-        open_sheet(
+        open_menu(
             self,
-            row.title[:40],
-            actions=(
-                ("Zmień nazwę", lambda: self._rename_conversation_dialog(cid, row.title), "secondary"),
-                ("Odepnij" if row.pinned else "Przypnij", pin, "secondary"),
-                ("Usuń", lambda: self._confirm_delete_conversation(cid, row.title), "danger"),
-                ("Anuluj", None, "secondary"),
+            (
+                ("rename", "Zmień nazwę", lambda: self._rename_conversation_dialog(cid, row.title), False),
+                ("pin", "Odepnij" if row.pinned else "Przypnij", pin, False),
+                ("trash", "Usuń", lambda: self._confirm_delete_conversation(cid, row.title), True),
             ),
         )
 
@@ -168,7 +166,9 @@ class SettingsMixin:
         from kivy.factory import Factory
         from kivy.uix.boxlayout import BoxLayout
 
-        from nexus_ui.sheets import fit_popup_to_content, sheet_content, sheet_width
+        from nexus_ui.sheets import (
+            action_bar, fit_popup_to_content, sheet_button, sheet_content, sheet_width,
+        )
 
         content = sheet_content()
         field = Factory.NexusField(text=current, multiline=False, size_hint_y=None, height=dp(48))
@@ -187,15 +187,11 @@ class SettingsMixin:
                 self.refresh_drawer_list()
             popup.dismiss()
 
-        buttons = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(10))
-        cancel = Factory.SheetButton(text="Anuluj")
+        cancel = sheet_button("Anuluj", "secondary")
         cancel.bind(on_release=lambda *_: popup.dismiss())
-        ok = Factory.SheetButton(text="Zapisz")
-        ok.kind = "primary"
+        ok = sheet_button("Zapisz", "primary")
         ok.bind(on_release=save)
-        buttons.add_widget(cancel)
-        buttons.add_widget(ok)
-        content.add_widget(buttons)
+        content.add_widget(action_bar([cancel, ok]))
         fit_popup_to_content(popup, content)
         popup.open()
         Clock.schedule_once(lambda _dt: setattr(field, "focus", True), 0.2)
