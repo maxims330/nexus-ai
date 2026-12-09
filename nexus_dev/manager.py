@@ -226,7 +226,7 @@ class DevEngine:
             raise DevEngineError("Walidacja nie przeszła: " + "; ".join(report_obj.errors))
 
         with self._lock:
-            work = ControlledWorkspace.create_temp(prefix="nexus-dev-{}".format(change_id[:8]) + "-")
+            work = ControlledWorkspace.create_temp(\n                prefix="nexus-dev-{}".format(change_id[:8]) + "-",\n                source_root=self.workspace,\n            )
             try:
                 snapshot = work.snapshot(files.keys())
                 applied_paths = []
