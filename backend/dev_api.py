@@ -1,9 +1,9 @@
 """Zabezpieczone endpointy /dev/* dla silnika NEXUS DEV.
 
-Wszystkie endpointy w tym module są chronione przez middleware
-`enforce_client_auth` w `backend/app.py`, które obejmuje prefiks /dev/.
-Moduł nie implementuje własnej autoryzacji celowo: jedno źródło prawdy
-jest bezpieczniejsze niż dwa, które mogą się rozjechać.
+Wszystkie endpointy w tym module są chronione zależnościami routera:
+`enforce_rate_limit` oraz `enforce_api_key` z `backend/security.py`.
+Nie polegamy na nieistniejącym middleware ani na domyślnych ustawieniach
+reverse proxy. Jedno źródło prawdy chroni cały prefiks /dev/.
 
 Zasady, których ten moduł pilnuje:
 * token zatwierdzenia jest wymagany do zastosowania zmiany,
@@ -146,7 +146,7 @@ def dev_status(request: Request) -> dict[str, Any]:
     engine = get_engine()
     status = engine.status()
     status["auth_enforced"] = True
-    status["protected_by"] = "enforce_client_auth (prefix /dev/)"
+    status["protected_by"] = "router dependencies: enforce_rate_limit + enforce_api_key"
     return status
 
 
