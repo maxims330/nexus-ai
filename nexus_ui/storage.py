@@ -86,3 +86,53 @@ def sanitize_memory(raw) -> list[str]:
         if isinstance(item, str) and item.strip():
             items.append(item.strip()[:500])
     return items[:50]
+
+
+def legacy_pinned_facts(settings: dict, pinned_file: Path) -> list[str]:
+    """One-time import of "pinned facts" from Nexus <= 0.3.5 into the memory list.
+
+    The old client kept them as a text blob in settings["pinned_facts"] (and a
+    mirror file pinned_facts.json). Returns [] when there is nothing to import.
+    """
+    text = ""
+    if isinstance(settings, dict):
+        value = settings.get("pinned_facts")
+        if isinstance(value, str):
+            text = value
+        elif isinstance(value, list):
+            text = "\n".join(str(x) for x in value)
+    if not text.strip():
+        try:
+
+            raw = json.loads(Path(pinned_file).read_text(encoding="utf-8"))
+            if isinstance(raw, str):
+                text = raw
+            elif isinstance(raw, list):
+                text = "\n".join(str(x) for x in raw)
+        except (OSError, ValueError, TypeError):
+            text = ""
+    lines = []
+    for line in text.splitlines():
+        item = line.strip().lstrip("-*•").strip()
+        if item and item not in lines:
+            lines.append(item[:500])
+    return lines[:50]
+
+
+# Nexus <= 0.3.5 stored response_length with Polish labels; the new UI/backend use
+# short / balanced / detailed.
+_LEGACY_RESPONSE_LENGTH = {
+    "krótka": "short",
+    "krotka": "short",
+    "normalna": "balanced",
+    "szczegółowa": "detailed",
+    "szczegolowa": "detailed",
+}
+
+
+def normalize_response_length(value) -> str:
+    text = str(value or "").strip()
+    lowered = text.lower()
+    if lowered in ("short", "balanced", "detailed"):
+        return lowered
+    return _LEGACY_RESPONSE_LENGTH.get(lowered, "balanced")

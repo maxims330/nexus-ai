@@ -22,6 +22,8 @@ from nexus_ui.storage import (
     is_valid_backend_url,
     load_json,
     sanitize_history,
+    legacy_pinned_facts,
+    normalize_response_length,
     sanitize_memory,
     save_json,
 )
@@ -95,6 +97,9 @@ class NexusAppBase(SettingsMixin, App):
             self.icon = str(icon)
 
         self.settings = load_json(self.settings_path, DEFAULT_SETTINGS)
+        self.settings["response_length"] = normalize_response_length(
+            self.settings.get("response_length")
+        )
         url = str(self.settings.get("api_url") or "").strip()
         if not is_valid_backend_url(url):
             self.settings["api_url"] = DEFAULT_SETTINGS["api_url"]
@@ -110,7 +115,19 @@ class NexusAppBase(SettingsMixin, App):
             active = self.conversations.active()
 
         self.history = list(active.get("messages") or [])
+        # Carry over the conversation that was open in Nexus <= 0.3.5.
+        legacy_active = str(self.settings.get("active_conversation_id") or "").strip()
+        if legacy_active and legacy_active != self.conversations.active_id:
+            if self.conversations.set_active(legacy_active) is not None:
+                active = self.conversations.active()
+                self.history = list(active.get("messages") or [])
+
         self.memory = sanitize_memory(load_json(self.memory_path, []))
+        if not self.memory:
+            migrated_memory = legacy_pinned_facts(self.settings, data_dir / "pinned_facts.json")
+            if migrated_memory:
+                self.memory = migrated_memory
+                save_json(self.memory_path, self.memory)
         self.pending_attachments: list[dict] = []
         self.model_options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
         self.model_display_to_id = {self.model_options[0]["label"]: "auto"}

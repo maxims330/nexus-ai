@@ -6,6 +6,7 @@ No server-side session is assumed.
 
 from __future__ import annotations
 
+import json
 import time
 import uuid
 from pathlib import Path
@@ -22,6 +23,27 @@ def _new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+
+def _read_raw(path: Path):
+    """Read JSON without load_json's type coercion (a legacy list must survive)."""
+
+    try:
+        with Path(path).open("r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _backup_legacy(path: Path) -> None:
+    """Copy the legacy conversations file once; never overwrite an existing backup."""
+    backup = Path(path).with_name("conversations.legacy-0.3.5.json")
+    try:
+        if Path(path).is_file() and not backup.exists():
+            backup.write_bytes(Path(path).read_bytes())
+    except OSError:
+        pass
+
+
 def default_title_from_messages(messages: list[dict]) -> str:
     for item in messages:
         if item.get("role") == "user" and isinstance(item.get("content"), str):
@@ -36,7 +58,13 @@ class ConversationStore:
 
     def __init__(self, path: Path):
         self.path = path
-        raw = load_json(path, {"active_id": None, "items": []})
+        raw = _read_raw(path)
+        if isinstance(raw, list):
+            # Nexus <= 0.3.5 (main, phone client) stored conversations.json as a
+            # plain LIST of conversations. Convert it to the current dict format
+            # and keep the original file untouched as a backup.
+            _backup_legacy(path)
+            raw = {"active_id": None, "items": raw}
         if not isinstance(raw, dict):
             raw = {"active_id": None, "items": []}
         items = raw.get("items") or []
