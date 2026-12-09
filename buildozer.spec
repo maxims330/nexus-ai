@@ -19,6 +19,10 @@ android.api = 35
 android.minapi = 24
 android.archs = arm64-v8a
 android.accept_sdk_license = True
+# Buildozer 1.6 stringifies 38.0.0-rc1 as 38.0.0rc1, which sdkmanager rejects
+# ("Failed to find package build-tools;38.0.0rc1" -> "Aidl not found").
+# CI preinstalls build-tools;35.0.0 and this flag skips that RC upgrade (same as main).
+android.skip_update = True
 
 p4a.branch = develop
 

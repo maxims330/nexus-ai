@@ -51,6 +51,39 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install pinned stable Android SDK packages
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:?ANDROID_HOME is not set}"
+          SDKMANAGER="$(command -v sdkmanager)"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+          # Keep only stable 35.0.0 so Buildozer cannot pick an RC aidl path.
+          if [ -d "$SDK_ROOT/build-tools" ]; then
+            find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d ! -name '35.0.0' -exec rm -rf {} +
+          fi
+          test -x "$SDK_ROOT/build-tools/35.0.0/aidl"
+          "$SDK_ROOT/build-tools/35.0.0/aidl" || test "$?" -eq 1
+
+          # Buildozer 1.6.0 still probes ~/.buildozer/.../android-sdk by default.
+          BUILDOZER_SDK="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$(dirname "$BUILDOZER_SDK")"
+          ln -sfn "$SDK_ROOT" "$BUILDOZER_SDK"
+          mkdir -p "$BUILDOZER_SDK/tools/bin"
+          ln -sfn "$SDKMANAGER" "$BUILDOZER_SDK/tools/bin/sdkmanager"
+          test -x "$BUILDOZER_SDK/tools/bin/sdkmanager"
+          test -x "$BUILDOZER_SDK/build-tools/35.0.0/aidl"
+          test ! -e "$BUILDOZER_SDK/build-tools/38.0.0-rc1"
+          echo "Buildozer SDK path: $BUILDOZER_SDK -> $(readlink -f "$BUILDOZER_SDK")"
+
       - name: Verify repository source
         run: |
           test -f main.py
