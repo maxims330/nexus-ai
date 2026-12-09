@@ -89,7 +89,7 @@ class RuntimeFixesMixin:
         self._refresh_settings_info()
 
     def open_plus_menu(self) -> None:
-        from nexus_ui.sheets import open_sheet
+        from nexus_ui.sheets import open_menu
 
         def on_picked(items):
             # Only keep items that have a path/uri from the system picker.
@@ -115,13 +115,11 @@ class RuntimeFixesMixin:
             if pick_files(on_picked, images_only=False) == "failed":
                 self.popup("Pliki", "Nie można otworzyć wyboru plików na tym urządzeniu.")
 
-        open_sheet(
+        open_menu(
             self,
-            "Dodaj załącznik",
-            actions=(
-                ("Zdjęcie z urządzenia", pick_image, "primary"),
-                ("Dokument lub plik", pick_any, "secondary"),
-                ("Anuluj", None, "secondary"),
+            (
+                ("image", "Zdjęcie z urządzenia", pick_image, False),
+                ("note", "Dokument lub plik", pick_any, False),
             ),
         )
 

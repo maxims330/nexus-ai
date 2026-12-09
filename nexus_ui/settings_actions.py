@@ -204,11 +204,12 @@ class SettingsActionsMixin:
                 self.save_connection_settings()
                 self.go_chat()
 
-            actions = []
+            actions = [
+                ("Zostań w ustawieniach", None, "secondary"),
+                ("Odrzuć zmiany i wróć", discard, "danger"),
+            ]
             if valid:
                 actions.append(("Zapisz i wróć", save, "primary"))
-            actions.append(("Odrzuć zmiany i wróć", discard, "secondary"))
-            actions.append(("Zostań w ustawieniach", None, "secondary"))
             open_sheet(
                 self,
                 "Niezapisane zmiany",
@@ -229,10 +230,9 @@ class SettingsActionsMixin:
             self,
             title,
             message=message,
-            title_color=(0.95, 0.27, 0.32, 1),
             actions=(
-                (confirm_text, on_confirm, "danger"),
                 ("Anuluj", None, "secondary"),
+                (confirm_text, on_confirm, "danger"),
             ),
         )
 
