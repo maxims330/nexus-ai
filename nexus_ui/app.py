@@ -176,6 +176,21 @@ class NexusApp(NexusAppBase):
             daemon=True,
         ).start()
 
+    def _capture_memory_background(self, message: str) -> None:
+        """Save explicit and clearly stable user facts locally, without blocking chat."""
+        try:
+            saved = self.memory_store.capture_user_message(message)
+            if saved:
+                Clock.schedule_once(lambda _dt: self._after_memory_capture(), 0)
+        except Exception:
+            import logging
+            logging.getLogger("NEXUS.memory").exception("Background memory capture failed")
+
+    def _after_memory_capture(self) -> None:
+        self.refresh_memory_cache()
+        self.persist()
+        self._refresh_settings_info()
+
     def _unlock_send(self) -> None:
         self.request_in_progress = False
         send_btn = self.chat_screen.ids.get("send_btn")
