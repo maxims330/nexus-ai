@@ -94,7 +94,7 @@ class FakeCore:
         self.calls = []
 
     async def answer(self, question, *, context="", instructions="", quality="fast"):
-        self.calls.append({"question": question, "instructions": instructions})
+        self.calls.append({"question": question, "instructions": instructions, "context": context})
         return {"answer": "Cześć! Co tam?", "models_used": ["fake"], "model_answers": [], "synthesis_model": None, "errors": []}
 
 
@@ -128,7 +128,7 @@ class GreetingReachesModelWithStyleTests(unittest.TestCase):
             response = self.client.post(
                 "/chat",
                 json={
-                    "message": "hej",
+                    "message": "heh",
                     "memory": ["Projekt NEXUS ma trwałą pamięć SQLite."],
                     "conversation_context": "Użytkownik wcześniej zdecydował o lokalnej pamięci.",
                 },
