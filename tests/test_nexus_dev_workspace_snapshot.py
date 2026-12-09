@@ -89,7 +89,11 @@ class NexusDevWorkspaceSnapshotTests(unittest.TestCase):
             (source / "a.py").write_text("A = 1\n", encoding="utf-8")
             (source / "b.py").write_text("B = 2\n", encoding="utf-8")
             temp_workspace = Path(root) / "work"
-            with patch("nexus_dev.sandbox.tempfile.mkdtemp", return_value=str(temp_workspace)):
+            def make_temp(prefix):
+                temp_workspace.mkdir()
+                return str(temp_workspace)
+
+            with patch("nexus_dev.sandbox.tempfile.mkdtemp", side_effect=make_temp):
                 with self.assertRaisesRegex(WorkspaceViolation, "limity"):
                     ControlledWorkspace.create_temp(source_root=source, max_files=1)
             self.assertFalse(temp_workspace.exists())
