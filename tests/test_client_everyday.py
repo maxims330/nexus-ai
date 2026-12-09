@@ -46,6 +46,15 @@ class AndroidIntentParseTests(unittest.TestCase):
         timer = parse_timer_message("minutnik 10 minut")
         self.assertEqual(timer[0], 600)
 
+    def test_narrative_alarm_mentions_do_not_open_alarm_clock(self):
+        for phrase in (
+            "opowiedz o alarmie o 5",
+            "jaki error przy ustawianiu alarmu o 9?",
+            "nie działa budzik o 7:00",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(parse_alarm_message(phrase))
+
     def test_date_qualified_alarms_are_rejected_instead_of_set_for_nearest_time(self):
         for phrase in (
             "przypomnij mi jutro o 8",

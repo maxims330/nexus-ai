@@ -92,7 +92,7 @@ class ModelGateway:
             result = await self._core.answer(
                 safe_prompt,
                 instructions=instructions,
-                preferred_model="auto",
+                quality="fast",
             )
         except Exception as exc:  # provider failure, rate limit, timeout
             return ModelResult(

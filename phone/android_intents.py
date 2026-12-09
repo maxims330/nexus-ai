@@ -51,9 +51,23 @@ def _is_android() -> bool:
         return False
 
 
+_ALARM_COMMAND_RE = re.compile(
+    r"(?i)^\s*(?:"
+    r"przypomnij(?:\s+mi)?\b|"
+    r"ustaw\s+alarm\b|"
+    r"budzik\b|"
+    r"przypomnienie\b|"
+    r"alarm\b"
+    r")"
+)
+
+
 def _is_remind_verb(text: str) -> bool:
-    lower = (text or "").casefold()
-    return any(token in lower for token in ("przypomnij", "alarm", "budzik", "przypomnienie"))
+    """True for command-shaped reminders — not narrative mentions of 'alarm'."""
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    return bool(_ALARM_COMMAND_RE.match(raw))
 
 
 def _relative_delay_seconds(text: str) -> Optional[int]:

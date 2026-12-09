@@ -71,7 +71,8 @@ async def generate_patch_for_plan(plan: dict, diagnostics: dict, core=None) -> O
             f"Plan: {plan.get('message_excerpt', '')}\n"
             f"Diagnostyka i kontekst kodu: {str(diagnostics)[:18000]}"
         )
-        result = await core.answer(prompt, preferred_model="auto")
+        # NexusCore.answer accepts quality=, not preferred_model=.
+        result = await core.answer(prompt, quality="fast")
         text = (result.get("answer") or result.get("reply") or "") if isinstance(result, dict) else str(result)
         ok, _ = validate_unified_diff(text)
         return text if ok else None
@@ -93,7 +94,7 @@ async def diagnose_plan(plan: dict, diagnostics: dict, core=None) -> str:
             f"Zgłoszenie: {plan.get('message_excerpt', '')}\n"
             f"Diagnostyka: {str(diagnostics)[:18000]}"
         )
-        result = await core.answer(prompt, preferred_model="auto")
+        result = await core.answer(prompt, quality="fast")
         report = (result.get("answer") or result.get("reply") or "") if isinstance(result, dict) else str(result)
         report = report.strip()
         return report[:2200] if report else "Model nie zwrócił raportu diagnostycznego."

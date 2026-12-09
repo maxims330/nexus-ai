@@ -16,9 +16,13 @@ class GhostHandTests(unittest.TestCase):
     def test_detects_polish_repair_request(self):
         self.assertTrue(self.ctrl.is_repair_request("NEXUS, napraw błąd w czacie"))
         self.assertTrue(self.ctrl.is_repair_request("napraw to"))
+        self.assertTrue(self.ctrl.is_repair_request("ghost hand: crash na starcie"))
 
     def test_ignores_normal_message(self):
         self.assertFalse(self.ctrl.is_repair_request("Cześć, jak się masz?"))
+        self.assertFalse(self.ctrl.is_repair_request("Jaki error code oznacza timeout?"))
+        self.assertFalse(self.ctrl.is_repair_request("nie działa wifi"))
+        self.assertFalse(self.ctrl.is_repair_request("mam bug w głowie"))
 
     def test_collect_diagnostics_returns_real_data(self):
         diag = self.ctrl.collect_diagnostics(logs="Traceback example")

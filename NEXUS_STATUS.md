@@ -36,7 +36,9 @@
 ## Security note (2026-12-09 audit)
 
 - Host `subprocess` is **not** security isolation. `/dev/tests` stays **BLOCKED** until a real container/sandbox runner is registered.
-- Live `nexus-ai-backend-042` may still report old `test_execution_ready=true` until redeployed onto this branch — no production deploy was done in the audit.
+- `/dev/*` is **fail-closed** without `NEXUS_DEV_API_KEY` (+ header `X-Nexus-Dev-Key`). Chat may stay open without `NEXUS_API_KEY`.
+- Ghost Hand diagnose uses `quality=` (fixed TypeError from invalid `preferred_model`).
+- Live `nexus-ai-backend-042` may still report old behaviour until redeployed — no production deploy was done.
 
 ## Next steps
 

@@ -118,9 +118,9 @@ except Exception:  # pragma: no cover - regex/import failure must not brick APK
         return text or ""
 
 try:
-    from safe_json import atomic_write_json, load_json_file
+    from safe_json import atomic_write_json, atomic_write_text, load_json_file
 except ImportError:  # pragma: no cover - repo layout vs APK flat layout
-    from phone.safe_json import atomic_write_json, load_json_file
+    from phone.safe_json import atomic_write_json, atomic_write_text, load_json_file
 
 
 def _resolve_app_dir():
@@ -1982,10 +1982,26 @@ class NexusApp(App):
     def _save_draft(self, text):
         try:
             if text.strip():
-                DRAFT_FILE.write_text(text[:4000], encoding="utf-8")
+                atomic_write_text(DRAFT_FILE, text[:4000])
             elif DRAFT_FILE.is_file():
                 DRAFT_FILE.unlink()
         except OSError:
+            pass
+
+    def on_pause(self):
+        # Persist unsent composer text when the app backgrounds.
+        try:
+            field = self.chat_screen.ids.message_input
+            self._save_draft(field.text or "")
+        except Exception:
+            pass
+        return True
+
+    def on_stop(self):
+        try:
+            field = self.chat_screen.ids.message_input
+            self._save_draft(field.text or "")
+        except Exception:
             pass
 
     def _record_passport(self, *, path, provenance, latency_ms, message_preview):
@@ -2893,9 +2909,9 @@ class NexusApp(App):
             self._settings_load_error = None
         self.persist()
         try:
-            PINNED_FACTS_FILE.write_text(
+            atomic_write_text(
+                PINNED_FACTS_FILE,
                 json.dumps(self.settings.get("pinned_facts") or "", ensure_ascii=False),
-                encoding="utf-8",
             )
         except OSError:
             pass
@@ -3326,6 +3342,8 @@ class NexusApp(App):
             return
         self.request_in_progress = True
         self._cancel_event.clear()
+        self._request_generation = int(getattr(self, "_request_generation", 0) or 0) + 1
+        generation = self._request_generation
         self._set_cancel_enabled(True)
         self.chat_screen.status_text = "Ghost Hand…"
         session_id = getattr(self, "_ghost_session_id", None)
@@ -3348,8 +3366,13 @@ class NexusApp(App):
                     timeout=120,
                     allow_redirects=False,
                 )
-                if self._cancel_event.is_set():
-                    Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
+                if self._cancel_event.is_set() or self._request_stale(generation):
+                    Clock.schedule_once(
+                        lambda _dt: self._show_error(
+                            "Anulowano", generation=generation
+                        ),
+                        0,
+                    )
                     return
                 if response.status_code == 503:
                     # Engine off on this backend — continue as a normal chat turn.
@@ -3368,7 +3391,7 @@ class NexusApp(App):
                         detail = (response.text or detail)[:200]
                     Clock.schedule_once(
                         lambda _dt, d=detail: self._show_error(
-                            "Ghost Hand: {}".format(d)
+                            "Ghost Hand: {}".format(d), generation=generation
                         ),
                         0,
                     )
@@ -3380,11 +3403,14 @@ class NexusApp(App):
                     or str(data)
                 )
                 self._last_provenance = "via ghost-hand"
-                Clock.schedule_once(lambda _dt, r=reply: self._show_reply(r), 0)
+                Clock.schedule_once(
+                    lambda _dt, r=reply: self._show_reply(r, generation=generation),
+                    0,
+                )
             except Exception as exc:
                 Clock.schedule_once(
                     lambda _dt, e=str(exc): self._show_error(
-                        "Ghost Hand: {}".format(e)
+                        "Ghost Hand: {}".format(e), generation=generation
                     ),
                     0,
                 )

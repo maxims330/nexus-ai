@@ -146,6 +146,9 @@ Dla zmian w phone: sprawdź `scripts/sync_phone_zip.py` i ewentualnie build-apk 
 | Ghost Hand (plan→confirm→worktree; publish optional) | IMPLEMENTED (needs NEXUS_GHOST_WORKSPACE) |
 | Live Render sandbox execution | BLOCKED |
 | Host subprocess as “isolated” `/dev/tests` | FIXED fail-closed (0.4.3 audit) — registration rejected |
+| `/dev` without `NEXUS_DEV_API_KEY` | FIXED fail-closed (404) |
+| Ghost Hand `preferred_model` TypeError | FIXED (`quality=fast`) |
+| Full autonomous repair + Render Sandboxes | BLOCKED |
 | Emulator full UI smoke in CI | PARTIALLY TESTED / NOT IMPLEMENTED (brak boot w standard CI) |
 | APK build | IMPLEMENTED (workflow) |
 

@@ -80,29 +80,20 @@ class GhostHandController:
         )
 
     def is_repair_request(self, message: str) -> bool:
-        text = (message or "").lower()
-        repair_command = re.search(
-            r"(?:^|[.!?]\s*)(?:(?:proszę|prosze)\s+)?napraw(?:ić|ic)?\b"
-            r"|(?:chcę żebyś|chce zebys)\s+napraw(?:ił|ila|ić|ic)\b",
-            text,
-        )
-        triggers = (
-            "napraw błąd",
-            "ghost hand",
-            "fix the error",
-            "fix bug",
-            "napraw to",
-            "mam błąd",
-            "mam blad",
-            "nie działa",
-            "nie dziala",
-            "crash",
-            "wywala",
-            "bug",
-            "error",
-            "raport diagnostyczny",
-        )
-        return bool(repair_command) or any(t in text for t in triggers)
+        """True only for explicit repair commands — not narrative Q&A.
+
+        Bare words like ``bug`` / ``error`` / ``nie działa`` caused false
+        positives on ordinary chat (e.g. "jaki error code…"). Align with the
+        phone client gate: ``ghost hand`` or a ``napraw…`` / ``fix …`` command.
+        """
+        text = (message or "").lower().strip()
+        if "ghost hand" in text:
+            return True
+        if re.search(r"\bnapraw(?:ić|ic|ił|ila)?\b", text):
+            return True
+        if re.search(r"\bfix\s+(?:the\s+)?(?:error|bug)\b", text):
+            return True
+        return False
 
     def collect_diagnostics(self, logs: Optional[str] = None) -> Dict[str, Any]:
         safe_logs = re.sub(
