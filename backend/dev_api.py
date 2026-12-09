@@ -16,10 +16,12 @@ Zasady, których ten moduł pilnuje:
 
 from __future__ import annotations
 
+import hmac
+import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from nexus_dev.errors import (
@@ -33,10 +35,37 @@ from nexus_dev.errors import (
 from nexus_dev.manager import DevEngine, get_dev_engine
 from backend.security import enforce_api_key, enforce_rate_limit
 
+def configured_dev_key() -> str:
+    return (os.environ.get("NEXUS_DEV_API_KEY") or "").strip()
+
+
+def enforce_dev_key(
+    x_nexus_dev_key: Optional[str] = Header(default=None),
+) -> None:
+    """Fail closed: /dev/* is off unless the server sets NEXUS_DEV_API_KEY.
+
+    `enforce_api_key` is intentionally open when NEXUS_API_KEY is empty (so old
+    APKs keep chatting). /dev must not inherit that: /dev/plan and /dev/feature
+    return the approval token to the caller, so an open /dev would let any
+    anonymous client create *and* approve changes and burn model quota.
+    """
+    expected = configured_dev_key()
+    if not expected:
+        raise HTTPException(status_code=404, detail="NEXUS DEV jest wyłączony na tym serwerze.")
+    provided = (x_nexus_dev_key or "").strip().encode("utf-8")
+    wanted = expected.encode("utf-8")
+    if len(provided) != len(wanted) or not hmac.compare_digest(provided, wanted):
+        raise HTTPException(status_code=401, detail="Brak lub nieprawidłowy klucz NEXUS DEV.")
+
+
 router = APIRouter(
     prefix="/dev",
     tags=["nexus-dev"],
-    dependencies=[Depends(enforce_rate_limit), Depends(enforce_api_key)],
+    dependencies=[
+        Depends(enforce_rate_limit),
+        Depends(enforce_dev_key),
+        Depends(enforce_api_key),
+    ],
 )
 
 
@@ -151,7 +180,9 @@ def dev_status(request: Request) -> dict[str, Any]:
     engine = get_engine()
     status = engine.status()
     status["auth_enforced"] = True
-    status["protected_by"] = "router dependencies: enforce_rate_limit + enforce_api_key"
+    status["protected_by"] = (
+        "router dependencies: enforce_rate_limit + enforce_dev_key + enforce_api_key"
+    )
     return status
 
 
