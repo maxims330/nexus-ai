@@ -16,6 +16,16 @@ _TIMER_HOURS_RE = re.compile(
     r"(?i)\b(?P<n>\d{1,2})\s*(?:godz(?:in(?:y|ę|e)?)?|h)\b"
 )
 
+_ALARM_DATE_RE = re.compile(
+    r"(?i)\\b(?:jutro|dzisiaj|dziś|dzis|pojutrze|today|tomorrow|"
+    r"poniedział(?:ek|ku)|poniedzial(?:ek|ku)|wtorek|środ(?:a|ę|e)|srod(?:a|e)|"
+    r"czwart(?:ek|ku)|piątk(?:ek|u)|piatk(?:ek|u)|sobot(?:a|ę|e)|niedziel(?:a|ę|e)|"
+    r"za\\s+(?:\\d+|jeden|jedna|dwa|dwie|trzy|cztery)\\s+dni|"
+    r"za\\s+tydzień|za\\s+tydzien|w\\s+przyszłym\\s+tygodniu|"
+    r"w\\s+przyszlym\\s+tygodniu)\\b|"
+    r"\\b\\d{1,2}[./-]\\d{1,2}(?:[./-]\\d{2,4})?\\b"
+)
+
 
 @dataclass
 class IntentResult:
@@ -34,13 +44,26 @@ def _is_android() -> bool:
         return False
 
 
+def has_unsupported_alarm_date(text: str) -> bool:
+    """True when a time-only Android alarm request also specifies a calendar date/day."""
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    lower = raw.casefold()
+    if not any(token in lower for token in ("przypomnij", "alarm", "budzik", "przypomnienie")):
+        return False
+    return bool(_ALARM_DATE_RE.search(raw))
+
+
 def parse_alarm_message(text: str) -> Optional[tuple[int, int, str]]:
-    """Return (hour, minute, label) or None."""
+    """Return (hour, minute, label) or None; date-qualified alarms are not time-only."""
     raw = (text or "").strip()
     if not raw:
         return None
     lower = raw.casefold()
     if not any(token in lower for token in ("przypomnij", "alarm", "budzik", "przypomnienie")):
+        return None
+    if has_unsupported_alarm_date(raw):
         return None
     match = _TIME_RE.search(raw)
     if not match:
