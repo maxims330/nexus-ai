@@ -59,6 +59,15 @@ class PromptContentTests(unittest.TestCase):
         self.assertTrue(text.rstrip().endswith("Mów do mnie po imieniu"))
         self.assertIn(STYLE_RULES, text)
 
+    def test_personality_core_and_long_term_memory_are_in_prompt(self):
+        text = build_instructions(
+            "NEXUS", "Przyjazny i konkretny", "",
+            memory=["Użytkownik rozwija prywatny projekt NEXUS AI."],
+        )
+        self.assertIn("Personality Core NEXUS v1.0", text)
+        self.assertIn("Nie moralizuj", text)
+        self.assertIn("Użytkownik rozwija prywatny projekt NEXUS AI.", text)
+
 
 class GreetingRoutingTests(unittest.TestCase):
     """Greetings must reach the model (with the style rules), not a local dump."""
@@ -112,6 +121,22 @@ class GreetingReachesModelWithStyleTests(unittest.TestCase):
             self.assertEqual(fake.calls[0]["question"], greeting)
             self.assertIn("Small talk", fake.calls[0]["instructions"])
             self.assertIn("jednym lub dwoma zdaniami", fake.calls[0]["instructions"])
+
+    def test_saved_memory_is_passed_to_the_model_prompt(self):
+        fake = FakeCore()
+        with patch("backend.app.get_nexus_core", return_value=fake):
+            response = self.client.post(
+                "/chat",
+                json={
+                    "message": "hej",
+                    "memory": ["Projekt NEXUS ma trwałą pamięć SQLite."],
+                    "conversation_context": "Użytkownik wcześniej zdecydował o lokalnej pamięci.",
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertIn("Projekt NEXUS ma trwałą pamięć SQLite.", fake.calls[0]["instructions"])
+        self.assertIn("lokalnej pamięci", fake.calls[0]["context"])
 
 
 class EngineSystemPromptTests(unittest.TestCase):
