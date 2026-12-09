@@ -215,6 +215,12 @@ class RuntimeFixesMixin:
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
         memory_snapshot = list(self.memory[:50])
+        if hasattr(self, "memory_store"):
+            threading.Thread(
+                target=self._capture_memory_background,
+                args=(message,),
+                daemon=True,
+            ).start()
         caps = getattr(self, "_capabilities", None) or {}
         if should_route_to_ghost_hand(message, caps) and not api_attachments:
             self.chat_screen.status_text = "Ghost Hand…"
@@ -376,10 +382,26 @@ class RuntimeFixesMixin:
             length = "short"
         elif thinking == "deep":
             length = "detailed"
+        # Local memory and transcript retrieval run on this worker, not the UI thread.
+        if hasattr(self, "memory_store"):
+            try:
+                memory_snapshot = self.memory_store.context_for(message, limit=12)
+            except Exception:
+                import logging
+                logging.getLogger("NEXUS.memory").exception("Memory retrieval failed")
+        conversation_context = ""
+        try:
+            conversation_context = self.conversations.context_for(
+                message, limit=6, max_chars=5000
+            )
+        except Exception:
+            import logging
+            logging.getLogger("NEXUS.memory").exception("Conversation retrieval failed")
         payload = {
             "message": message[:4000],
             "history": history_snapshot,
             "memory": memory_snapshot,
+            "conversation_context": conversation_context,
             "assistant_name": settings_snapshot.get("assistant_name", "NEXUS"),
             "personality": settings_snapshot.get("personality", DEFAULT_SETTINGS["personality"]),
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
