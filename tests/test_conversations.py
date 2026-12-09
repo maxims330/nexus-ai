@@ -59,6 +59,32 @@ class TestConversations(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertEqual(found["messages"][0]["content"], "saved")
 
+    def test_full_transcript_is_not_truncated_at_100_messages(self):
+        item = self.store.active()
+        messages = [
+            {"role": "user" if index % 2 == 0 else "assistant", "content": "wiadomość {}".format(index)}
+            for index in range(125)
+        ]
+        self.store.set_messages(item["id"], messages)
+        again = ConversationStore(self.path)
+        self.assertEqual(len(again.get(item["id"])["messages"]), 125)
+        self.assertEqual(again.get(item["id"])["messages"][-1]["content"], "wiadomość 124")
+
+    def test_context_for_retrieves_relevant_pair_from_another_chat(self):
+        old = self.store.create(title="Projekt NEXUS")
+        self.store.set_messages(
+            old["id"],
+            [
+                {"role": "user", "content": "Budujemy silnik pamięci długoterminowej NEXUS."},
+                {"role": "assistant", "content": "Zapis będzie lokalny w SQLite i przetrwa aktualizacje APK."},
+            ],
+        )
+        self.store.create(title="Nowa rozmowa")
+        context = self.store.context_for("pamięć SQLite NEXUS", limit=4)
+        self.assertIn("Projekt NEXUS", context)
+        self.assertIn("SQLite", context)
+        self.assertIn("długoterminowej", context)
+
 
 if __name__ == "__main__":
     unittest.main()
