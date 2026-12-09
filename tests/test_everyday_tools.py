@@ -35,6 +35,17 @@ class EverydayToolsUnitTests(unittest.TestCase):
         corpus = next(item for item in polish_holidays(2026) if item["name"] == "Boże Ciało")
         self.assertEqual(corpus["date"], "2026-06-04")
 
+    def test_christmas_eve_is_a_public_holiday_from_2025(self):
+        names_2024 = {item["name"] for item in polish_holidays(2024)}
+        self.assertNotIn("Wigilia Bożego Narodzenia", names_2024)
+        for year in (2025, 2026):
+            with self.subTest(year=year):
+                wigilia = next(
+                    item for item in polish_holidays(year)
+                    if item["name"] == "Wigilia Bożego Narodzenia"
+                )
+                self.assertEqual(wigilia["date"], "{}-12-24".format(year))
+
     def test_unit_convert_length_and_temperature(self):
         km = convert_units(1000, "m", "km")
         self.assertEqual(km["result"], 1.0)
