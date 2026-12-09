@@ -41,3 +41,6 @@ bin/
 .render/
 manual-env-vars.json
 .env-values.json
+
+# From design/settings-redesign
+scripts/reports/*.log

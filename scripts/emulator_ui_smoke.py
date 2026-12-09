@@ -105,13 +105,12 @@ def _density_from_frame(frame):
     return width_px / 392.0
 
 
-def header_button_points(root=None):
-    """Centers for chat header (+ / Historia / Notatki / Menu).
+def top_bar_points(root=None):
+    """Centers of the v6 chat top bar (nexus_ui): menu (left) and new chat (right).
 
-    0.4.0 inserted Notatki between Historia and Menu — the old 3-button
-    geometry tapped Notatki when aiming for Historia. Measure right→left
-    from android:id/content with packing: pad16 + Menu52 + gap8 + Notatki66
-    + gap8 + Historia66 + gap8 + Plus42.
+    ChatScreen padding 16dp/10dp, top bar 48dp, IconButtons 44dp centred. Kivy
+    draws everything into one SDL view, so geometry is measured from
+    android:id/content instead of UIAutomator child bounds.
     """
     if root is None:
         root = dump_ui_root()
@@ -119,68 +118,54 @@ def header_button_points(root=None):
     if frame is None:
         width, height = display_size()
         frame = (0, 0, width, height)
-    _left, top, right, _bottom = frame
+    left, top, right, _bottom = frame
     d = _density_from_frame(frame)
-    # Android content starts below the status bar. On the 1080x2280 CI
-    # emulator the rendered 42dp buttons center at ~43dp from content top;
-    # the old 37dp estimate landed near the upper edge and missed Kivy taps.
-    y = top + 43 * d
-    # Centers measured from the right edge (padding 16dp).
-    menu_x = right - (16 + 26) * d
-    notes_x = right - (16 + 52 + 8 + 33) * d
-    hist_x = right - (16 + 52 + 8 + 66 + 8 + 33) * d
-    plus_x = right - (16 + 52 + 8 + 66 + 8 + 66 + 8 + 21) * d
+    y = top + (10 + 24) * d
     points = {
-        "new": (round(plus_x), round(y)),
-        "history": (round(hist_x), round(y)),
-        "notes": (round(notes_x), round(y)),
-        "settings": (round(menu_x), round(y)),
+        "menu": (round(left + (16 + 22) * d), round(y)),
+        "new": (round(right - (16 + 22) * d), round(y)),
     }
-    print("PASS: header taps", points, "d={:.2f}".format(d))
+    print("PASS: top bar taps", points, "d={:.2f}".format(d))
     return points
 
 
-def tap_header_and_wait(header, name, marker, before, timeout=12):
-    """Tap a header control at its visual center, retrying tiny Y offsets.
+def drawer_settings_point(root=None):
+    """Profile row at the bottom of the 80%-wide drawer (68dp) opens Settings."""
+    if root is None:
+        root = dump_ui_root()
+    frame = content_frame(root)
+    if frame is None:
+        width, height = display_size()
+        frame = (0, 0, width, height)
+    left, _top, right, bottom = frame
+    d = _density_from_frame(frame)
+    point = (round(left + (right - left) * 0.3), round(bottom - 34 * d))
+    print("PASS: drawer settings tap", point)
+    return point
 
-    Kivy's SDL surface is a single native Android view, so UIAutomator cannot
-    expose child bounds. Use measured content-frame geometry and require the
-    app's own screen marker after each physical tap.
-    """
-    x, y = header[name]
-    _left, top, _right, _bottom = content_frame() or (0, 0, *display_size())
+
+def tap_and_wait(point, marker, before, timeout=12, name="control"):
+    """Tap a Kivy control and require the app's own marker; retry small Y offsets."""
+    x, y = point
     d = _density_from_frame(content_frame() or (0, 0, *display_size()))
     for offset_dp in (0, -5, 5):
         tap_xy(x, round(y + offset_dp * d))
         deadline = time.monotonic() + timeout / 3
         while time.monotonic() < deadline:
             if count(marker) > before:
-                print("PASS: {} opened via tap at ({}, {})".format(marker, x, round(y + offset_dp * d)))
+                print("PASS: {} -> {} via tap at ({}, {})".format(name, marker, x, round(y + offset_dp * d)))
                 return
             time.sleep(0.5)
-    relevant = [line for line in logcat().splitlines() if marker in line or "NEXUS_SCREEN_" in line]
+    relevant = [line for line in logcat().splitlines() if "NEXUS_SCREEN_" in line or "NEXUS_DRAWER_" in line or marker in line]
     raise AssertionError(
-        "Header control {!r} did not emit {} after center/offset taps. Recent screen markers: {}".format(
-            name, marker, relevant[-20:]
-        )
+        "{} did not emit {} after center/offset taps. Recent markers: {}".format(name, marker, relevant[-20:])
     )
 
 
-def back_button_point(root=None):
-    """Wróć on History/Settings: padding 14dp, width 80dp, row 48dp."""
-    if root is None:
-        root = dump_ui_root()
-    frame = content_frame(root)
-    if frame is None:
-        width, height = display_size()
-        frame = (0, 0, width, height)
-    _left, top, right, _bottom = frame
-    d = _density_from_frame(frame)
-    x = right - (14 + 40) * d
-    y = top + (14 + 24) * d
-    point = (round(x), round(y))
-    print("PASS: back tap", point)
-    return point
+def press_back_and_wait(marker, before, timeout=15):
+    """Android BACK (Kivy key 27) closes the drawer / leaves Settings."""
+    adb("shell", "input", "keyevent", "4")
+    wait_new_marker(marker, before, timeout=timeout)
 
 
 def hide_keyboard():
@@ -376,19 +361,29 @@ def arm_smoke_flag():
 def write_smoke_inbox(value):
     """Drop a one-line message into app-private files (run-as; requires smoke_flag)."""
     payload = value.replace("'", "").replace("\n", " ").strip()
+    # The app polls both locations every 0.5 s and deletes the inbox once it
+    # has read it, so `wc` can find one of the two files already consumed
+    # ("No such file"). Write both atomically (temp + mv) and print an explicit
+    # OK line per location right after its mv, so a later consume cannot make
+    # a successful write look like a failure.
     script = (
         "test -f files/smoke_flag -o -f files/app/smoke_flag || "
         "{{ echo missing-smoke-flag >&2; exit 2; }}; "
-        "printf %s {msg} > files/smoke_inbox.txt; "
-        "printf %s {msg} > files/app/smoke_inbox.txt; "
-        "wc -c files/smoke_inbox.txt files/app/smoke_inbox.txt"
+        "mkdir -p files/app; "
+        "if printf %s {msg} > files/.smoke_inbox.tmp && "
+        "mv -f files/.smoke_inbox.tmp files/smoke_inbox.txt; then "
+        "echo INBOX_WRITTEN files; fi; "
+        "if printf %s {msg} > files/app/.smoke_inbox.tmp && "
+        "mv -f files/app/.smoke_inbox.tmp files/app/smoke_inbox.txt; then "
+        "echo INBOX_WRITTEN files/app; fi"
     ).format(msg=shlex.quote(payload))
-    out = run_as_script(script, check=False)
-    if (
-        "missing-smoke-flag" in out
-        or "No such file" in out
-        or "smoke_inbox.txt" not in out
-    ):
+    out = ""
+    for attempt in range(3):
+        out = run_as_script(script, check=False)
+        if "INBOX_WRITTEN" in out:
+            break
+        time.sleep(1.0)
+    if "missing-smoke-flag" in out or "INBOX_WRITTEN" not in out:
         raise AssertionError("smoke inbox write failed: {}".format(out[:500]))
     print("PASS: smoke inbox write attempted ({})".format(payload[:48]))
     print("DIAG run-as inbox:", out.strip()[:300])
@@ -533,32 +528,40 @@ def main():
     assert_private_app_file_contains("conversations.json", "Nie ustawiłem alarmu")
     assert_no_traceback_and_alive()
 
-    # History / notes / settings navigation (4-button header) and return to chat.
+    # Saved notes/to-dos are listed in chat (v6 has no separate notes screen).
+    before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
+    before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+    type_and_submit("pokaz liste")
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
+    wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+    assert_private_app_file_contains("conversations.json", "Notatki (")
+    assert_no_traceback_and_alive()
+
+    # v6 navigation: menu -> glass drawer, BACK closes it; drawer profile row -> Settings,
+    # BACK returns to chat; new-chat icon creates a conversation.
     hide_keyboard()
-    header = header_button_points()
-    before = count("NEXUS_SCREEN_HISTORY")
-    tap_header_and_wait(header, "history", "NEXUS_SCREEN_HISTORY", before)
-    before = count("NEXUS_SCREEN_CHAT")
-    tap_xy(*back_button_point())
-    wait_new_marker("NEXUS_SCREEN_CHAT", before)
+    bar = top_bar_points()
+    before = count("NEXUS_DRAWER_OPEN")
+    tap_and_wait(bar["menu"], "NEXUS_DRAWER_OPEN", before, name="menu")
+    before = count("NEXUS_DRAWER_CLOSED")
+    time.sleep(0.6)
+    press_back_and_wait("NEXUS_DRAWER_CLOSED", before)
+    assert_no_traceback_and_alive()
 
-    header = header_button_points()
-    before = count("NEXUS_SCREEN_NOTES")
-    tap_header_and_wait(header, "notes", "NEXUS_SCREEN_NOTES", before)
-    before = count("NEXUS_SCREEN_CHAT")
-    tap_xy(*back_button_point())
-    wait_new_marker("NEXUS_SCREEN_CHAT", before)
-
-    header = header_button_points()
+    before = count("NEXUS_DRAWER_OPEN")
+    tap_and_wait(bar["menu"], "NEXUS_DRAWER_OPEN", before, name="menu")
+    time.sleep(0.8)
     before = count("NEXUS_SCREEN_SETTINGS")
-    tap_header_and_wait(header, "settings", "NEXUS_SCREEN_SETTINGS", before)
+    tap_and_wait(drawer_settings_point(), "NEXUS_SCREEN_SETTINGS", before, name="drawer profile")
+    time.sleep(0.8)
     before = count("NEXUS_SCREEN_CHAT")
-    tap_xy(*back_button_point())
-    wait_new_marker("NEXUS_SCREEN_CHAT", before)
+    press_back_and_wait("NEXUS_SCREEN_CHAT", before)
+    assert_no_traceback_and_alive()
 
-    header = header_button_points()
+    time.sleep(0.6)
+    bar = top_bar_points()
     before = count("NEXUS_NEW_CONVERSATION")
-    tap_header_and_wait(header, "new", "NEXUS_NEW_CONVERSATION", before)
+    tap_and_wait(bar["new"], "NEXUS_NEW_CONVERSATION", before, name="new chat")
     assert_no_traceback_and_alive()
 
     adb("shell", "input", "keyevent", "3")

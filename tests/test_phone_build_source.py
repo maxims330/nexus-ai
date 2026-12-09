@@ -128,7 +128,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = app.nexusai", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.4.0", text)
+        self.assertIn("version = 0.4.1", text)
         self.assertIn("tzdata", text)
         self.assertIn("pyjnius", text)
         self.assertIn("android.archs = arm64-v8a,x86_64", text)
@@ -138,22 +138,22 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("_nexus_source", text)
 
     def test_workflow_does_not_use_no_clobber_copy(self):
+        # Since 0.4.1 the APK is built from root main.py + nexus_ui (no phone/ copy step).
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertNotRegex(text, r"cp\s+-an\b")
-        self.assertIn("cp -f phone/main.py", text)
-        self.assertIn("cp -f phone/local_brain.py", text)
-        self.assertIn("cp -f phone/notes_store.py", text)
-        self.assertIn("cp -f phone/android_intents.py", text)
-        self.assertIn("cp -f phone/client_commands.py", text)
-        self.assertIn("scripts/sync_phone_zip.py --check", text)
+        self.assertNotIn("cp -f phone/main.py", text)
+        self.assertIn('"nexus_ui/**"', text)
         self.assertIn("app.nexusai.nexusai", text)
-        self.assertIn("versionName='0\\.4\\.0'", text)
+        self.assertIn("versionName='0\\.4\\.1'", text)
+        self.assertIn("native-code:.*'x86_64'", text)
         self.assertIn("emulator-smoke", text)
         self.assertIn("NEXUS_UI_READY screen=chat", text)
         self.assertIn("Traceback \\(most recent call last\\)", text)
         self.assertIn("backend-integration:", text)
         self.assertIn('parse_ver("0.3.4")', text)
         self.assertIn("nexus_build_identity.txt", text)
+        self.assertIn("android.skip_update = True", text)
+        self.assertIn("build-tools;35.0.0", text)
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
         icon = ROOT / "phone" / "assets" / "nexus_icon.png"

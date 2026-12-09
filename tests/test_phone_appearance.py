@@ -21,8 +21,9 @@ class PaletteTests(unittest.TestCase):
         self.assertIn("Nexus Noir", appearance.NOIR_PRESETS)
         bg = appearance.NOIR_PRESETS["Nexus Noir"]["c_bg"]
         self.assertEqual(tuple(round(c * 255) for c in bg[:3]), (0x0B, 0x0A, 0x10))
+        # Since 0.4.1 the APK ships nexus_ui; its presplash matches the violet theme bg.
         spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
-        self.assertIn("android.presplash_color = #0B0A10", spec)
+        self.assertIn("android.presplash_color = #09070E", spec)
 
     def test_every_preset_has_all_keys_and_readable_text(self):
         for name, colors in appearance.NOIR_PRESETS.items():
@@ -54,7 +55,8 @@ class MigrationTests(unittest.TestCase):
     def setUpClass(cls):
         os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")
         try:
-            import main as phone_main  # noqa: WPS433
+            from _phone_loader import load_phone_main
+            phone_main = load_phone_main()
         except Exception as exc:  # pragma: no cover - environment without kivy
             raise unittest.SkipTest("kivy unavailable: {}".format(exc)) from exc
         cls.phone = phone_main

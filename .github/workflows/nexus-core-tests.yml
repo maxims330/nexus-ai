@@ -1,10 +1,12 @@
 name: NEXUS CORE tests
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
       - feature/nexus-core-free-online
+      - "integration/**"
   pull_request:
 
 jobs:
