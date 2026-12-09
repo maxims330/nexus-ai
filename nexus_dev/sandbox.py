@@ -131,9 +131,100 @@ class ControlledWorkspace:
             raise WorkspaceViolation("Katalog roboczy jest dowiązaniem: " + str(self.root))
 
     @classmethod
-    def create_temp(cls, prefix: str = "nexus-dev-") -> "ControlledWorkspace":
+    def create_temp(
+        cls,
+        prefix: str = "nexus-dev-",
+        *,
+        source_root: Path | None = None,
+        max_total_bytes: int = 100_000_000,
+        max_files: int = 20_000,
+    ) -> "ControlledWorkspace":
+        """Create a disposable workspace, optionally seeded from a project copy.
+
+        The copy deliberately excludes VCS metadata, virtual environments,
+        build output, symlinks, and secret-bearing files. It never follows
+        symlinks and never copies credentials into the test workspace.
+        """
         path = Path(tempfile.mkdtemp(prefix=prefix))
-        return cls(path, create=False)
+        workspace = cls(path, create=False)
+        if source_root is None:
+            return workspace
+        try:
+            workspace.copy_project(
+                source_root,
+                max_total_bytes=max_total_bytes,
+                max_files=max_files,
+            )
+        except Exception:
+            workspace.remove()
+            raise
+        return workspace
+
+    def copy_project(
+        self,
+        source_root: Path,
+        *,
+        max_total_bytes: int = 100_000_000,
+        max_files: int = 20_000,
+    ) -> dict[str, int]:
+        """Copy a project snapshot without secrets, symlinks, or build baggage."""
+        source = Path(source_root)
+        if source.is_symlink():
+            raise WorkspaceViolation("Katalog źródłowy nie może być dowiązaniem")
+        _reject_symlinked_components(source)
+        source = source.resolve()
+        if not source.is_dir() or source == self.root or _is_within(self.root, source):
+            raise WorkspaceViolation("Nieprawidłowy katalog źródłowy projektu")
+
+        excluded_dirs = {
+            ".git", ".venv", "venv", "__pycache__", ".pytest_cache",
+            ".mypy_cache", ".ruff_cache", "node_modules", "build", "dist",
+            ".gradle", ".idea", ".buildozer", ".kivy", "venv311",
+        }
+        excluded_suffixes = {
+            ".apk", ".aab", ".so", ".dll", ".dylib", ".class", ".pyc",
+            ".pyo", ".sqlite", ".sqlite3", ".db", ".zip", ".tar", ".gz",
+        }
+        excluded_names = {
+            ".env", ".env.local", ".env.production", ".env.development",
+            "id_rsa", "id_ed25519", "credentials.json", "service-account.json",
+        }
+        copied = 0
+        total = 0
+        for current, dirs, filenames in os.walk(source, topdown=True, followlinks=False):
+            current_path = Path(current)
+            dirs[:] = [
+                name for name in dirs
+                if name not in excluded_dirs
+                and not (current_path / name).is_symlink()
+            ]
+            for name in sorted(filenames):
+                source_file = current_path / name
+                if source_file.is_symlink() or name in excluded_names:
+                    continue
+                lower = name.lower()
+                if lower.startswith(".env.") or source_file.suffix.lower() in excluded_suffixes:
+                    continue
+                try:
+                    size = source_file.stat().st_size
+                except OSError:
+                    continue
+                if size > 5_000_000:
+                    continue
+                if copied >= max_files or total + size > max_total_bytes:
+                    raise WorkspaceViolation("Kopia projektu przekracza skonfigurowane limity")
+                relative = source_file.relative_to(source).as_posix()
+                # Skip files outside the project allowlist for workspace paths.
+                target = self.root / relative
+                if not _is_within(target.resolve(strict=False), self.root):
+                    raise WorkspaceViolation("Plik źródłowy wychodzi poza workspace")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source_file, target, follow_symlinks=False)
+                copied += 1
+                total += size
+        if copied == 0:
+            raise WorkspaceViolation("Kopia projektu jest pusta")
+        return {"files_copied": copied, "bytes_copied": total}
 
     def resolve_target(self, relative: str, *, allow_outside_prefixes: bool = False) -> Path:
         """Zamień ścieżkę względną na ścieżkę w workspace, sprawdzoną.
