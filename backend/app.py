@@ -32,7 +32,7 @@ from nexus_core.local_brain import try_local_answer
 
 APP_VERSION = "0.4.0"
 
-app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
+app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)\n\n# NEXUS DEV routes carry router-wide API-key and rate-limit dependencies.\nfrom backend.dev_api import router as dev_router\n\napp.include_router(dev_router)
 
 _SECRET_RE = re.compile(
     r"(?i)(bearer\s+[a-z0-9._\-+/=]{8,}|"
