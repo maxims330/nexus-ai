@@ -11,7 +11,7 @@ Design: **NIETKNIĘTY** w tej misji (bez `appearance.py`, bez assetów/ikon/layo
 |---|---|
 | Bazowy (start misji) | `d505e09e45dc33f3131caa23aaabefee39366fda` |
 | Poprzedni audit fail-closed | `20094079088f2d547cf4d0498a2983dad2d8ef9a` |
-| Tip po tej misji | *(patrz `git rev-parse origin/cursor/further-bugfixes-82bf`)* |
+| Tip po tej misji | `3e3682ce3ee1e145c881d3c5b9d512e7e45c0c2f` |
 
 ## 4. Zmienione pliki (ta runda)
 
