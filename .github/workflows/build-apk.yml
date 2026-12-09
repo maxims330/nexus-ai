@@ -131,7 +131,7 @@ jobs:
           grep -q 'NEXUS_UI_READY screen=chat' nexus_ui/app_base.py
           grep -q 'SettingsDrawer' nexus_ui/kv_layout.py
           grep -q 'class ChatInput' nexus_ui/widgets.py
-          grep -q 'probe_backend' nexus_ui/app.py
+          grep -q 'probe_backend' nexus_ui/settings_mixin.py
           grep -q 'requests.post(base + "/chat"' nexus_ui/app.py
           # Legacy CI literal kept as a comment in storage.py (default theme is violet).
           grep -q '"theme": "mint"' nexus_ui/storage.py
