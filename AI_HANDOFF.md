@@ -25,7 +25,7 @@ Format wpisu:
 
 - **Zadanie:** Utworzenie systemu współpracy modeli AI (AI_WORK_GUIDE, status report, handoff, audit, rules, workflow).
 - **Branch:** `ai/collaboration-system-2026-12-09` (based on `feature/nexus-safe-autorepair`)
-- **Commit SHA:** (pending push)
+- **Commit SHA:** 0ebb8a7a9038b6beb1621e17d84db389dc0cb110
 - **Zmienione pliki:** AI_WORK_GUIDE.md, AI_REPO_STATUS.md, AI_HANDOFF.md, AI_AGENT_RULES.md, scripts/generate_ai_repo_status.py, scripts/ai_audit_changes.py, .github/workflows/ai-collaboration.yml
 - **Opis zmian:** Przygotowano przewodnik oparty na aktualnym kodzie, generator statusu (oznacza UNKNOWN gdy brak danych), dziennik handoff, zasady dla agentów, lekki audyt zmian i workflow CI.
 - **Naprawione błędy:** Brak istniejących mechanizmów współpracy — dodano je.
@@ -59,7 +59,7 @@ Format wpisu:
 
 - **Zadanie:** Kolejne poprawki z listy explore (persist wipe, /dev/status honesty, notes rollback, diacritic units, UI health count, open_notes, timer copy, Eryk).
 - **Branch:** `cursor/further-bugfixes-82bf` (PR #74)
-- **Commit SHA:** (pending push)
+- **Commit SHA:** 0ebb8a7a9038b6beb1621e17d84db389dc0cb110
 - **Zmienione pliki:** phone/safe_json.py (new), phone/main.py, phone/notes_store.py, phone/android_intents.py, backend/dev_api.py, backend/tools/intent_router.py, backend/tools/holidays.py, .github/workflows/build-apk.yml, scripts/sync_phone_zip.py, tests/*, nexus_ai_phone_build.zip, AI_HANDOFF.md
 - **Opis zmian:** Atomic JSON writes + no wipe of corrupt conversations/settings/passports; `/dev/status.auth_enforced` mirrors configured API key; notes mutations roll back memory on save failure; Polish unit tokens (`metrów`); Testuj połączenie uses `missing_key_env_count`; open_notes shows recovery text; desktop timer shows seconds under 60; nameday Eric→Eryk; APK workflow copies `safe_json.py`.
 - **Naprawione błędy:** Explore items #2–#7, #9–#10 ( #1 already in prior commit). #8 emulator smoke gaps left for a later pass.
