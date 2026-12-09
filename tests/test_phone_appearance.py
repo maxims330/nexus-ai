@@ -87,7 +87,8 @@ class MigrationTests(unittest.TestCase):
         self.phone.NexusApp._migrate_appearance(app)
         self.assertEqual(app.settings["theme"], "Karmazyn")
         self.assertEqual(app.settings["assistant_name"], "X")
-        self.assertEqual(app.settings["ui_rev"], 4)
+        self.assertEqual(app.settings["ui_rev"], 5)
+        self.assertFalse(app.settings["show_provenance"])
         # explicit Karmazyn stays
         app.settings["theme"] = "Karmazyn"
         self.phone.NexusApp._migrate_appearance(app)
@@ -97,6 +98,8 @@ class MigrationTests(unittest.TestCase):
         app = self._app({"theme": "nope", "accent": "nope", "ui_rev": 4})
         self.phone.NexusApp._migrate_appearance(app)
         self.assertEqual(app.settings["theme"], "Nexus Noir")
+        self.assertEqual(app.settings["ui_rev"], 5)
+        self.assertFalse(app.settings["show_provenance"])
         app = self._app({"theme": "nope", "accent": "nope"})
         self.phone.NexusApp._migrate_appearance(app)
         self.assertEqual(app.settings["theme"], "Nexus Noir")

@@ -192,7 +192,7 @@ DEFAULT_SETTINGS = {
     # Dokładny = synteza z kilku modeli (cel NEXUS); Szybki = 1 hedged model.
     "answer_quality": "Dokładny",
     "streaming_enabled": True,
-    "show_provenance": True,
+    "show_provenance": False,
     "show_suggestions": True,
     "context_messages": "16",
     "memory_note": "Pamiętaj kontekst tej rozmowy; nie wymyślaj faktów spoza historii.",
@@ -2232,7 +2232,7 @@ class NexusApp(App):
                     role == "assistant"
                     and provenance
                     and provenance not in content
-                    and self.settings.get("show_provenance", True)
+                    and self.settings.get("show_provenance", False)
                 ):
                     content = "{}\n\n· {}".format(content, provenance)
                 self.add_bubble(content, role)
@@ -2467,6 +2467,10 @@ class NexusApp(App):
             if theme not in THEME_PRESETS:
                 self.settings["theme"] = DEFAULT_THEME
             self.settings["ui_rev"] = 4
+        if int(self.settings.get("ui_rev") or 0) < 5:
+            # Hide "· via model…" footers by default — clutter, not a repair task.
+            self.settings["show_provenance"] = False
+            self.settings["ui_rev"] = 5
 
     def apply_theme(self, theme_name, accent_id=None, persist=True):
         """Apply a named color theme + accent live (KV binds to App ListProperties)."""
@@ -2592,7 +2596,7 @@ class NexusApp(App):
             self.settings.get("streaming_enabled", True)
         )
         ids.show_provenance.text = self._bool_spinner(
-            self.settings.get("show_provenance", True)
+            self.settings.get("show_provenance", False)
         )
         ids.show_suggestions.text = self._bool_spinner(
             self.settings.get("show_suggestions", True)
@@ -2733,7 +2737,7 @@ class NexusApp(App):
             ),
             "context_messages": context,
             "streaming_enabled": self._spinner_bool(pid.streaming_enabled.text, True),
-            "show_provenance": self._spinner_bool(pid.show_provenance.text, True),
+            "show_provenance": self._spinner_bool(pid.show_provenance.text, False),
             "show_suggestions": self._spinner_bool(pid.show_suggestions.text, True),
             "memory_note": pid.memory_note.text.strip()[:500]
             or DEFAULT_SETTINGS["memory_note"],
@@ -3088,7 +3092,7 @@ class NexusApp(App):
             answer = client["answer"].strip()
             provenance = "via local:client · 0 quota"
             display = answer
-            if self.settings.get("show_provenance", True):
+            if self.settings.get("show_provenance", False):
                 display = "{}\n\n· {}".format(answer, provenance)
             self.add_bubble(display, "assistant", actions=True)
             self.active.setdefault("messages", []).append(
@@ -3121,7 +3125,7 @@ class NexusApp(App):
                 answer = self._append_backend_health_to_diag(answer)
             provenance = "via local:instant · 0 quota"
             display = answer
-            if self.settings.get("show_provenance", True):
+            if self.settings.get("show_provenance", False):
                 display = "{}\n\n· {}".format(answer, provenance)
             self.add_bubble(display, "assistant", actions=True)
             self.active.setdefault("messages", []).append(
@@ -3548,7 +3552,7 @@ class NexusApp(App):
                     self._last_provenance = "via local:tools · 0 quota"
                 if final_reply:
                     shown = final_reply
-                    if self._last_provenance and self.settings.get("show_provenance", True):
+                    if self._last_provenance and self.settings.get("show_provenance", False):
                         shown = "{}\n\n· {}".format(final_reply, self._last_provenance)
                     Clock.schedule_once(
                         lambda _dt, t=shown: self._replace_stream_bubble(t),
@@ -3614,7 +3618,7 @@ class NexusApp(App):
         self._set_cancel_enabled(False)
         display = answer
         if (
-            self.settings.get("show_provenance", True)
+            self.settings.get("show_provenance", False)
             and self._last_provenance
             and self._last_provenance not in answer
         ):
