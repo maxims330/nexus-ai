@@ -7,13 +7,15 @@ No server-side session is assumed.
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-from nexus_ui.storage import load_json, save_json
+from nexus_ui.storage import load_json
 
 
 def _now() -> float:
@@ -31,6 +33,29 @@ _STOP_WORDS = {
     "oraz", "albo", "więc", "jestem", "będzie", "było", "była", "być",
     "that", "this", "with", "from", "have", "what", "when", "where", "which",
 }
+
+
+def _save_json_atomic(path: Path, data) -> None:
+    """Atomically replace the transcript file so a crash cannot leave half-written JSON."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=str(path.parent),
+            prefix=path.name + ".", suffix=".tmp", delete=False,
+        ) as handle:
+            temporary_path = Path(handle.name)
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(str(temporary_path), str(path))
+    finally:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _sanitize_conversation_history(raw) -> list[dict]:
@@ -135,7 +160,7 @@ class ConversationStore:
             self.active_id = self.items[0]["id"] if self.items else None
 
     def persist(self) -> None:
-        save_json(
+        _save_json_atomic(
             self.path,
             {
                 "active_id": self.active_id,
