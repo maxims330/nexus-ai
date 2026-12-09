@@ -51,7 +51,7 @@ class GhostHandClientUiTests(unittest.TestCase):
         self.assertIn("/ghost-hand", text)
         self.assertIn("should_route_to_ghost_hand", text)
         main = (ROOT / "main.py").read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.4.5"', main)
+        self.assertIn('__version__ = "0.4.6"', main)
         self.assertIn('"_dispatch_ghost_hand"', main)
 
 

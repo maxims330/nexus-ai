@@ -123,9 +123,9 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
-          grep -q "version = 0.4.5" buildozer.spec
+          grep -q "version = 0.4.6" buildozer.spec
           grep -q 'nexus_ui/*' buildozer.spec
-          grep -q '__version__ = "0.4.5"' main.py
+          grep -q '__version__ = "0.4.6"' main.py
           grep -q 'softinput_mode' nexus_ui/app_base.py
           grep -q 'nexus-ai-backend-042.onrender.com' nexus_ui/storage.py
           grep -q 'NEXUS_UI_READY screen=chat' nexus_ui/app_base.py
@@ -220,7 +220,7 @@ jobs:
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
           for needle in (
-              "0.4.5",
+              "0.4.6",
               "nexus_ui",
               "NexusApp",
           ):

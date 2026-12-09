@@ -180,8 +180,9 @@ class SettingsActionsMixin:
             screen.server_host = urlsplit(str(self.settings.get("api_url", ""))).hostname or "—"
         except ValueError:
             screen.server_host = "—"
-        count = len(self.memory)
-        screen.memory_summary = "{}/{}".format(count, MEMORY_LIMIT) if count else "Brak"
+        store = getattr(self, "memory_store", None)
+        count = store.count() if store is not None else len(self.memory)
+        screen.memory_summary = "{} zapisanych".format(count) if count else "Brak"
         screen.theme_label = THEMES[normalize_theme(self.settings.get("theme"))]["label"]
         if "api_url" in screen.ids:
             self.on_api_url_changed(screen.ids.api_url.text)
@@ -267,7 +268,8 @@ class SettingsActionsMixin:
         popup.open()
 
     def confirm_clear_memory(self) -> None:
-        count = len(self.memory)
+        store = getattr(self, "memory_store", None)
+        count = store.count() if store is not None else len(self.memory)
         if not count:
             self.popup("Pamięć", "Pamięć jest już pusta.")
             return
@@ -279,6 +281,9 @@ class SettingsActionsMixin:
         )
 
     def _clear_memory(self) -> None:
+        store = getattr(self, "memory_store", None)
+        if store is not None:
+            store.clear_all()
         self.memory = []
         self.persist()
         self._refresh_settings_info()

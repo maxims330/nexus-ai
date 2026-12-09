@@ -137,7 +137,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = app.nexusai", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.4.5", text)
+        self.assertIn("version = 0.4.6", text)
         self.assertIn("nexus_ui/*", text)
         self.assertIn("android.archs = arm64-v8a,x86_64", text)
         self.assertIn("icon.filename", text)
@@ -171,7 +171,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertEqual(icon.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
         self.assertTrue((ROOT / "assets" / "nexus_icon.svg").is_file())
         self.assertTrue((ROOT / "main.py").is_file())
-        self.assertIn('__version__ = "0.4.5"', (ROOT / "main.py").read_text(encoding="utf-8"))
+        self.assertIn('__version__ = "0.4.6"', (ROOT / "main.py").read_text(encoding="utf-8"))
         self.assertTrue((ROOT / "nexus_ui" / "kv_layout.py").is_file())
 
 

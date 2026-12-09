@@ -7,12 +7,15 @@ No server-side session is assumed.
 from __future__ import annotations
 
 import json
+import os
+import re
+import tempfile
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-from nexus_ui.storage import load_json, save_json, sanitize_history
+from nexus_ui.storage import load_json
 
 
 def _now() -> float:
@@ -21,6 +24,53 @@ def _now() -> float:
 
 def _new_id() -> str:
     return uuid.uuid4().hex[:12]
+
+
+_WORD_RE = re.compile(r"[^\W_]{3,}", re.UNICODE)
+_STOP_WORDS = {
+    "czy", "jak", "jaka", "jaki", "jakie", "jest", "mam", "masz", "mnie",
+    "moje", "moim", "moja", "moją", "twoje", "twoja", "tego", "tam", "tutaj",
+    "oraz", "albo", "więc", "jestem", "będzie", "było", "była", "być",
+    "that", "this", "with", "from", "have", "what", "when", "where", "which",
+}
+
+
+def _save_json_atomic(path: Path, data) -> None:
+    """Atomically replace the transcript file so a crash cannot leave half-written JSON."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=str(path.parent),
+            prefix=path.name + ".", suffix=".tmp", delete=False,
+        ) as handle:
+            temporary_path = Path(handle.name)
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(str(temporary_path), str(path))
+    finally:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _sanitize_conversation_history(raw) -> list[dict]:
+    """Keep the complete local transcript; only validate roles and bound one message."""
+    if not isinstance(raw, list):
+        return []
+    cleaned = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = item.get("content")
+        if role in ("user", "assistant") and isinstance(content, str) and content.strip():
+            cleaned.append({"role": role, "content": content.strip()[:8000]})
+    return cleaned
 
 
 
@@ -73,7 +123,7 @@ class ConversationStore:
             if not isinstance(item, dict):
                 continue
             cid = str(item.get("id") or _new_id())
-            messages = sanitize_history(item.get("messages") or [])
+            messages = _sanitize_conversation_history(item.get("messages") or [])
             cleaned.append(
                 {
                     "id": cid,
@@ -110,7 +160,7 @@ class ConversationStore:
             self.active_id = self.items[0]["id"] if self.items else None
 
     def persist(self) -> None:
-        save_json(
+        _save_json_atomic(
             self.path,
             {
                 "active_id": self.active_id,
@@ -216,11 +266,63 @@ class ConversationStore:
         item = self.get(conversation_id)
         if item is None:
             return
-        item["messages"] = sanitize_history(messages)
+        item["messages"] = _sanitize_conversation_history(messages)
         if not item.get("title") or item["title"] in ("Nowa rozmowa", "Rozmowa"):
             item["title"] = default_title_from_messages(item["messages"])
         item["updated_at"] = _now()
         self.persist()
+
+    def context_for(self, query: str, limit: int = 6, max_chars: int = 5000) -> str:
+        """Retrieve relevant snippets across every saved conversation, including archived chats.
+
+        Runs locally. The caller invokes it from the request worker, not the UI thread.
+        Full transcripts remain on-device; only a small ranked excerpt is sent with a chat request.
+        """
+        text = (query or "").strip().casefold()
+        terms = {word for word in _WORD_RE.findall(text) if word not in _STOP_WORDS}
+        if not terms:
+            return ""
+
+        candidates = []
+        seen_pairs = set()
+        for conversation in self.items:
+            messages = conversation.get("messages") or []
+            for index, message in enumerate(messages):
+                content = str(message.get("content") or "").strip()
+                if not content or content.casefold() == text:
+                    continue
+                lowered = content.casefold()
+                overlap = sum(1 for term in terms if term in lowered)
+                if not overlap:
+                    continue
+                start = index if message.get("role") == "user" else max(0, index - 1)
+                end = min(len(messages), start + 2)
+                key = (conversation.get("id"), start)
+                if key in seen_pairs:
+                    continue
+                seen_pairs.add(key)
+                excerpt = []
+                for item in messages[start:end]:
+                    role = "Użytkownik" if item.get("role") == "user" else "NEXUS"
+                    excerpt.append("{}: {}".format(role, str(item.get("content") or "")[:1400]))
+                block = "Rozmowa: {}\n{}".format(
+                    str(conversation.get("title") or "Rozmowa")[:80], "\n".join(excerpt)
+                )
+                phrase_bonus = 3 if len(text) >= 8 and text in lowered else 0
+                recency = float(conversation.get("updated_at") or 0)
+                candidates.append((overlap + phrase_bonus, recency, block))
+
+        candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        output = []
+        used = 0
+        for _score, _recency, block in candidates:
+            if used + len(block) + 2 > max_chars:
+                continue
+            output.append(block)
+            used += len(block) + 2
+            if len(output) >= max(1, min(20, int(limit))):
+                break
+        return "\n\n".join(output)
 
     def search(self, query: str) -> list[dict[str, Any]]:
         q = (query or "").strip().lower()
