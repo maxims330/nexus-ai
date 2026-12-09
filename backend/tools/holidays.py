@@ -71,6 +71,9 @@ def polish_holidays(year: int) -> list[dict[str, Any]]:
         (date(year, 12, 25), "Boże Narodzenie (pierwszy dzień)"),
         (date(year, 12, 26), "Boże Narodzenie (drugi dzień)"),
     ]
+    # Wigilia became a statutory day off from 2025-02-01.
+    if year >= 2025:
+        items.append((date(year, 12, 24), "Wigilia Bożego Narodzenia"))
     return [
         {
             "date": day.isoformat(),
