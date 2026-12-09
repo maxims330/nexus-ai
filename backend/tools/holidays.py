@@ -14,7 +14,7 @@ _NAMEDAYS: dict[tuple[int, int], tuple[str, ...]] = {
     (3, 19): ("Józef", "Bogdan"),
     (4, 1): ("Grażyna", "Irena"),
     (5, 3): ("Maria", "Aleksander"),
-    (5, 18): ("Eric", "Aleksandra"),
+    (5, 18): ("Eryk", "Aleksandra"),
     (6, 1): ("Jakub", "Konrad"),
     (6, 24): ("Jan", "Danuta"),
     (7, 15): ("Henryk", "Włodzimierz"),

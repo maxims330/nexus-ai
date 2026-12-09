@@ -148,9 +148,13 @@ def dev_status(request: Request) -> dict[str, Any]:
     Odpowiedź nie zawiera absolutnych ścieżek: `workspace` jest redagowany
     przez `engine.status()`, więc klient nie poznaje struktury serwera.
     """
+    from backend.security import configured_api_key
+
     engine = get_engine()
     status = engine.status()
-    status["auth_enforced"] = True
+    # Mirror /health honesty: dependencies are always wired, but the key check
+    # is a no-op until NEXUS_API_KEY is configured.
+    status["auth_enforced"] = bool(configured_api_key())
     status["protected_by"] = "router dependencies: enforce_rate_limit + enforce_api_key"
     return status
 

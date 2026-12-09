@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from phone.notes_store import NotesStore
 from phone.client_commands import try_client_command
@@ -99,6 +100,18 @@ class NotesStoreSafetyTests(unittest.TestCase):
             store = NotesStore(path)
 
             self.assertIsNone(try_client_command("opowiedz mi żart", store))
+
+    def test_failed_save_rolls_back_in_memory_note(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.json"
+            store = NotesStore(path)
+            store.add_note("trwała")
+            with patch.object(NotesStore, "save", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    store.add_note("fantom")
+            self.assertEqual([item["text"] for item in store.data["notes"]], ["trwała"])
+            again = NotesStore(path)
+            self.assertEqual([item["text"] for item in again.data["notes"]], ["trwała"])
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ INCLUDE = [
     "appearance.py",
     "text_format.py",
     "notes_store.py",
+    "safe_json.py",
     "android_intents.py",
     "client_commands.py",
     "requirements.txt",

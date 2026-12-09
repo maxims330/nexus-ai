@@ -64,6 +64,12 @@ class EverydayToolsUnitTests(unittest.TestCase):
         self.assertEqual(result["tool"], "convert")
         self.assertIn("2000", result["answer"])
 
+    def test_polish_diacritic_unit_names_convert(self):
+        result = try_tool_answer("przelicz 5 metrów na stopy")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["tool"], "convert")
+        self.assertIn("stopy", result["answer"])
+
     def test_unit_convert_length_and_temperature(self):
         km = convert_units(1000, "m", "km")
         self.assertEqual(km["result"], 1.0)

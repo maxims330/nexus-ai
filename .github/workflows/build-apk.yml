@@ -101,6 +101,7 @@ jobs:
           cp -f phone/appearance.py ./appearance.py
           cp -f phone/text_format.py ./text_format.py
           cp -f phone/notes_store.py ./notes_store.py
+          cp -f phone/safe_json.py ./safe_json.py
           cp -f phone/android_intents.py ./android_intents.py
           cp -f phone/client_commands.py ./client_commands.py
           mkdir -p assets/fonts
@@ -132,6 +133,7 @@ jobs:
           grep -q 'try_client_command' main.py
           grep -q 'QUICK_CHIPS' main.py
           test -f notes_store.py
+          test -f safe_json.py
           test -f android_intents.py
           test -f client_commands.py
           # 0.3.3 Android launch crash: module-level Window import must stay gone.
@@ -171,7 +173,7 @@ jobs:
           grep -q 'format_chat_text' main.py
           grep -q '_format_date_pl' local_brain.py
           grep -q '_ZoneInfo' local_brain.py
-          python -m py_compile main.py local_brain.py appearance.py text_format.py notes_store.py android_intents.py client_commands.py
+          python -m py_compile main.py local_brain.py appearance.py text_format.py notes_store.py safe_json.py android_intents.py client_commands.py
 
           # Keep extract leftovers out of the APK payload.
           rm -rf _nexus_source

@@ -80,6 +80,10 @@ class AndroidIntentParseTests(unittest.TestCase):
         timer = set_timer(120, "herbata")
         self.assertTrue(timer.ok)
         self.assertEqual(timer.platform, "desktop")
+        self.assertIn("2 min", timer.message)
+        short = set_timer(30, "krótki")
+        self.assertIn("30 s", short.message)
+        self.assertNotIn("1 min", short.message)
 
 
 class ClientCommandTests(unittest.TestCase):

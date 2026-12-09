@@ -117,6 +117,11 @@ except Exception:  # pragma: no cover - regex/import failure must not brick APK
     def format_chat_text(text):
         return text or ""
 
+try:
+    from safe_json import atomic_write_json, load_json_file
+except ImportError:  # pragma: no cover - repo layout vs APK flat layout
+    from phone.safe_json import atomic_write_json, load_json_file
+
 
 def _resolve_app_dir():
     """Writable data dir; never raise during import (Android storage quirks)."""
@@ -1515,18 +1520,9 @@ class NotesScreen(Screen):
 
 
 def load_json(path, default):
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return default.copy() if isinstance(default, dict) else list(default)
-    if isinstance(default, dict) and isinstance(data, dict):
-        # Merge so upgrades keep new AI knobs without wiping user values.
-        merged = default.copy()
-        merged.update(data)
-        return merged
-    return data if data is not None else (
-        default.copy() if isinstance(default, dict) else list(default)
-    )
+    """Load JSON; ignores load errors (prefer load_json_file when wipe risk matters)."""
+    data, _error = load_json_file(path, default)
+    return data
 
 
 class NexusApp(App):
@@ -1633,7 +1629,9 @@ class NexusApp(App):
     def _build_ui(self):
         if _register_fonts():
             self.mono_font = "Mono"
-        self.settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
+        self.settings, self._settings_load_error = load_json_file(
+            SETTINGS_FILE, DEFAULT_SETTINGS
+        )
         self._normalize_settings()
         self._migrate_appearance()
         self.apply_theme(
@@ -1644,9 +1642,15 @@ class NexusApp(App):
         self.bubble_font = _FONT_SIZES.get(
             self.settings.get("font_size", "Normalny"), "15sp"
         )
-        self.conversations = load_json(CONVERSATIONS_FILE, [])
+        self.conversations, self._conversations_load_error = load_json_file(
+            CONVERSATIONS_FILE, []
+        )
         if not isinstance(self.conversations, list):
             self.conversations = []
+            self._conversations_load_error = (
+                self._conversations_load_error
+                or "Nieprawidłowy format historii rozmów."
+            )
         self.request_in_progress = False
         self._cancel_event = threading.Event()
         self._stream_response = None
@@ -1656,9 +1660,14 @@ class NexusApp(App):
         self._backend_awake = False
         self._last_cooling = 0
         self._request_started_at = 0.0
-        self._passports = load_json(PASSPORTS_FILE, [])
+        self._passports, self._passports_load_error = load_json_file(
+            PASSPORTS_FILE, []
+        )
         if not isinstance(self._passports, list):
             self._passports = []
+            self._passports_load_error = (
+                self._passports_load_error or "Nieprawidłowy format paszportów."
+            )
         # Migrate pinned facts from dedicated file if settings key empty.
         if not (self.settings.get("pinned_facts") or "").strip() and PINNED_FACTS_FILE.is_file():
             try:
@@ -1803,9 +1812,11 @@ class NexusApp(App):
         return item
 
     def persist(self):
-        SETTINGS_FILE.write_text(
-            json.dumps(self.settings, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        # Never overwrite unreadable stores with empty defaults.
+        if not getattr(self, "_settings_load_error", None):
+            atomic_write_json(SETTINGS_FILE, self.settings)
+        if getattr(self, "_conversations_load_error", None):
+            return
         # Cap stored conversations and messages.
         active_id = ""
         try:
@@ -1837,9 +1848,7 @@ class NexusApp(App):
             if rebound is not None:
                 self.active = rebound
                 self.settings["active_conversation_id"] = active_id
-        CONVERSATIONS_FILE.write_text(
-            json.dumps(self.conversations, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        atomic_write_json(CONVERSATIONS_FILE, self.conversations)
 
     def _run_splash(self, *_args):
         mark = self.splash.ids.mark
@@ -1901,14 +1910,14 @@ class NexusApp(App):
             "preview": (message_preview or "")[:80],
             "cooling": int(self._last_cooling or 0),
         }
-        self._passports = ([entry] + list(self._passports))[:40]
+        if getattr(self, "_passports_load_error", None):
+            return
+        previous = list(self._passports)
+        self._passports = ([entry] + previous)[:40]
         try:
-            PASSPORTS_FILE.write_text(
-                json.dumps(self._passports, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+            atomic_write_json(PASSPORTS_FILE, self._passports)
         except OSError:
-            pass
+            self._passports = previous
 
     def last_passport_text(self):
         if not self._passports:
@@ -1928,10 +1937,18 @@ class NexusApp(App):
 
     def open_notes(self):
         print("NEXUS_SCREEN_NOTES", flush=True)
+        body_text = "Nie udało się wczytać notatek."
         try:
             self.notes_store.load()
-            body = self.notes_screen.ids.notes_body
-            body.text = self.notes_store.format_list()
+            body_text = self.notes_store.format_list()
+        except Exception as exc:
+            detail = getattr(self.notes_store, "load_error", None) or type(exc).__name__
+            body_text = (
+                "Nie udało się otworzyć notatek. Oryginalny plik został zachowany. "
+                "Szczegóły: {}".format(detail)
+            )
+        try:
+            self.notes_screen.ids.notes_body.text = body_text
         except Exception:
             pass
         self.sm.current = "notes"
@@ -2771,7 +2788,12 @@ class NexusApp(App):
                     models = payload.get("models") or []
                     models_count = payload.get("models_count", len(models) if isinstance(models, list) else 0)
                     models_ready = payload.get("models_ready", payload.get("models_configured"))
-                    missing = payload.get("missing_key_envs") or []
+                    # Public /health exposes only a count — never secret env names.
+                    missing_count = payload.get("missing_key_env_count") or 0
+                    try:
+                        missing_count = int(missing_count)
+                    except (TypeError, ValueError):
+                        missing_count = 0
                     text = (
                         "Status: OK · engine={} · local_brain={} · cooling={} · modele={}/{}"
                     ).format(
@@ -2793,8 +2815,8 @@ class NexusApp(App):
                         )
                     else:
                         models_line = "Modele AI: brak NEXUS_FREE_MODELS na serwerze"
-                    if missing and not models_ready:
-                        models_line += " · brakuje: {}".format(", ".join(missing[:4]))
+                    if missing_count and not models_ready:
+                        models_line += " · brakuje {} kluczy env".format(missing_count)
                     link = "online"
                     self._backend_awake = True
             except requests.RequestException as exc:

@@ -105,8 +105,13 @@ class NotesStore:
             "text": text,
             "created_at": int(time.time()),
         }
-        self.data.setdefault("notes", []).insert(0, item)
-        self.save()
+        notes = self.data.setdefault("notes", [])
+        notes.insert(0, item)
+        try:
+            self.save()
+        except Exception:
+            notes.pop(0)
+            raise
         return item
 
     def add_todo(self, text: str) -> dict[str, Any]:
@@ -120,39 +125,53 @@ class NotesStore:
             "done": False,
             "created_at": int(time.time()),
         }
-        self.data.setdefault("todos", []).insert(0, item)
-        self.save()
+        todos = self.data.setdefault("todos", [])
+        todos.insert(0, item)
+        try:
+            self.save()
+        except Exception:
+            todos.pop(0)
+            raise
         return item
 
     def toggle_todo(self, item_id: str) -> dict[str, Any] | None:
         self._ensure_writable()
         for item in self.data.get("todos") or []:
             if item.get("id") == item_id:
-                item["done"] = not bool(item.get("done"))
-                self.save()
+                previous = bool(item.get("done"))
+                item["done"] = not previous
+                try:
+                    self.save()
+                except Exception:
+                    item["done"] = previous
+                    raise
                 return item
         return None
 
     def delete_note(self, item_id: str) -> bool:
         self._ensure_writable()
-        before = len(self.data.get("notes") or [])
-        self.data["notes"] = [
-            item for item in (self.data.get("notes") or []) if item.get("id") != item_id
-        ]
-        changed = len(self.data["notes"]) != before
+        previous = list(self.data.get("notes") or [])
+        self.data["notes"] = [item for item in previous if item.get("id") != item_id]
+        changed = len(self.data["notes"]) != len(previous)
         if changed:
-            self.save()
+            try:
+                self.save()
+            except Exception:
+                self.data["notes"] = previous
+                raise
         return changed
 
     def delete_todo(self, item_id: str) -> bool:
         self._ensure_writable()
-        before = len(self.data.get("todos") or [])
-        self.data["todos"] = [
-            item for item in (self.data.get("todos") or []) if item.get("id") != item_id
-        ]
-        changed = len(self.data["todos"]) != before
+        previous = list(self.data.get("todos") or [])
+        self.data["todos"] = [item for item in previous if item.get("id") != item_id]
+        changed = len(self.data["todos"]) != len(previous)
         if changed:
-            self.save()
+            try:
+                self.save()
+            except Exception:
+                self.data["todos"] = previous
+                raise
         return changed
 
     def format_list(self) -> str:

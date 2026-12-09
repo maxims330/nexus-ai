@@ -52,3 +52,18 @@ Format wpisu:
 - **Testy niewykonane:** APK build, emulator smoke, live Render deploy.
 - **Nierozwiązane problemy / blokady:** Ghost Hand live execution BLOCKED; emulator full smoke PARTIALLY TESTED; kivy phone.main tests still skip without requests/kivy in this environment.
 - **Zadania do kontynuacji:** Review/merge stack #71→#72→#73 (+ collaboration + this fix). Optional: add `requests` to requirements-dev for clearer skip reasons; more currency inflections; relative reminders in emulator interaction suite.
+
+---
+
+## Handoff — 2026-12-09 12:15 UTC — Cursor (follow-up from bug hunt)
+
+- **Zadanie:** Kolejne poprawki z listy explore (persist wipe, /dev/status honesty, notes rollback, diacritic units, UI health count, open_notes, timer copy, Eryk).
+- **Branch:** `cursor/further-bugfixes-82bf` (PR #74)
+- **Commit SHA:** (pending push)
+- **Zmienione pliki:** phone/safe_json.py (new), phone/main.py, phone/notes_store.py, phone/android_intents.py, backend/dev_api.py, backend/tools/intent_router.py, backend/tools/holidays.py, .github/workflows/build-apk.yml, scripts/sync_phone_zip.py, tests/*, nexus_ai_phone_build.zip, AI_HANDOFF.md
+- **Opis zmian:** Atomic JSON writes + no wipe of corrupt conversations/settings/passports; `/dev/status.auth_enforced` mirrors configured API key; notes mutations roll back memory on save failure; Polish unit tokens (`metrów`); Testuj połączenie uses `missing_key_env_count`; open_notes shows recovery text; desktop timer shows seconds under 60; nameday Eric→Eryk; APK workflow copies `safe_json.py`.
+- **Naprawione błędy:** Explore items #2–#7, #9–#10 ( #1 already in prior commit). #8 emulator smoke gaps left for a later pass.
+- **Testy wykonane i wyniki:** 187 passed, 3 skipped. Audit clean.
+- **Testy niewykonane:** APK build, emulator smoke.
+- **Nierozwiązane problemy / blokady:** Emulator Notatki body assertions (#8); Ghost Hand live execution BLOCKED.
+- **Zadania do kontynuacji:** Emulator interaction coverage for Notatki body; merge stack when green.

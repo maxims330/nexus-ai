@@ -210,15 +210,20 @@ def set_timer(seconds: int, message: str = "NEXUS") -> IntentResult:
     if seconds <= 0:
         return IntentResult(ok=False, kind="timer", message="Podaj czas minutnika > 0.")
     if not _is_android():
-        mins = max(1, int(round(seconds / 60.0)))
+        if seconds < 60:
+            duration = "{} s".format(seconds)
+        elif seconds % 60 == 0:
+            duration = "{} min".format(seconds // 60)
+        else:
+            duration = "{} min {} s".format(seconds // 60, seconds % 60)
         return IntentResult(
             ok=True,
             kind="timer",
             platform="desktop",
             message=(
                 "Desktop: nie uruchamiam minutnika systemowego. "
-                "Na Androidzie ustawiłbym {} min („{}”)."
-            ).format(mins, message),
+                "Na Androidzie ustawiłbym {} („{}”)."
+            ).format(duration, message),
         )
     try:
         from jnius import autoclass
