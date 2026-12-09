@@ -26,43 +26,54 @@ class RuntimeFixesMixin:
         ids = self.settings_screen.ids
         if "assistant_name" not in ids:
             return
-        ids.assistant_name.text = self.settings.get("assistant_name", "NEXUS")
-        if "api_url" in ids:
-            ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
-        if "custom_instructions" in ids:
-            ids.custom_instructions.text = self.settings.get("custom_instructions", "")
-        if "theme_select" in ids:
-            key = self.settings.get("theme", "mint")
-            ids.theme_select.text = "NEXUS RED" if key == "mint" else str(key).upper()
-        length_map = {
-            "short": "Krótka odpowiedź",
-            "balanced": "Zwykła długość",
-            "detailed": "Szczegółowa odpowiedź",
-        }
-        if "response_length" in ids:
-            ids.response_length.text = length_map.get(
-                self.settings.get("response_length", "balanced"), "Zwykła długość"
-            )
-        think_map = {
-            "fast": "Tryb szybki",
-            "standard": "Tryb zwykły",
-            "deep": "Tryb intensywny",
-        }
-        if "thinking_mode" in ids:
-            ids.thinking_mode.text = think_map.get(
-                self.settings.get("thinking_mode", "standard"), "Tryb zwykły"
-            )
-        if "multi_brain" in ids:
-            ids.multi_brain.text = (
-                "Włączone" if self.settings.get("multi_brain") else "Wyłączone"
-            )
-        if "model_select" in ids:
-            ids.model_select.values = tuple(item["label"] for item in self.model_options)
-            selected = self.settings.get("preferred_model", "auto")
-            ids.model_select.text = next(
-                (item["label"] for item in self.model_options if item["id"] == selected),
-                self.model_options[0]["label"],
-            )
+        # Setting widget values fires their on_text autosave callbacks; while
+        # loading they must not write half-filled state back to settings.
+        self._settings_loading = True
+        try:
+            ids.assistant_name.text = str(self.settings.get("assistant_name", "NEXUS"))
+            if "api_url" in ids:
+                ids.api_url.text = self.settings.get("api_url", DEFAULT_SETTINGS["api_url"])
+            if "custom_instructions" in ids:
+                ids.custom_instructions.text = self.settings.get("custom_instructions", "")
+            if "theme_select" in ids:  # legacy layouts with a theme spinner
+                key = self.settings.get("theme", "mint")
+                ids.theme_select.text = "NEXUS RED" if key == "mint" else str(key).upper()
+            length_map = {
+                "short": "Krótka odpowiedź",
+                "balanced": "Zwykła długość",
+                "detailed": "Szczegółowa odpowiedź",
+            }
+            if "response_length" in ids:
+                ids.response_length.text = length_map.get(
+                    self.settings.get("response_length", "balanced"), "Zwykła długość"
+                )
+            think_map = {
+                "fast": "Tryb szybki",
+                "standard": "Tryb zwykły",
+                "deep": "Tryb intensywny",
+            }
+            if "thinking_mode" in ids:
+                ids.thinking_mode.text = think_map.get(
+                    self.settings.get("thinking_mode", "standard"), "Tryb zwykły"
+                )
+            if "multi_brain" in ids:
+                ids.multi_brain.text = (
+                    "Włączone" if self.settings.get("multi_brain") else "Wyłączone"
+                )
+            if "model_select" in ids:
+                from nexus_ui.settings_actions import model_spinner_state
+
+                values, text, mapping = model_spinner_state(
+                    self.model_options,
+                    self.model_display_to_id,
+                    self.settings.get("preferred_model", "auto"),
+                )
+                self.model_display_to_id = mapping
+                ids.model_select.values = values
+                ids.model_select.text = text
+        finally:
+            self._settings_loading = False
+        self._refresh_settings_info()
 
     def open_plus_menu(self) -> None:
         content = BoxLayout(orientation="vertical", padding=12, spacing=8)
