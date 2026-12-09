@@ -7,9 +7,9 @@ from typing import Any
 
 from backend.tools.convert import convert_units, format_convert_reply
 from backend.tools.currency import (
+    _CURRENCY_ALIASES,
     build_currency_payload,
     format_currency_reply,
-    normalize_currency_code,
 )
 from backend.tools.holidays import build_holidays_payload, format_holidays_reply
 from backend.tools.http_util import ToolHttpError
@@ -32,8 +32,10 @@ _KURS_RE = re.compile(
     re.UNICODE,
 )
 _WEATHER_RE = re.compile(
-    r"(?i)^\s*(?:jaka\s+jest\s+)?(?:pogoda|prognoza(?:\s+pogody)?)"
-    r"(?:\s+(?:w|we|na|dla))?\s+(?P<city>.+?)\s*[?]?\s*$",
+    r"(?i)^\s*(?:jaka\s+jest\s+)?(?:"
+    r"(?:pogoda|prognoza\s+pogody)(?:\s+(?:w|we|na|dla))?"
+    r"|prognoza\s+(?:w|we|dla)"
+    r")\s+(?P<city>.+?)\s*[?]?\s*$",
     re.UNICODE,
 )
 _WEATHER_SHORT_RE = re.compile(r"(?i)^\s*pogoda\s*[?]?\s*$")
@@ -58,6 +60,38 @@ _CONVERT_ARROW_RE = re.compile(
     r"(?P<frm>[A-Za-z°μµ²³]+)\s*(?:->|→|=)\s*(?P<to>[A-Za-z°μµ²³]+)\s*[?]?\s*$",
     re.UNICODE,
 )
+
+
+# ISO codes published in NBP table A (plus PLN). A bare 3-letter word such as
+# "lat" or "kot" must not be treated as a currency, so non-alias codes are only
+# accepted when the user typed them in upper case ("kurs THB").
+_NBP_CODES = frozenset(
+    "PLN THB USD AUD HKD CAD NZD SGD EUR HUF CHF GBP UAH JPY CZK DKK ISK NOK SEK "
+    "RON BGN TRY ILS CLP PHP MXN ZAR BRL MYR IDR INR KRW CNY XDR".split()
+)
+
+# Words that show the "city" capture is really a longer question, not a place.
+_WEATHER_STOPWORDS = frozenset(
+    "i oraz a albo czy co jak jaka jaki jakie kiedy dlaczego ile gdzie że ze "
+    "rok roku lata lat miesiąc miesiac tydzień tydzien weekend gospodarki "
+    "gospodarka kraju polityki rynku".split()
+)
+
+
+def _known_currency(label: str) -> bool:
+    raw = (label or "").strip()
+    if raw.casefold().replace(".", "") in _CURRENCY_ALIASES:
+        return True
+    return raw.isupper() and raw in _NBP_CODES
+
+
+def _plausible_city(city: str) -> bool:
+    if not city or len(city) > 40 or any(ch.isdigit() for ch in city):
+        return False
+    words = city.replace(",", " ").split()
+    if not words or len(words) > 3:
+        return False
+    return not any(word.casefold() in _WEATHER_STOPWORDS for word in words)
 
 
 def _parse_amount(raw: str) -> float:
@@ -124,29 +158,27 @@ def try_tool_answer(message: str) -> dict[str, Any] | None:
     match = _WEATHER_RE.match(text)
     if match:
         city = (match.group("city") or "").strip(" .,!?")
-        if city and city.casefold() not in {"dziś", "dzis", "dzisiaj", "jutro"}:
+        if (
+            city
+            and city.casefold() not in {"dziś", "dzis", "dzisiaj", "jutro"}
+            and _plausible_city(city)
+        ):
             return _weather(city)
 
     if _WEATHER_SHORT_RE.match(text):
         return _weather("Warszawa")
 
     match = _ILE_TO_RE.match(text)
-    if match:
+    if match and _known_currency(match.group("label")):
         return _currency(match.group("label"), _parse_amount(match.group("amount")))
 
     match = _KURS_RE.match(text)
-    if match:
+    if match and _known_currency(match.group("label")):
         return _currency(match.group("label"), 1.0)
 
     soft = _AMOUNT_RE.fullmatch(text.rstrip("?"))
-    if soft:
-        label = soft.group("label")
-        try:
-            normalize_currency_code(label)
-        except ToolHttpError:
-            pass
-        else:
-            return _currency(label, _parse_amount(soft.group("amount")))
+    if soft and _known_currency(soft.group("label")):
+        return _currency(soft.group("label"), _parse_amount(soft.group("amount")))
 
     match = _HOLIDAY_RE.match(text)
     if match:

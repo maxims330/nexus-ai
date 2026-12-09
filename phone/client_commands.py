@@ -24,11 +24,14 @@ except ImportError:  # pragma: no cover - repo layout vs APK flat layout
     )
     from phone.notes_store import NotesStore
 
+# Verbs ("zanotuj", "dodaj do listy") may be followed directly by text. Bare
+# nouns ("notatka", "zadanie", "todo") only count as commands with an explicit
+# ":" / "-" separator, so "Zadanie z matematyki: ..." still reaches the AI.
 _NOTE_RE = re.compile(
-    r"(?is)^\s*(?:zanotuj|notatka|zapisz\s+notatk[eę])\s*[:\-]?\s*(.+)$"
+    r"(?is)^\s*(?:(?:zanotuj|zapisz\s+notatk[eę])\b\s*[:\-–]?|notatka\s*[:\-–])\s*(.+)$"
 )
 _TODO_RE = re.compile(
-    r"(?is)^\s*(?:dodaj\s+do\s+listy|todo|zadanie)\s*[:\-]?\s*(.+)$"
+    r"(?is)^\s*(?:dodaj\s+do\s+listy\b\s*[:\-–]?|(?:todo|zadanie)\s*[:\-–])\s*(.+)$"
 )
 _SHOW_LIST_RE = re.compile(
     r"(?is)^\s*(?:pokaż\s+listę|pokaz\s+liste|lista\s+zadań|lista\s+zadan|"

@@ -56,6 +56,16 @@ _CURRENCY_ALIASES = {
     "juan": "CNY",
     "ron": "RON",
     "try": "TRY",
+    # Genitive forms used in "kurs dolara", "ile kosztuje funta" etc.
+    "złotego": "PLN",
+    "zlotego": "PLN",
+    "dolara": "USD",
+    "funta": "GBP",
+    "franka": "CHF",
+    "forinta": "HUF",
+    "hrywny": "UAH",
+    "jena": "JPY",
+    "juana": "CNY",
 }
 
 
