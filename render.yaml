@@ -47,3 +47,13 @@ services:
         value: "30"
       - key: NEXUS_TRUST_PROXY
         value: "true"
+      # Ghost Hand (optional). Set NEXUS_GHOST_WORKSPACE to a writable git checkout
+      # of this repo on the service. Publish needs a fine-grained GitHub token.
+      - key: NEXUS_GHOST_WORKSPACE
+        sync: false
+      - key: NEXUS_GITHUB_REPOSITORY
+        value: maxims330/nexus-ai
+      - key: NEXUS_GITHUB_TOKEN
+        sync: false
+      - key: NEXUS_DEV_STATE_DIR
+        sync: false

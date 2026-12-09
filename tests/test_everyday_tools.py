@@ -161,7 +161,9 @@ class EverydayToolsApiTests(unittest.TestCase):
         payload = self.client.get("/capabilities").json()
         self.assertTrue(payload.get("everyday_tools"))
         self.assertTrue(payload.get("intent_router"))
-        self.assertFalse(payload.get("ghost_hand"))
+        # Ghost Hand reports honest availability (off unless NEXUS_GHOST_WORKSPACE is set).
+        self.assertIn("ghost_hand", payload)
+        self.assertIn("ghost_hand_note", payload)
         tools = payload.get("tools") or {}
         for key in ("weather", "currency", "holidays", "convert"):
             self.assertIn(key, tools)

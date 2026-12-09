@@ -1,10 +1,12 @@
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import lru_cache
 import asyncio
 import json
 import os
 import re
 import threading
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -29,10 +31,77 @@ from backend.tools.intent_router import try_tool_answer
 from backend.tools.weather import build_weather_payload
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
 from nexus_core.local_brain import try_local_answer
+from nexus_ghost.chat_integration import handle_ghost_hand_message
+from nexus_ghost.manager import get_manager
 
-APP_VERSION = "0.4.1"
+APP_VERSION = "0.4.2"
 
-app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    # Register workspace-isolated /dev test runner only at process startup,
+    # not at import time (keeps unit tests that assert the blocked default honest).
+    clear_fn = None
+    try:
+        from nexus_dev.isolated_runner import register_default_isolated_runner
+        from nexus_dev.test_engine import clear_isolated_runner
+
+        register_default_isolated_runner()
+        clear_fn = clear_isolated_runner
+    except Exception:
+        clear_fn = None
+    try:
+        yield
+    finally:
+        if clear_fn is not None:
+            try:
+                clear_fn()
+            except Exception:
+                pass
+
+
+app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION, lifespan=_lifespan)
+
+
+def ghost_hand_workspace() -> Path:
+    env = os.environ.get("NEXUS_GHOST_WORKSPACE", "").strip()
+    return Path(env or ".").resolve()
+
+
+def ghost_hand_available() -> bool:
+    """Ghost Hand is available only when NEXUS_GHOST_WORKSPACE is explicitly set and writable."""
+    env = os.environ.get("NEXUS_GHOST_WORKSPACE", "").strip()
+    if not env:
+        return False
+    try:
+        path = Path(env).resolve()
+        return path.is_dir() and os.access(path, os.W_OK)
+    except Exception:
+        return False
+
+
+def ghost_hand_status() -> dict:
+    """Honest readiness fields for /health and /capabilities."""
+    available = ghost_hand_available()
+    workspace = ghost_hand_workspace() if available else None
+    git_ok = False
+    if workspace is not None:
+        git_ok = (workspace / ".git").exists()
+    publish_ok = bool(
+        os.environ.get("NEXUS_GITHUB_TOKEN", "").strip()
+        and os.environ.get("NEXUS_GITHUB_REPOSITORY", "").strip()
+    )
+    return {
+        "ghost_hand": available,
+        "ghost_hand_git": bool(available and git_ok),
+        "ghost_hand_publish": bool(available and git_ok and publish_ok),
+        "ghost_hand_note": (
+            "Aktywny przy NEXUS_GHOST_WORKSPACE. Plan wymaga potwierdzenia; "
+            "zmiany tylko w izolowanym worktree (nie na main)."
+            if available
+            else "Ustaw NEXUS_GHOST_WORKSPACE na zapisywalny checkout repozytorium."
+        ),
+    }
 
 _SECRET_RE = re.compile(
     r"(?i)(bearer\s+[a-z0-9._\-+/=]{8,}|"
@@ -136,7 +205,7 @@ def health():
         "provider_config_warnings_count": len(provider_warnings),
         "auth_required": bool(configured_api_key()),
         "rate_limit_per_minute": rate_limit_per_minute(),
-        "ghost_hand": False,
+        **ghost_hand_status(),
         "local_instant_brain": True,
         "everyday_tools": True,
         "intent_router": True,
@@ -197,8 +266,7 @@ def capabilities():
             "Polski router intencji (pogoda, kursy NBP, święta, jednostki) "
             "odpowiada przed modelami LLM — 0 quota."
         ),
-        "ghost_hand": False,
-        "ghost_hand_note": "Ghost Hand nie jest częścią tego wydania.",
+        **ghost_hand_status(),
         "stream": True,
         "streaming_note": (
             "POST /chat/stream wysyła SSE: status, delta, final albo error. "
@@ -635,6 +703,49 @@ def tools_convert(
         return convert_units(float(value), from_unit, to)
     except (ValueError, TypeError, KeyError) as exc:
         return _tool_error_response(exc)
+
+class GhostHandRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    session_id: str = Field(min_length=8, max_length=64)
+    logs: str | None = Field(default=None, max_length=8000)
+
+
+@app.post("/ghost-hand", dependencies=[Depends(enforce_rate_limit), Depends(enforce_api_key)])
+async def ghost_hand(body: GhostHandRequest):
+    """Invoke Ghost Hand when a writable workspace is configured."""
+    if not ghost_hand_available():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Ghost Hand niedostępny: ustaw NEXUS_GHOST_WORKSPACE na "
+                "zapisywalny katalog z checkoutem repozytorium."
+            ),
+        )
+    try:
+        manager = get_manager(ghost_hand_workspace())
+        controller = manager.get(body.session_id)
+        core = None
+        try:
+            core = get_nexus_core()
+        except Exception:
+            core = None
+        result = await handle_ghost_hand_message(
+            body.message,
+            controller,
+            logs=body.logs,
+            core=core,
+        )
+        if result is None:
+            return {"status": "ignored", "reply": "Nie rozpoznano polecenia Ghost Hand."}
+        return result
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Błąd Ghost Hand: {}".format(redact_text(str(exc))[:200]),
+        ) from exc
+
 
 # Register after backend initialization to avoid import-order/circular-init issues.
 from backend.dev_api import router as dev_router

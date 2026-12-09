@@ -9,7 +9,7 @@ import urllib.request
 from typing import Any
 
 DEFAULT_TIMEOUT_SECONDS = 5.0
-USER_AGENT = "NEXUS-AI/0.4.1 (+https://github.com/maxims330/nexus-ai)"
+USER_AGENT = "NEXUS-AI/0.4.2 (+https://github.com/maxims330/nexus-ai)"
 
 
 class ToolHttpError(Exception):

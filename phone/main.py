@@ -1,4 +1,4 @@
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 import json
 import os
@@ -253,69 +253,8 @@ _FONT_SIZES = {
 }
 
 # Named color themes — applied live via App ListProperty bindings in KV.
-THEME_PRESETS = {
-    **NOIR_PRESETS,
-    "Ember": {
-        "c_bg": (0.04, 0.02, 0.01, 1),
-        "c_bg_top": (0.08, 0.04, 0.02, 1),
-        "c_panel": (0.12, 0.07, 0.04, 1),
-        "c_panel_hi": (0.16, 0.09, 0.05, 1),
-        "c_assist": (0.18, 0.08, 0.04, 1),
-        "c_user": (0.12, 0.1, 0.08, 1),
-        "c_accent": (0.92, 0.42, 0.12, 1),
-        "c_accent_dim": (0.55, 0.25, 0.08, 1),
-        "c_text": (0.98, 0.95, 0.9, 1),
-        "c_muted": (0.62, 0.52, 0.42, 1),
-        "c_line": (0.28, 0.16, 0.08, 1),
-        "mark": (0.85, 0.35, 0.1, 1),
-        "mark_core": (0.95, 0.5, 0.15, 1),
-    },
-    "Graphite": {
-        "c_bg": (0.05, 0.05, 0.055, 1),
-        "c_bg_top": (0.08, 0.08, 0.09, 1),
-        "c_panel": (0.12, 0.12, 0.13, 1),
-        "c_panel_hi": (0.16, 0.16, 0.17, 1),
-        "c_assist": (0.14, 0.14, 0.16, 1),
-        "c_user": (0.1, 0.1, 0.11, 1),
-        "c_accent": (0.55, 0.72, 0.78, 1),
-        "c_accent_dim": (0.28, 0.38, 0.42, 1),
-        "c_text": (0.94, 0.94, 0.95, 1),
-        "c_muted": (0.55, 0.55, 0.58, 1),
-        "c_line": (0.22, 0.22, 0.24, 1),
-        "mark": (0.45, 0.62, 0.68, 1),
-        "mark_core": (0.65, 0.82, 0.88, 1),
-    },
-    "Forest": {
-        "c_bg": (0.02, 0.04, 0.03, 1),
-        "c_bg_top": (0.04, 0.07, 0.05, 1),
-        "c_panel": (0.07, 0.11, 0.08, 1),
-        "c_panel_hi": (0.1, 0.15, 0.11, 1),
-        "c_assist": (0.08, 0.14, 0.1, 1),
-        "c_user": (0.09, 0.1, 0.09, 1),
-        "c_accent": (0.35, 0.72, 0.48, 1),
-        "c_accent_dim": (0.18, 0.4, 0.26, 1),
-        "c_text": (0.93, 0.96, 0.93, 1),
-        "c_muted": (0.5, 0.58, 0.52, 1),
-        "c_line": (0.14, 0.24, 0.17, 1),
-        "mark": (0.28, 0.6, 0.4, 1),
-        "mark_core": (0.45, 0.82, 0.55, 1),
-    },
-    "Ocean": {
-        "c_bg": (0.02, 0.04, 0.06, 1),
-        "c_bg_top": (0.03, 0.07, 0.1, 1),
-        "c_panel": (0.06, 0.1, 0.14, 1),
-        "c_panel_hi": (0.08, 0.14, 0.18, 1),
-        "c_assist": (0.06, 0.12, 0.18, 1),
-        "c_user": (0.09, 0.1, 0.12, 1),
-        "c_accent": (0.2, 0.62, 0.78, 1),
-        "c_accent_dim": (0.1, 0.35, 0.45, 1),
-        "c_text": (0.93, 0.96, 0.98, 1),
-        "c_muted": (0.48, 0.56, 0.62, 1),
-        "c_line": (0.12, 0.22, 0.28, 1),
-        "mark": (0.15, 0.5, 0.65, 1),
-        "mark_core": (0.3, 0.75, 0.9, 1),
-    },
-}
+# Full catalog lives in appearance.NOIR_PRESETS (Personalizacja → Wygląd).
+THEME_PRESETS = dict(NOIR_PRESETS)
 THEME_NAMES = tuple(THEME_PRESETS.keys())
 
 SUGGESTION_PROMPTS = (
@@ -1190,12 +1129,18 @@ KV = r"""
                             spacing: dp(8)
                     FieldLabel:
                         text: "Kolor akcentu"
-                    BoxLayout:
-                        id: accent_row
+                    ScrollView:
                         size_hint_y: None
-                        height: dp(44)
-                        spacing: dp(12)
-                        padding: dp(4), dp(6)
+                        height: dp(48)
+                        do_scroll_y: False
+                        bar_width: 0
+                        BoxLayout:
+                            id: accent_row
+                            size_hint_x: None
+                            width: self.minimum_width
+                            height: dp(44)
+                            spacing: dp(10)
+                            padding: dp(4), dp(6)
                     FieldLabel:
                         text: "Rozmiar tekstu czatu"
                     Spinner:
@@ -2896,10 +2841,12 @@ class NexusApp(App):
                     except (TypeError, ValueError):
                         missing_count = 0
                     text = (
-                        "Status: OK · engine={} · local_brain={} · cooling={} · modele={}/{}"
+                        "Status: OK · engine={} · local_brain={} · ghost_hand={} · "
+                        "cooling={} · modele={}/{}"
                     ).format(
                         payload.get("engine", "?"),
                         "tak" if local else "nie",
+                        "tak" if payload.get("ghost_hand") else "nie",
                         cooling,
                         models_count if models_ready else 0,
                         models_count,
@@ -3194,6 +3141,12 @@ class NexusApp(App):
             self.chat_screen.ids.scroll.scroll_y = 0
             return
 
+        # Ghost Hand: route repair requests to backend when available.
+        lower_msg = message.lower()
+        if "ghost hand" in lower_msg or lower_msg.startswith("napraw "):
+            self._dispatch_ghost_hand(message)
+            return
+
         self.request_in_progress = True
         self._cancel_event.clear()
         self._stream_response = None
@@ -3204,6 +3157,76 @@ class NexusApp(App):
         self._set_cancel_enabled(True)
         self.chat_screen.status_text = "NEXUS myśli..."
         threading.Thread(target=self._request_reply, args=(message,), daemon=True).start()
+
+    def _dispatch_ghost_hand(self, message):
+        """Send a repair request to the Ghost Hand endpoint."""
+        base = (self.settings.get("api_url") or "").rstrip("/")
+        if not base:
+            self._show_error("Brak adresu backendu. Ustaw HTTPS w Ustawieniach.")
+            return
+        try:
+            _validate_api_base(base)
+        except ValueError as exc:
+            self._show_error(str(exc))
+            return
+        self.request_in_progress = True
+        self._cancel_event.clear()
+        self._set_cancel_enabled(True)
+        self.chat_screen.status_text = "Ghost Hand…"
+        session_id = getattr(self, "_ghost_session_id", None)
+        if not session_id:
+            session_id = uuid.uuid4().hex[:16]
+            self._ghost_session_id = session_id
+
+        def _worker():
+            try:
+                headers = _auth_headers_for_url(base, self.settings.get("api_key"))
+                payload = {
+                    "message": message,
+                    "session_id": session_id,
+                    "logs": None,
+                }
+                response = requests.post(
+                    base + "/ghost-hand",
+                    json=payload,
+                    headers=headers,
+                    timeout=120,
+                    allow_redirects=False,
+                )
+                if self._cancel_event.is_set():
+                    Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
+                    return
+                if response.status_code >= 400:
+                    detail = "błąd HTTP {}".format(response.status_code)
+                    try:
+                        body = response.json()
+                        if isinstance(body, dict) and body.get("detail"):
+                            detail = body.get("detail")
+                    except ValueError:
+                        detail = (response.text or detail)[:200]
+                    Clock.schedule_once(
+                        lambda _dt, d=detail: self._show_error(
+                            "Ghost Hand: {}".format(d)
+                        ),
+                        0,
+                    )
+                    return
+                data = response.json()
+                reply = (
+                    data.get("reply")
+                    or data.get("message")
+                    or str(data)
+                )
+                Clock.schedule_once(lambda _dt, r=reply: self._show_reply(r), 0)
+            except Exception as exc:
+                Clock.schedule_once(
+                    lambda _dt, e=str(exc): self._show_error(
+                        "Ghost Hand: {}".format(e)
+                    ),
+                    0,
+                )
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _append_backend_health_to_diag(self, local_answer):
         """Append live /health fields to a local diag report (best-effort)."""

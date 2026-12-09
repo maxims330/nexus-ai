@@ -6,14 +6,23 @@ Aplikacja z `nexus_ai_phone_build.zip` wysyła czat na `POST /chat`. Backend pyt
 
 Klucze dostawców są tylko w zmiennych środowiskowych backendu. Nie wolno ich wkładać do APK ani commitować do repozytorium.
 
-Wersja aplikacji i API: **0.4.1**. Identyfikator pakietu Androida: `app.nexusai.nexusai`.
+Wersja aplikacji i API: **0.4.2**. Identyfikator pakietu Androida: `app.nexusai.nexusai`.
 Local Instant Brain (czas/math/diag) działa bez spalania darmowego quota.
+Ghost Hand (`napraw …` / `ghost hand`) jest w APK i API, ale na backendzie włącza się dopiero po ustawieniu `NEXUS_GHOST_WORKSPACE`.
 
 ## Dokumenty
 
 - `NEXUS_CORE_FREE_ONLINE.md` — silnik i dozwolone modele
 - `NEXUS_BACKEND_DEPLOY_PL.md` — przygotowanie Render (sam plik nic nie wdraża)
-- `NEXUS_STATUS.md` — co jest na gałęzi main
+- `NEXUS_STATUS.md` — status gałęzi
+- `docs/GHOST_HAND_AUTOREPAIR.md` — jak działa publikacja napraw APK
+
+## Ghost Hand
+
+1. Ustaw na usłudze backendu `NEXUS_GHOST_WORKSPACE` na zapisywalny checkout tego repo (z `.git`).
+2. Opcjonalnie `NEXUS_GITHUB_TOKEN` + `NEXUS_GITHUB_REPOSITORY` jeśli ma publikować release APK po naprawie.
+3. Sprawdź `/health`: `ghost_hand` / `ghost_hand_git` / `ghost_hand_publish`.
+4. Na telefonie: `Testuj połączenie` pokaże `ghost_hand=tak`, a wiadomość zaczynająca się od `napraw ` idzie na `POST /ghost-hand`.
 
 ## Testy
 
