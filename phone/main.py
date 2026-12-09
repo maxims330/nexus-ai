@@ -320,8 +320,7 @@ THEME_NAMES = tuple(THEME_PRESETS.keys())
 
 SUGGESTION_PROMPTS = (
     "Kim jesteś?",
-    "Co jest unikalne?",
-    "Czy to zużywa quota?",
+    "Co umiesz?",
     "Paszport",
 )
 
@@ -411,6 +410,24 @@ KV = r"""
             size: self.size
             radius: [min(dp(14), self.height / 2)]
 
+# Quiet header actions — same hit targets as before, no filled panels.
+<HeaderGhost@Button>:
+    background_normal: ""
+    background_down: ""
+    background_disabled_normal: ""
+    background_color: 0, 0, 0, 0
+    color: app.c_muted
+    font_size: "12sp"
+    size_hint_y: None
+    height: dp(42)
+    canvas.before:
+        Color:
+            rgba: (app.c_line[0], app.c_line[1], app.c_line[2], 0.55) if self.state == "down" else (0, 0, 0, 0)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(12)]
+
 <AccentButton@Button>:
     background_normal: ""
     background_down: ""
@@ -431,9 +448,9 @@ KV = r"""
 
 <SectionLabel@Label>:
     size_hint_y: None
-    height: dp(28)
+    height: dp(22)
     bold: True
-    color: app.c_accent
+    color: app.c_muted
     font_size: "11sp"
     halign: "left"
     valign: "bottom"
@@ -446,6 +463,21 @@ KV = r"""
     font_size: "12sp"
     halign: "left"
     text_size: self.size
+
+# Soft grouped block for settings — one job per card, breathing room.
+<SettingsCard@BoxLayout>:
+    orientation: "vertical"
+    size_hint_y: None
+    height: self.minimum_height
+    padding: dp(16), dp(14)
+    spacing: dp(10)
+    canvas.before:
+        Color:
+            rgba: app.c_panel
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(18)]
 
 <ChatBubble>:
     # Plain, full-width conversation text. No message cards or speech bubbles.
@@ -520,7 +552,7 @@ KV = r"""
 <ChatScreen>:
     name: "chat"
     status_text: "Gotowy"
-    link_text: "Połączono z NEXUS"
+    link_text: "sprawdzanie…"
     canvas.before:
         Color:
             rgba: app.c_bg
@@ -529,17 +561,17 @@ KV = r"""
             size: self.size
     BoxLayout:
         orientation: "vertical"
-        padding: dp(16), dp(10), dp(16), dp(12)
-        spacing: dp(8)
+        padding: dp(16), dp(12), dp(16), dp(14)
+        spacing: dp(6)
 
-        # Lekki pasek aplikacji zamiast panelu z szeregiem ciężkich przycisków.
+        # Brand + four quiet header actions. Widths stay fixed for emulator smoke.
         BoxLayout:
             size_hint_y: None
             height: dp(54)
             spacing: dp(8)
             BoxLayout:
                 orientation: "vertical"
-                spacing: dp(1)
+                spacing: dp(0)
                 Label:
                     id: header_title
                     text: "NEXUS"
@@ -548,7 +580,7 @@ KV = r"""
                     halign: "left"
                     text_size: self.size
                     valign: "bottom"
-                    font_size: "21sp"
+                    font_size: "22sp"
                     shorten: True
                     shorten_from: "right"
                 Label:
@@ -561,28 +593,29 @@ KV = r"""
                     font_size: "11sp"
                     shorten: True
                     shorten_from: "right"
-            GhostButton:
+            HeaderGhost:
                 text: "+"
                 font_size: "22sp"
+                color: app.c_text
                 size_hint_x: None
                 width: dp(42)
                 height: dp(42)
                 on_release: app.new_conversation()
-            GhostButton:
+            HeaderGhost:
                 text: "Historia"
                 font_size: "11sp"
                 size_hint_x: None
                 width: dp(66)
                 height: dp(42)
                 on_release: app.open_history()
-            GhostButton:
+            HeaderGhost:
                 text: "Notatki"
                 font_size: "11sp"
                 size_hint_x: None
                 width: dp(66)
                 height: dp(42)
                 on_release: app.open_notes()
-            GhostButton:
+            HeaderGhost:
                 text: "Menu"
                 font_size: "11sp"
                 size_hint_x: None
@@ -590,7 +623,6 @@ KV = r"""
                 height: dp(42)
                 on_release: app.open_settings()
 
-        # Delikatny separator, bez kart i tabel.
         Widget:
             size_hint_y: None
             height: dp(1)
@@ -601,7 +633,6 @@ KV = r"""
                     pos: self.pos
                     size: self.size
 
-        # Historia rozmowy zajmuje całą dostępną przestrzeń.
         ScrollView:
             id: scroll
             do_scroll_x: False
@@ -613,15 +644,17 @@ KV = r"""
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
-                spacing: dp(14)
-                padding: dp(2), dp(12), dp(2), dp(18)
+                spacing: dp(16)
+                padding: dp(2), dp(16), dp(2), dp(20)
 
-        # Status jest dyskretny i nie konkuruje z treścią rozmowy.
+        # Hidden when idle — only appears while thinking / after an action.
         Label:
+            id: status_label
             text: root.status_text
             font_name: app.mono_font
             size_hint_y: None
-            height: dp(18)
+            height: dp(0)
+            opacity: 0
             color: app.c_muted
             font_size: "10sp"
             halign: "left"
@@ -629,11 +662,13 @@ KV = r"""
             shorten: True
             shorten_from: "right"
 
-        # Szybkie akcje nad kompozytorem (pogoda, kursy, notatka, minutnik…).
+        # Quick chips stay in the tree (ids) but collapsed — tools live in chat.
         ScrollView:
             id: quick_chips
             size_hint_y: None
-            height: dp(40)
+            height: dp(0)
+            opacity: 0
+            disabled: True
             do_scroll_x: True
             do_scroll_y: False
             bar_width: 0
@@ -642,30 +677,29 @@ KV = r"""
                 id: quick_chip_row
                 orientation: "horizontal"
                 size_hint: None, None
-                height: dp(36)
+                height: dp(0)
                 width: self.minimum_width
                 spacing: dp(8)
                 padding: dp(2), 0
 
-        # Jedno pole kompozycji, przyklejone do dołu jak w komunikatorze AI.
         BoxLayout:
             size_hint_y: None
-            height: dp(58)
-            spacing: dp(8)
-            padding: dp(7), dp(6)
+            height: dp(56)
+            spacing: dp(6)
+            padding: dp(6), dp(5)
             canvas.before:
                 Color:
                     rgba: app.c_line
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
-                    radius: [dp(22)]
+                    radius: [dp(20)]
                 Color:
                     rgba: app.c_panel_hi
                 RoundedRectangle:
                     pos: self.x + dp(1), self.y + dp(1)
                     size: self.width - dp(2), self.height - dp(2)
-                    radius: [dp(21)]
+                    radius: [dp(19)]
             TextInput:
                 id: message_input
                 hint_text: "Napisz wiadomość…"
@@ -679,12 +713,12 @@ KV = r"""
                 padding: dp(12), (self.height - self.line_height) / 2
                 font_size: "15sp"
                 on_text_validate: app.send_message()
-            GhostButton:
+            HeaderGhost:
                 id: cancel_btn
                 text: "Stop"
                 size_hint_x: None
-                width: dp(48)
-                height: dp(44)
+                width: 0
+                height: dp(42)
                 font_size: "11sp"
                 color: app.c_muted
                 disabled: True
@@ -693,9 +727,9 @@ KV = r"""
             AccentButton:
                 text: "Wyślij"
                 size_hint_x: None
-                width: dp(76)
-                height: dp(44)
-                font_size: "12sp"
+                width: dp(78)
+                height: dp(42)
+                font_size: "13sp"
                 on_release: app.send_message()
 
 <HistoryScreen>:
@@ -708,8 +742,8 @@ KV = r"""
             size: self.size
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14)
-        spacing: dp(10)
+        padding: dp(16), dp(12)
+        spacing: dp(12)
         BoxLayout:
             size_hint_y: None
             height: dp(48)
@@ -756,8 +790,8 @@ KV = r"""
             size: self.size
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14)
-        spacing: dp(10)
+        padding: dp(16), dp(12)
+        spacing: dp(12)
         BoxLayout:
             size_hint_y: None
             height: dp(48)
@@ -775,11 +809,11 @@ KV = r"""
                 width: dp(80)
                 on_release: app.open_chat()
         Label:
-            text: "Lokalnie na urządzeniu (JSON). Komendy: zanotuj …, dodaj do listy …, pokaż listę."
+            text: "Zapis lokalny. Napisz w czacie: zanotuj …"
             size_hint_y: None
-            height: dp(40)
+            height: dp(28)
             color: app.c_muted
-            font_size: "11sp"
+            font_size: "12sp"
             halign: "left"
             text_size: self.size
         ScrollView:
@@ -799,7 +833,7 @@ KV = r"""
 
 <SettingsScreen>:
     name: "settings"
-    connection_status: "Status połączenia: nie sprawdzono"
+    connection_status: "Status: nie sprawdzono"
     canvas.before:
         Color:
             rgba: app.c_bg
@@ -808,8 +842,8 @@ KV = r"""
             size: self.size
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14)
-        spacing: dp(10)
+        padding: dp(16), dp(12)
+        spacing: dp(12)
         BoxLayout:
             size_hint_y: None
             height: dp(48)
@@ -843,161 +877,176 @@ KV = r"""
                 orientation: "vertical"
                 size_hint_y: None
                 height: self.minimum_height
-                spacing: dp(8)
-                padding: dp(2), dp(8)
-                SectionLabel:
-                    text: "POŁĄCZENIE"
-                FieldLabel:
-                    text: "Adres serwera (HTTPS w produkcji)"
-                TextInput:
-                    id: api_url
-                    multiline: False
-                    size_hint_y: None
-                    height: dp(44)
-                    foreground_color: app.c_text
-                    background_color: app.c_panel_hi
-                    padding: dp(12), dp(12)
-                    font_size: "14sp"
-                    hint_text: "https://twoj-serwis.onrender.com"
-                FieldLabel:
-                    text: "Klucz dostępu (opcjonalnie, NEXUS_API_KEY)"
-                BoxLayout:
-                    size_hint_y: None
-                    height: dp(44)
-                    spacing: dp(6)
+                spacing: dp(14)
+                padding: dp(0), dp(10), dp(0), dp(18)
+
+                SettingsCard:
+                    SectionLabel:
+                        text: "POŁĄCZENIE"
+                    FieldLabel:
+                        text: "Adres serwera"
                     TextInput:
-                        id: api_key
+                        id: api_url
                         multiline: False
-                        password: True
+                        size_hint_y: None
+                        height: dp(44)
                         foreground_color: app.c_text
                         background_color: app.c_panel_hi
                         padding: dp(12), dp(12)
                         font_size: "14sp"
-                        hint_text: "Pozostaw puste, jeśli serwer jest otwarty"
-                    GhostButton:
-                        id: toggle_key_btn
-                        text: "Pokaż"
-                        size_hint_x: None
-                        width: dp(72)
+                        hint_text: "https://twoj-serwis.onrender.com"
+                    FieldLabel:
+                        text: "Klucz dostępu (opcjonalnie)"
+                    BoxLayout:
+                        size_hint_y: None
                         height: dp(44)
-                        on_release: app.toggle_api_key_visibility()
-                Label:
-                    id: connection_status
-                    text: root.connection_status
-                    size_hint_y: None
-                    height: dp(40)
-                    color: app.c_muted
-                    font_size: "12sp"
-                    halign: "left"
-                    text_size: self.size
-                    valign: "middle"
-                Label:
-                    id: models_status
-                    text: "Modele AI: nie sprawdzono (Testuj połączenie)"
-                    size_hint_y: None
-                    height: dp(88)
-                    color: app.c_muted
-                    font_size: "12sp"
-                    halign: "left"
-                    text_size: self.size
-                    valign: "top"
-                BoxLayout:
-                    size_hint_y: None
-                    height: dp(44)
-                    spacing: dp(8)
-                    GhostButton:
-                        text: "Testuj połączenie"
+                        spacing: dp(8)
+                        TextInput:
+                            id: api_key
+                            multiline: False
+                            password: True
+                            foreground_color: app.c_text
+                            background_color: app.c_panel_hi
+                            padding: dp(12), dp(12)
+                            font_size: "14sp"
+                            hint_text: "Puste = serwer otwarty"
+                        GhostButton:
+                            id: toggle_key_btn
+                            text: "Pokaż"
+                            size_hint_x: None
+                            width: dp(72)
+                            height: dp(44)
+                            on_release: app.toggle_api_key_visibility()
+                    Label:
+                        id: connection_status
+                        text: root.connection_status
+                        size_hint_y: None
+                        height: dp(28)
+                        color: app.c_muted
+                        font_size: "12sp"
+                        halign: "left"
+                        text_size: self.size
+                        valign: "middle"
+                        shorten: True
+                        shorten_from: "right"
+                    Label:
+                        id: models_status
+                        text: "Modele AI: nie sprawdzono"
+                        size_hint_y: None
                         height: dp(44)
-                        on_release: app.test_connection()
-                    AccentButton:
-                        text: "Zapisz połączenie"
-                        on_release: app.save_settings(stay=True)
-                Label:
-                    text: "Klucze Groq / Cloudflare zostają wyłącznie na serwerze — nigdy w APK."
-                    size_hint_y: None
-                    height: dp(36)
-                    color: app.c_muted
-                    font_size: "11sp"
-                    halign: "left"
-                    text_size: self.size
-                SectionLabel:
-                    text: "ASYSTENT"
-                FieldLabel:
-                    text: "Imię"
-                TextInput:
-                    id: assistant_name
-                    multiline: False
-                    size_hint_y: None
-                    height: dp(42)
-                    foreground_color: app.c_text
-                    background_color: app.c_panel_hi
-                FieldLabel:
-                    text: "Styl odpowiedzi"
-                Spinner:
-                    id: personality
-                    text: "Przyjazny i konkretny"
-                    values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
-                    size_hint_y: None
-                    height: dp(42)
-                    background_normal: ""
-                    background_color: app.c_panel_hi
-                    color: app.c_text
-                FieldLabel:
-                    text: "Własne instrukcje (system)"
-                TextInput:
-                    id: custom_instructions
-                    size_hint_y: None
-                    height: dp(110)
-                    foreground_color: app.c_text
-                    background_color: app.c_panel_hi
-                    hint_text: "Np. unikaj lania wody, używaj list…"
-                SectionLabel:
-                    text: "PERSONALIZACJA"
-                Label:
-                    text: "Motyw, mowa i tryb modelu — ekran z zakładkami Wygląd / Czat / Model."
-                    size_hint_y: None
-                    height: dp(40)
-                    color: app.c_muted
-                    font_size: "11sp"
-                    halign: "left"
-                    text_size: self.size
-                AccentButton:
-                    text: "Otwórz personalizację"
-                    on_release: app.open_personalize()
-                SectionLabel:
-                    text: "ROZMOWY"
-                Button:
-                    text: "Wyczyść aktywną rozmowę"
-                    size_hint_y: None
-                    height: dp(44)
-                    background_normal: ""
-                    background_color: (0.16, 0.10, 0.24, 1)
-                    on_release: app.confirm_clear_history()
-                Button:
-                    text: "Usuń wszystkie rozmowy"
-                    size_hint_y: None
-                    height: dp(44)
-                    background_normal: ""
-                    background_color: (0.20, 0.11, 0.30, 1)
-                    on_release: app.confirm_delete_all_conversations()
-                SectionLabel:
-                    text: "O APLIKACJI"
-                Label:
-                    id: build_info
-                    text: ""
-                    size_hint_y: None
-                    height: dp(72)
-                    color: app.c_muted
-                    font_size: "12sp"
-                    halign: "left"
-                    text_size: self.size
-                    valign: "top"
+                        color: app.c_muted
+                        font_size: "11sp"
+                        halign: "left"
+                        text_size: self.size
+                        valign: "top"
+                        shorten: True
+                        shorten_from: "right"
+                    BoxLayout:
+                        size_hint_y: None
+                        height: dp(44)
+                        spacing: dp(8)
+                        GhostButton:
+                            text: "Testuj"
+                            height: dp(44)
+                            on_release: app.test_connection()
+                        GhostButton:
+                            text: "Zapisz połączenie"
+                            height: dp(44)
+                            on_release: app.save_settings(stay=True)
+                    Label:
+                        text: "Klucze modeli zostają na serwerze — nigdy w APK."
+                        size_hint_y: None
+                        height: dp(28)
+                        color: app.c_muted
+                        font_size: "11sp"
+                        halign: "left"
+                        text_size: self.size
+
+                SettingsCard:
+                    SectionLabel:
+                        text: "ASYSTENT"
+                    FieldLabel:
+                        text: "Imię"
+                    TextInput:
+                        id: assistant_name
+                        multiline: False
+                        size_hint_y: None
+                        height: dp(42)
+                        foreground_color: app.c_text
+                        background_color: app.c_panel_hi
+                        padding: dp(12), dp(10)
+                    FieldLabel:
+                        text: "Styl odpowiedzi"
+                    Spinner:
+                        id: personality
+                        text: "Przyjazny i konkretny"
+                        values: ("Przyjazny i konkretny", "Profesjonalny", "Luźny i humorystyczny", "Krótko i rzeczowo", "Dociekliwy i analityczny")
+                        size_hint_y: None
+                        height: dp(42)
+                        background_normal: ""
+                        background_color: app.c_panel_hi
+                        color: app.c_text
+                    FieldLabel:
+                        text: "Własne instrukcje"
+                    TextInput:
+                        id: custom_instructions
+                        size_hint_y: None
+                        height: dp(96)
+                        foreground_color: app.c_text
+                        background_color: app.c_panel_hi
+                        padding: dp(12), dp(10)
+                        hint_text: "Np. unikaj lania wody, używaj list…"
+
+                SettingsCard:
+                    SectionLabel:
+                        text: "PERSONALIZACJA"
+                    Label:
+                        text: "Motyw, mowa i model — osobny, spokojny ekran."
+                        size_hint_y: None
+                        height: dp(28)
+                        color: app.c_muted
+                        font_size: "12sp"
+                        halign: "left"
+                        text_size: self.size
+                    GhostButton:
+                        text: "Otwórz personalizację"
+                        height: dp(44)
+                        on_release: app.open_personalize()
+
+                SettingsCard:
+                    SectionLabel:
+                        text: "ROZMOWY"
+                    GhostButton:
+                        text: "Wyczyść aktywną rozmowę"
+                        color: app.c_muted
+                        height: dp(44)
+                        on_release: app.confirm_clear_history()
+                    GhostButton:
+                        text: "Usuń wszystkie rozmowy"
+                        color: app.c_muted
+                        height: dp(44)
+                        on_release: app.confirm_delete_all_conversations()
+
+                SettingsCard:
+                    SectionLabel:
+                        text: "O APLIKACJI"
+                    Label:
+                        id: build_info
+                        text: ""
+                        size_hint_y: None
+                        height: dp(64)
+                        color: app.c_muted
+                        font_size: "12sp"
+                        halign: "left"
+                        text_size: self.size
+                        valign: "top"
+
                 BoxLayout:
                     size_hint_y: None
                     height: dp(48)
-                    spacing: dp(8)
+                    spacing: dp(10)
                     AccentButton:
-                        text: "Zapisz wszystko"
+                        text: "Zapisz"
                         on_release: app.save_settings()
                     GhostButton:
                         text: "Do czatu"
@@ -1014,8 +1063,8 @@ KV = r"""
             size: self.size
     BoxLayout:
         orientation: "vertical"
-        padding: dp(12)
-        spacing: dp(8)
+        padding: dp(16), dp(12)
+        spacing: dp(10)
         BoxLayout:
             size_hint_y: None
             height: dp(48)
@@ -1024,30 +1073,30 @@ KV = r"""
                 text: "Personalizacja"
                 bold: True
                 color: app.c_text
-                font_size: "20sp"
+                font_size: "22sp"
                 halign: "left"
                 valign: "middle"
                 text_size: self.size
             GhostButton:
                 text: "Wróć"
                 size_hint_x: None
-                width: dp(72)
+                width: dp(80)
                 on_release: app.open_settings()
         BoxLayout:
             orientation: "vertical"
             size_hint_y: None
-            height: dp(118)
-            padding: dp(10), dp(8)
-            spacing: dp(6)
+            height: dp(96)
+            padding: dp(14), dp(10)
+            spacing: dp(4)
             canvas.before:
                 Color:
                     rgba: app.c_panel
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
-                    radius: [dp(16)]
+                    radius: [dp(18)]
             Label:
-                text: "Podgląd na żywo"
+                text: "Podgląd"
                 color: app.c_muted
                 font_size: "11sp"
                 size_hint_y: None
@@ -1058,12 +1107,12 @@ KV = r"""
                 text: "Która godzina?"
                 role: "user"
                 size_hint_y: None
-                height: dp(36)
+                height: dp(28)
             ChatBubble:
-                text: "Local Instant Brain odpowiada od razu, bez quota."
+                text: "Local Instant Brain — od razu, bez quota."
                 role: "assistant"
                 size_hint_y: None
-                height: dp(40)
+                height: dp(28)
         BoxLayout:
             size_hint_y: None
             height: dp(40)
@@ -1500,11 +1549,20 @@ class SplashScreen(Screen):
 
 class ChatScreen(Screen):
     status_text = StringProperty("Gotowy")
-    link_text = StringProperty("Połączenie: sprawdzanie…")
+    link_text = StringProperty("sprawdzanie…")
+
+    def on_status_text(self, *_args):
+        idle = (self.status_text or "").strip().lower() in ("gotowy", "")
+        try:
+            label = self.ids.status_label
+        except Exception:
+            return
+        label.opacity = 0.0 if idle else 1.0
+        label.height = 0 if idle else dp(18)
 
 
 class SettingsScreen(Screen):
-    connection_status = StringProperty("Status połączenia: nie sprawdzono")
+    connection_status = StringProperty("Status: nie sprawdzono")
 
 
 class PersonalizeScreen(Screen):
@@ -1779,8 +1837,8 @@ class NexusApp(App):
         self.chat_screen.status_text = status
         self.chat_screen.link_text = link
         if hasattr(self, "settings_screen"):
-            pretty = link.replace("Połączenie: ", "")
-            self.settings_screen.connection_status = "Status połączenia: {}".format(pretty)
+            pretty = link.replace("Połączenie: ", "").replace("Status: ", "")
+            self.settings_screen.connection_status = "Status: {}".format(pretty)
             if models_line and hasattr(self.settings_screen, "ids"):
                 try:
                     self.settings_screen.ids.models_status.text = models_line
@@ -1954,35 +2012,16 @@ class NexusApp(App):
         self.sm.current = "notes"
 
     def _build_quick_chips(self):
+        # Main chat stays calm — everyday tools are reached by typing, not a chip strip.
         row = self.chat_screen.ids.quick_chip_row
         row.clear_widgets()
-        for label, prompt in QUICK_CHIPS:
-            btn = Button(
-                text=label,
-                size_hint=(None, None),
-                size=(dp(108), dp(34)),
-                background_normal="",
-                background_down="",
-                background_color=(0, 0, 0, 0),
-                color=C_TEXT,
-                font_size="11sp",
-            )
-
-            def draw_chip(widget, *_args):
-                widget.canvas.before.clear()
-                with widget.canvas.before:
-                    Color(*C_LINE)
-                    RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(16)])
-                    Color(*C_PANEL_HI)
-                    RoundedRectangle(
-                        pos=(widget.x + dp(1), widget.y + dp(1)),
-                        size=(widget.width - dp(2), widget.height - dp(2)),
-                        radius=[dp(15)],
-                    )
-
-            btn.bind(pos=draw_chip, size=draw_chip)
-            btn.bind(on_release=lambda _b, p=prompt, lab=label: self._use_quick_chip(lab, p))
-            row.add_widget(btn)
+        try:
+            strip = self.chat_screen.ids.quick_chips
+            strip.height = 0
+            strip.opacity = 0
+            strip.disabled = True
+        except Exception:
+            pass
 
     def _use_quick_chip(self, label, prompt):
         if self.request_in_progress:
@@ -2196,9 +2235,7 @@ class NexusApp(App):
         messages = self.active.get("messages") or []
         if not messages:
             self.add_bubble(
-                "**Cześć. Jestem {}.**\n\n"
-                "W czym mogę Ci dzisiaj pomóc? Możesz zapytać o cokolwiek, "
-                "a ja zajmę się resztą.".format(name),
+                "**Cześć — jestem {}.**\nNapisz, o co chodzi.".format(name),
                 "assistant",
             )
             if self.settings.get("show_suggestions", True):
@@ -2219,50 +2256,35 @@ class NexusApp(App):
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
     def _add_suggestion_row(self):
-        # Compact, horizontally scrolling prompt chips instead of a grid of
-        # square desktop-style buttons.
-        scroll = ScrollView(
-            size_hint_y=None,
-            height=dp(42),
-            do_scroll_x=True,
-            do_scroll_y=False,
-            bar_width=0,
-            scroll_type=["content"],
-        )
+        # Three soft text prompts under the welcome — no dense chip strip.
         row = BoxLayout(
             orientation="horizontal",
-            size_hint=(None, None),
-            height=dp(38),
-            spacing=dp(8),
+            size_hint_y=None,
+            height=dp(36),
+            spacing=dp(10),
+            padding=(0, dp(4)),
         )
-        row.bind(minimum_width=row.setter("width"))
-        for prompt in SUGGESTION_PROMPTS:
+        for prompt in SUGGESTION_PROMPTS[:3]:
             btn = Button(
                 text=prompt,
                 size_hint=(None, None),
-                size=(dp(126), dp(36)),
+                size=(dp(104), dp(32)),
                 background_normal="",
                 background_down="",
                 background_color=(0, 0, 0, 0),
-                color=C_TEXT,
-                font_size="11sp",
+                color=C_MUTED,
+                font_size="12sp",
             )
             def draw_chip(widget, *_args):
                 widget.canvas.before.clear()
                 with widget.canvas.before:
                     Color(*C_LINE)
-                    RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(18)])
-                    Color(*C_PANEL_HI)
-                    RoundedRectangle(
-                        pos=(widget.x + dp(1), widget.y + dp(1)),
-                        size=(widget.width - dp(2), widget.height - dp(2)),
-                        radius=[dp(17)],
-                    )
+                    RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(14)])
             btn.bind(pos=draw_chip, size=draw_chip)
             btn.bind(on_release=lambda _b, p=prompt: self._use_suggestion(p))
             row.add_widget(btn)
-        scroll.add_widget(row)
-        self.chat_screen.ids.messages.add_widget(scroll)
+        row.add_widget(Widget())
+        self.chat_screen.ids.messages.add_widget(row)
 
     def _use_suggestion(self, prompt):
         if self.request_in_progress:
@@ -2281,25 +2303,28 @@ class NexusApp(App):
         row = BoxLayout(
             orientation="horizontal",
             size_hint_y=None,
-            height=dp(34),
-            spacing=dp(8),
+            height=dp(28),
+            spacing=dp(4),
+            padding=(0, dp(2)),
         )
         copy_btn = Button(
             text="Kopiuj",
             size_hint=(None, None),
-            size=(dp(72), dp(32)),
+            size=(dp(64), dp(26)),
             background_normal="",
-            background_color=C_PANEL_HI,
-            color=C_TEXT,
+            background_down="",
+            background_color=(0, 0, 0, 0),
+            color=C_MUTED,
             font_size="11sp",
         )
         share_btn = Button(
             text="Udostępnij",
             size_hint=(None, None),
-            size=(dp(96), dp(32)),
+            size=(dp(88), dp(26)),
             background_normal="",
-            background_color=C_PANEL_HI,
-            color=C_TEXT,
+            background_down="",
+            background_color=(0, 0, 0, 0),
+            color=C_MUTED,
             font_size="11sp",
         )
         copy_btn.bind(on_release=lambda _b, body=text: self._copy_text(body))
@@ -2327,7 +2352,8 @@ class NexusApp(App):
     def _set_cancel_enabled(self, enabled):
         btn = self.chat_screen.ids.cancel_btn
         btn.disabled = not enabled
-        btn.opacity = 1.0 if enabled else 0.45
+        btn.opacity = 1.0 if enabled else 0.0
+        btn.width = dp(48) if enabled else 0
 
     def cancel_generation(self):
         if not self.request_in_progress:

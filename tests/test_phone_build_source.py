@@ -53,7 +53,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("open_personalize", text)
         self.assertIn("format_chat_text", text)
         # Welcome copy is Markdown for format_chat_text, not pre-escaped Kivy markup.
-        self.assertIn('"**Cześć. Jestem {}.**\\n\\n"', text)
+        self.assertIn('"**Cześć — jestem {}.**\\nNapisz, o co chodzi."', text)
         self.assertNotIn('"[b]Cześć. Jestem {}.[/b]\\\\n\\\\n"', text)
         appearance = (ROOT / "phone" / "appearance.py").read_text(encoding="utf-8")
         for name in ("Jasny", "Piasek", "Karmazyn"):
@@ -94,8 +94,10 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("if self._cancel_event.is_set():", text)
         self.assertRegex(
             text,
-            r'GhostButton:[\s\S]{0,120}?text: "Menu"',
+            r'(?:HeaderGhost|GhostButton):[\s\S]{0,120}?text: "Menu"',
         )
+        self.assertIn("<SettingsCard@BoxLayout>:", text)
+        self.assertIn('height: dp(0)', text[text.index("id: quick_chips"):text.index("id: message_input")])
         self.assertIn('hint_text: "Napisz wiadomość…"', text)
         self.assertIn('size_hint_x: 1', text)
         self.assertIn('Plain, full-width conversation text. No message cards or speech bubbles.', text)
