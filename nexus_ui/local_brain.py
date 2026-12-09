@@ -210,7 +210,7 @@ def try_local_answer(
         return None
 
     if _is_emoji_only(text):
-        return _result("Widzę same emoji 🙂 Co chcesz nimi przekazać?", kind="emoji")
+        return _result("Widzę same emoji. Co chcesz nimi przekazać?", kind="emoji")
 
     name = (assistant_name or "NEXUS").strip() or "NEXUS"
 

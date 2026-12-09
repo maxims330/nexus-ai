@@ -89,11 +89,7 @@ class RuntimeFixesMixin:
         self._refresh_settings_info()
 
     def open_plus_menu(self) -> None:
-        content = BoxLayout(orientation="vertical", padding=12, spacing=8)
-        popup = Factory.NexusPopup(
-            title="Dodaj załącznik", content=content,
-            size_hint=(0.9, None), height=dp(250)
-        )
+        from nexus_ui.sheets import open_sheet
 
         def on_picked(items):
             # Only keep items that have a path/uri from the system picker.
@@ -112,26 +108,22 @@ class RuntimeFixesMixin:
                 self.chat_screen.status_text = "Nie dodano pliku — brak dostępu do danych."
 
         def pick_image(*_):
-            popup.dismiss()
             if pick_files(on_picked, images_only=True) == "failed":
                 self.popup("Pliki", "Nie można otworzyć wyboru zdjęć na tym urządzeniu.")
 
         def pick_any(*_):
-            popup.dismiss()
             if pick_files(on_picked, images_only=False) == "failed":
                 self.popup("Pliki", "Nie można otworzyć wyboru plików na tym urządzeniu.")
 
-        for label, handler, accent in (
-            ("＋  Zdjęcie z urządzenia", pick_image, True),
-            ("▤  Dokument lub plik", pick_any, False),
-            ("Anuluj", lambda *_: popup.dismiss(), False),
-        ):
-            b = Factory.NexusButton(
-                text=label, size_hint_y=None, height=dp(52), accent=accent
-            )
-            b.bind(on_release=handler)
-            content.add_widget(b)
-        popup.open()
+        open_sheet(
+            self,
+            "Dodaj załącznik",
+            actions=(
+                ("Zdjęcie z urządzenia", pick_image, "primary"),
+                ("Dokument lub plik", pick_any, "secondary"),
+                ("Anuluj", None, "secondary"),
+            ),
+        )
 
     def _refresh_attachment_bar(self) -> None:
         bar = self.chat_screen.ids.get("attach_bar")
@@ -148,7 +140,7 @@ class RuntimeFixesMixin:
                 padding=(dp(7), dp(3))
             )
             lab = Label(
-                text=("▧ " if item.get("kind") == "image" else "▤ ")
+                text=("Foto: " if item.get("kind") == "image" else "Plik: ")
                      + str(item.get("name") or "plik")[:18],
                 color=self.c_text,
                 font_size="10sp",
@@ -201,6 +193,7 @@ class RuntimeFixesMixin:
         self.add_bubble(answer, "assistant")
         self.persist()
         self.chat_screen.status_text = status
+        print("NEXUS_LOCAL_REPLY_COMPLETE", flush=True)
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
     def _try_local(self, message: str) -> bool:
@@ -263,6 +256,7 @@ class RuntimeFixesMixin:
         if len(message) > 4000:
             self.popup("Za długa wiadomość", "Limit to 4000 znaków.")
             return
+        print("NEXUS_MESSAGE_DISPATCHED", flush=True)
         if not api_attachments and self._try_local(message):
             return
         if not message:
@@ -546,6 +540,9 @@ class RuntimeFixesMixin:
         used = ", ".join(str(x) for x in (self.last_model_report.get("models_used") or [])[:3])
         self.chat_screen.status_text = ("Model: " + used) if used else "Gotowy"
         self._set_generating(False)
+        print("NEXUS_REMOTE_REPLY_COMPLETE chars={} test_token={}".format(
+            len(answer), "NEXUS_EMULATOR_REPLY_OK" in answer
+        ), flush=True)
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.08)
 
     def _show_error(self, message: str, token=None) -> None:

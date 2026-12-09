@@ -145,45 +145,37 @@ class SettingsMixin:
         from kivy.factory import Factory
         from kivy.uix.boxlayout import BoxLayout
 
-        content = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(8))
-        popup = Factory.NexusPopup(
-            title=row.title[:40], content=content, size_hint=(0.88, None), height=dp(300)
-        )
+        from nexus_ui.sheets import open_sheet
+
         cid = row.conv_id
 
-        def pin(*_):
-            popup.dismiss()
+        def pin():
             self.conversations.toggle_pin(cid)
             self.refresh_drawer_list()
 
-        def rename(*_):
-            popup.dismiss()
-            self._rename_conversation_dialog(cid, row.title)
-
-        def delete(*_):
-            popup.dismiss()
-            self._confirm_delete_conversation(cid, row.title)
-
-        for label, handler in (
-            ("Zmień nazwę", rename),
-            ("Odepnij" if row.pinned else "Przypnij", pin),
-            ("Usuń", delete),
-            ("Anuluj", lambda *_: popup.dismiss()),
-        ):
-            button = Factory.NexusButton(text=label, size_hint_y=None, height=dp(44))
-            button.bind(on_release=handler)
-            content.add_widget(button)
-        popup.open()
+        open_sheet(
+            self,
+            row.title[:40],
+            actions=(
+                ("Zmień nazwę", lambda: self._rename_conversation_dialog(cid, row.title), "secondary"),
+                ("Odepnij" if row.pinned else "Przypnij", pin, "secondary"),
+                ("Usuń", lambda: self._confirm_delete_conversation(cid, row.title), "danger"),
+                ("Anuluj", None, "secondary"),
+            ),
+        )
 
     def _rename_conversation_dialog(self, cid: str, current: str) -> None:
         from kivy.factory import Factory
         from kivy.uix.boxlayout import BoxLayout
 
-        content = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(10))
-        field = Factory.NexusField(text=current, multiline=False, size_hint_y=None, height=dp(46))
+        from nexus_ui.sheets import fit_popup_to_content, sheet_content, sheet_width
+
+        content = sheet_content()
+        field = Factory.NexusField(text=current, multiline=False, size_hint_y=None, height=dp(48))
         content.add_widget(field)
         popup = Factory.NexusPopup(
-            title="Zmień nazwę", content=content, size_hint=(0.9, None), height=dp(230)
+            title="Zmień nazwę", content=content, size_hint=(None, None),
+            width=sheet_width(), height=dp(200)
         )
 
         def save(*_):
@@ -195,14 +187,16 @@ class SettingsMixin:
                 self.refresh_drawer_list()
             popup.dismiss()
 
-        buttons = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
-        cancel = Factory.NexusButton(text="Anuluj")
+        buttons = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(10))
+        cancel = Factory.SheetButton(text="Anuluj")
         cancel.bind(on_release=lambda *_: popup.dismiss())
-        ok = Factory.NexusButton(text="Zapisz", accent=True)
+        ok = Factory.SheetButton(text="Zapisz")
+        ok.kind = "primary"
         ok.bind(on_release=save)
         buttons.add_widget(cancel)
         buttons.add_widget(ok)
         content.add_widget(buttons)
+        fit_popup_to_content(popup, content)
         popup.open()
         Clock.schedule_once(lambda _dt: setattr(field, "focus", True), 0.2)
 
