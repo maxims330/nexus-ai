@@ -80,3 +80,16 @@ Format wpisu:
 - **Testy niewykonane:** APK build, emulator smoke (geometria nagłówka zachowana).
 - **Nierozwiązane problemy / blokady:** Emulator Notatki body (#8); Ghost Hand BLOCKED.
 - **Zadania do kontynuacji:** Emulator smoke po rebuild APK; dalsze dopieszczanie personalizacji jeśli użytkownik poprosi.
+
+## Handoff — 2026-12-09 12:25 UTC — Cursor (0.4.1 polish + brand)
+
+- **Zadanie:** Domknięcie residualnych bugów (lista explore + follow-up), smoke Notatki (#8), nowa ikona APK i ekran ładowania; bump 0.4.1.
+- **Branch:** `cursor/further-bugfixes-82bf` (PR #74)
+- **Commit SHA:** `96c0b93ce03cca2f803626b4c4fc8df2c0d0dac8`
+- **Zmienione pliki:** phone/main.py, phone/assets/*, scripts/render_nexus_brand.py, scripts/emulator_ui_smoke.py, backend/tools/{weather,currency,convert,holidays,intent_router,http_util}.py, backend/app.py, buildozer.spec, tests/*, workflows, README/NEXUS_STATUS/AI_WORK_GUIDE, nexus_ai_phone_build.zip, AI_HANDOFF.md
+- **Opis zmian:** Locative city normalize + PL geocode; currency/area; namedays-only reply; corrupt settings/history UX; status returns to Gotowy; NEXUS_NOTES_BODY smoke asserts; relative reminder smoke; redesigned icon/presplash + splash „Ładowanie…”.
+- **Naprawione błędy:** Explore #8 + residual weather/imieniny/currency/area/status/corrupt-settings.
+- **Testy wykonane i wyniki:** 190 passed, 3 skipped. ZIP synced.
+- **Testy niewykonane:** Live APK/emulator CI boot; Ghost Hand.
+- **Nierozwiązane problemy / blokady:** Ghost Hand BLOCKED; full CI emulator boot NOT IMPLEMENTED.
+- **Zadania do kontynuacji:** Rebuild APK 0.4.1 i odpalić emulator interaction suite na urządzeniu.
