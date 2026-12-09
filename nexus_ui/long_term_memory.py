@@ -51,6 +51,7 @@ class LongTermMemory:
                 )
             """)
             db.execute("CREATE INDEX IF NOT EXISTS idx_memories_active_updated ON memories(active, updated_at DESC)")
+            db.execute("CREATE TABLE IF NOT EXISTS memory_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             try:
                 db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(id UNINDEXED, content, category)")
                 self.fts_available = True
@@ -77,7 +78,10 @@ class LongTermMemory:
 
     def add(self, content: str, category: str = "fact", source: str = "manual",
             importance: int = 3) -> str | None:
-        value = self._safe(content)
+        raw_value = str(content or "").strip()
+        if any(pattern.search(raw_value) for pattern in _SECRET_PATTERNS):
+            return None
+        value = self._safe(raw_value)
         if not value or len(value) < 3 or _SENSITIVE_MARKERS.search(value):
             return None
         category = category if category in {"fact", "preference", "goal", "project", "decision", "note"} else "fact"
@@ -168,7 +172,10 @@ class LongTermMemory:
         return output
 
     def update(self, memory_id: str, content: str, category: str | None = None) -> bool:
-        value = self._safe(content)
+        raw_value = str(content or "").strip()
+        if any(pattern.search(raw_value) for pattern in _SECRET_PATTERNS):
+            return False
+        value = self._safe(raw_value)
         if not value or _SENSITIVE_MARKERS.search(value):
             return False
         with self._connect() as db:
@@ -194,11 +201,22 @@ class LongTermMemory:
             cursor = db.execute("DELETE FROM memories WHERE id=?", (memory_id,))
             return cursor.rowcount > 0
 
+    def legacy_import_completed(self) -> bool:
+        with self._connect() as db:
+            row = db.execute("SELECT value FROM memory_meta WHERE key='legacy_import_v1'").fetchone()
+        return bool(row and row["value"] == "1")
+
     def import_legacy(self, items: list[str]) -> int:
+        if self.legacy_import_completed():
+            return 0
         count = 0
         for item in items[:50]:
             if self.add(str(item), "note", "legacy"):
                 count += 1
+        with self._connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO memory_meta(key,value) VALUES('legacy_import_v1','1')"
+            )
         return count
 
     def count(self) -> int:
