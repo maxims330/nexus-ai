@@ -44,12 +44,18 @@ def try_client_command(message: str, store: NotesStore) -> Optional[dict[str, An
 
     match = _NOTE_RE.match(text)
     if match:
-        note = store.add_note(match.group(1).strip())
+        try:
+            note = store.add_note(match.group(1).strip())
+        except (RuntimeError, OSError, ValueError) as exc:
+            return _storage_error(exc)
         return _ok("Zanotowano: {}".format(note["text"]), kind="note")
 
     match = _TODO_RE.match(text)
     if match:
-        item = store.add_todo(match.group(1).strip())
+        try:
+            item = store.add_todo(match.group(1).strip())
+        except (RuntimeError, OSError, ValueError) as exc:
+            return _storage_error(exc)
         return _ok("Dodano do listy: {}".format(item["text"]), kind="todo")
 
     if _SHOW_LIST_RE.match(text):
@@ -76,6 +82,19 @@ def try_client_command(message: str, store: NotesStore) -> Optional[dict[str, An
         return _ok(result.message, kind="timer", extra={"platform": result.platform})
 
     return None
+
+
+def _storage_error(exc: Exception) -> dict[str, Any]:
+    """Turn local persistence failures into a visible reply, not a UI crash."""
+    if isinstance(exc, RuntimeError):
+        detail = str(exc)
+    else:
+        detail = "problem systemowy: {}".format(type(exc).__name__)
+    return _ok(
+        "Nie udało się bezpiecznie zapisać notatki lub zadania. "
+        "Nie zamykam aplikacji. {}".format(detail),
+        kind="storage_error",
+    )
 
 
 def _ok(answer: str, *, kind: str, extra: dict | None = None) -> dict[str, Any]:
