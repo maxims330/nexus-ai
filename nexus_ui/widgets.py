@@ -283,6 +283,9 @@ class SettingsDrawer(BoxLayout):
     profile_name = StringProperty("NEXUS")
     profile_initial = StringProperty("N")
     search_open = BooleanProperty(False)
+    # Liquid glass: blurred snapshot of the screen behind (None = solid fallback).
+    glass_texture = ObjectProperty(None, allownone=True)
+    glass_sheen = ObjectProperty(None, allownone=True)
 
 
 class NavScrim(Widget):

@@ -34,10 +34,26 @@ class SettingsMixin:
         self.refresh_drawer_list()
         self.drawer_open = True
         self.drawer.width = self._drawer_width()
+        self._refresh_drawer_glass()
         Animation.cancel_all(self.drawer)
         Animation.cancel_all(self.scrim)
         Animation(opacity=1, duration=0.2).start(self.scrim)
         Animation(x=0, duration=0.22, t="out_cubic").start(self.drawer)
+
+    def _refresh_drawer_glass(self) -> None:
+        """Snapshot + blur the screen behind the drawer once (static glass)."""
+        drawer = self.drawer
+        try:
+            from nexus_ui.glass import make_glass_texture
+            from nexus_ui.gradients import diagonal_sheen
+
+            glass = make_glass_texture(self.sm)
+            drawer.glass_texture = glass.texture if glass is not None else None
+            drawer._glass_keep = glass
+            if glass is not None and drawer.glass_sheen is None:
+                drawer.glass_sheen = diagonal_sheen((1, 1, 1), 0.11)
+        except Exception:
+            drawer.glass_texture = None
 
     def close_settings_drawer(self) -> None:
         if not self.drawer_open:

@@ -2,6 +2,7 @@
 
 KV = r"""
 #:import dp kivy.metrics.dp
+#:import Window kivy.core.window.Window
 #:import sparkle_vertices nexus_ui.icons.sparkle_vertices
 #:import sparkle_indices nexus_ui.icons.sparkle_indices
 #:set NX_DANGER [0.90, 0.45, 0.45, 1]
@@ -1079,7 +1080,7 @@ KV = r"""
 <NavScrim>:
     canvas:
         Color:
-            rgba: (0, 0, 0, 0.62)
+            rgba: (0, 0, 0, 0.32)
         Rectangle:
             pos: self.pos
             size: self.size
@@ -1153,13 +1154,46 @@ KV = r"""
 <SettingsDrawer>:
     orientation: "vertical"
     canvas.before:
+        # Solid fallback panel (used when the glass snapshot failed).
         Color:
-            rgba: [c * 0.45 for c in app.c_bg[:3]] + [1]
+            rgba: ([c * 0.45 for c in app.c_bg[:3]] + [1]) if root.glass_texture is None else (0, 0, 0, 0)
         Rectangle:
             pos: self.pos
             size: self.size
+        # Clip the glass layers to the drawer.
+        StencilPush
+        Rectangle:
+            pos: self.pos
+            size: self.size
+        StencilUse
+        # Blurred snapshot of the screen behind, pinned to the window (not to the sliding drawer).
         Color:
-            rgba: app.c_divider[:3] + [0.5]
+            rgba: (1, 1, 1, 1) if root.glass_texture is not None else (0, 0, 0, 0)
+        Rectangle:
+            texture: root.glass_texture
+            pos: 0, 0
+            size: Window.size
+        # Translucent violet-black tint (#0B0812 at ~0.58).
+        Color:
+            rgba: (0.043, 0.031, 0.071, 0.58) if root.glass_texture is not None else (0, 0, 0, 0)
+        Rectangle:
+            pos: self.pos
+            size: self.size
+        # Faint sheen from the top-left corner.
+        Color:
+            rgba: (1, 1, 1, 1) if (root.glass_texture is not None and root.glass_sheen is not None) else (0, 0, 0, 0)
+        Rectangle:
+            texture: root.glass_sheen
+            pos: self.pos
+            size: self.size
+        StencilUnUse
+        Rectangle:
+            pos: self.pos
+            size: self.size
+        StencilPop
+        # Thin light inner edge on the right border.
+        Color:
+            rgba: (1, 1, 1, 0.16) if root.glass_texture is not None else app.c_divider[:3] + [0.5]
         Rectangle:
             pos: self.right - dp(1), self.y
             size: dp(1), self.height
