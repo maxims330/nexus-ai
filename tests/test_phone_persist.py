@@ -22,7 +22,8 @@ class PersistActiveRebindTests(unittest.TestCase):
         os.environ.setdefault("KIVY_NO_ARGS", "1")
         os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")
         try:
-            import main as phone_main  # noqa: WPS433
+            from _phone_loader import load_phone_main
+            phone_main = load_phone_main()
         except Exception as exc:  # pragma: no cover - backend CI without phone deps
             raise unittest.SkipTest(
                 "kivy/phone.main unavailable: {}".format(exc)
