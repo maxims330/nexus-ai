@@ -3141,12 +3141,21 @@ class NexusApp(App):
             self.chat_screen.ids.scroll.scroll_y = 0
             return
 
-        # Ghost Hand: route repair requests to backend when available.
+        # Ghost Hand: route repair requests when the backend exposes the engine.
+        # If capabilities already say it's off, fall through to normal chat.
         lower_msg = message.lower()
-        if "ghost hand" in lower_msg or lower_msg.startswith("napraw "):
+        caps = getattr(self, "_capabilities", None) or {}
+        ghost_known_off = isinstance(caps, dict) and caps.get("ghost_hand") is False
+        if (
+            not ghost_known_off
+            and ("ghost hand" in lower_msg or lower_msg.startswith("napraw "))
+        ):
             self._dispatch_ghost_hand(message)
             return
 
+        self._start_model_request(message)
+
+    def _start_model_request(self, message):
         self.request_in_progress = True
         self._cancel_event.clear()
         self._stream_response = None
@@ -3196,6 +3205,13 @@ class NexusApp(App):
                 if self._cancel_event.is_set():
                     Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
                     return
+                if response.status_code == 503:
+                    # Engine off on this backend — continue as a normal chat turn.
+                    Clock.schedule_once(
+                        lambda _dt: self._ghost_hand_fallback_to_chat(message),
+                        0,
+                    )
+                    return
                 if response.status_code >= 400:
                     detail = "błąd HTTP {}".format(response.status_code)
                     try:
@@ -3217,6 +3233,7 @@ class NexusApp(App):
                     or data.get("message")
                     or str(data)
                 )
+                self._last_provenance = "via ghost-hand"
                 Clock.schedule_once(lambda _dt, r=reply: self._show_reply(r), 0)
             except Exception as exc:
                 Clock.schedule_once(
@@ -3227,6 +3244,13 @@ class NexusApp(App):
                 )
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _ghost_hand_fallback_to_chat(self, message):
+        """Ghost Hand unavailable — continue the same turn with normal models."""
+        self.request_in_progress = False
+        self._set_cancel_enabled(False)
+        self.chat_screen.status_text = "Ghost Hand wyłączony · pytam modele…"
+        self._start_model_request(message)
 
     def _append_backend_health_to_diag(self, local_answer):
         """Append live /health fields to a local diag report (best-effort)."""

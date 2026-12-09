@@ -4,9 +4,9 @@ The AutoRepair pipeline is intentionally fail-closed. It can diagnose and prepar
 
 ## Render environment
 
-Set these variables in the NEXUS backend service:
+`render.yaml` sets `NEXUS_GHOST_WORKSPACE=.` so Ghost Hand turns on against the deployed checkout after Blueprint/sync. For publishing repair branches also set:
 
-- `NEXUS_GITHUB_REPOSITORY=maxims330/nexus-ai`
+- `NEXUS_GITHUB_REPOSITORY=maxims330/nexus-ai` (already in Blueprint)
 - `NEXUS_GITHUB_TOKEN=<fine-grained GitHub token>`
 
 Create the token in GitHub Settings → Developer settings → Fine-grained personal access tokens. Limit it to the private `maxims330/nexus-ai` repository and grant **Contents: Read and write**. The token is used only by the backend to push a tested repair branch. Do not put it in the Android app, source code, or chat.
