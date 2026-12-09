@@ -1,9 +1,19 @@
-"""Workspace-isolated unittest runner for NEXUS DEV.
+"""Host subprocess helper for NEXUS DEV — NOT a security sandbox.
 
-Runs tests inside the approved temp workspace with a cleaned environment
-(no provider/GitHub secrets). Isolation is by cwd + env scrub (not a full
-container). That unlocks `/dev/tests` for the sandbox repair loop without
-pretending Docker exists on every host.
+IMPORTANT — FAIL-CLOSED:
+
+`subprocess.run()` with a cleaned env and cwd inside a temp workspace is
+filesystem convenience only. It runs as the same OS user as the backend,
+with the same network and host filesystem. That is NOT security isolation.
+
+This module therefore MUST NOT register itself as an IsolatedRunner.
+`WorkspaceSubprocessRunner.executes_isolated` is False, and
+`register_default_isolated_runner()` is a no-op that refuses registration.
+
+Real unlock requires a separate runner that executes inside a container or
+system sandbox (e.g. Render Sandboxes) with network cut off. See
+`nexus_dev/render_sandbox_runner.py` (architecture stub, BLOCKED until
+credentials and integration exist).
 """
 
 from __future__ import annotations
@@ -35,6 +45,7 @@ _SECRET_MARKERS = (
     "CLOUDFLARE",
     "GROQ",
     "OPENROUTER",
+    "RENDER_API_KEY",
 )
 
 
@@ -60,10 +71,15 @@ def _scrubbed_env() -> dict[str, str]:
     return cleaned
 
 
-class WorkspaceIsolatedRunner:
-    """Run unit tests inside a ControlledWorkspace copy only."""
+class WorkspaceSubprocessRunner:
+    """Run unit tests via host subprocess — NOT security isolation.
 
-    executes_isolated = True
+    Kept for local developer tooling and red-team tests that prove the
+    registration gate rejects this class. Production lifespan must never
+    register it.
+    """
+
+    executes_isolated = False
     mechanism = "workspace-subprocess"
 
     def run(self, workspace: Path, targets: list[str], timeout: int) -> TestResult:
@@ -72,19 +88,15 @@ class WorkspaceIsolatedRunner:
             return TestResult(
                 ran=False,
                 passed=False,
-                error="Workspace izolacji nie istnieje.",
+                error="Workspace nie istnieje.",
             )
         selection = [t for t in targets if (root / t).exists()]
         if not selection:
             return TestResult(
                 ran=False,
                 passed=False,
-                error="Brak wskazanych testów w workspace izolacji.",
+                error="Brak wskazanych testów w workspace.",
             )
-        discover_root = selection[0]
-        if discover_root != "tests" and not discover_root.endswith(".py"):
-            # Keep directory targets; unittest discover needs a start dir.
-            pass
         command = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"]
         if len(selection) == 1 and selection[0].endswith(".py"):
             module = selection[0].replace("/", ".").removesuffix(".py")
@@ -105,7 +117,7 @@ class WorkspaceIsolatedRunner:
                 passed=False,
                 command=command,
                 timed_out=True,
-                error="Timeout izolowanych testów ({}s).".format(timeout),
+                error="Timeout testów ({}s).".format(timeout),
                 stdout_tail=((exc.stdout or "") if isinstance(exc.stdout, str) else "")[-2000:],
                 stderr_tail=((exc.stderr or "") if isinstance(exc.stderr, str) else "")[-2000:],
             )
@@ -114,7 +126,7 @@ class WorkspaceIsolatedRunner:
                 ran=False,
                 passed=False,
                 command=command,
-                error="Nie uruchomiono izolowanych testów: {}".format(type(exc).__name__),
+                error="Nie uruchomiono testów: {}".format(type(exc).__name__),
             )
         return TestResult(
             ran=True,
@@ -127,7 +139,14 @@ class WorkspaceIsolatedRunner:
         )
 
 
-def register_default_isolated_runner() -> None:
-    from nexus_dev import test_engine
+# Back-compat alias — old name must not imply isolation.
+WorkspaceIsolatedRunner = WorkspaceSubprocessRunner
 
-    test_engine.register_isolated_runner(WorkspaceIsolatedRunner())
+
+def register_default_isolated_runner() -> bool:
+    """Refuse to register the host subprocess helper as an IsolatedRunner.
+
+    Returns False always. Kept so lifespan/call sites can invoke a single
+    entry point without unlocking untrusted execution.
+    """
+    return False

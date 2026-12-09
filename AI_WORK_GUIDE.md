@@ -145,6 +145,7 @@ Dla zmian w phone: sprawdź `scripts/sync_phone_zip.py` i ewentualnie build-apk 
 | Safe project snapshots + /dev diagnostics | IMPLEMENTED + TESTED (PR #73) |
 | Ghost Hand (plan→confirm→worktree; publish optional) | IMPLEMENTED (needs NEXUS_GHOST_WORKSPACE) |
 | Live Render sandbox execution | BLOCKED |
+| Host subprocess as “isolated” `/dev/tests` | FIXED fail-closed (0.4.3 audit) — registration rejected |
 | Emulator full UI smoke in CI | PARTIALLY TESTED / NOT IMPLEMENTED (brak boot w standard CI) |
 | APK build | IMPLEMENTED (workflow) |
 

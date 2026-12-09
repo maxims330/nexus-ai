@@ -39,14 +39,20 @@ APP_VERSION = "0.4.3"
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    # Register workspace-isolated /dev test runner only at process startup,
-    # not at import time (keeps unit tests that assert the blocked default honest).
+    # Fail-closed: never register a host subprocess as "isolated".
+    # Real unlock requires a verified container/sandbox runner (Render Sandboxes
+    # stub is BLOCKED until credentials + probe exist). Always clear on shutdown
+    # so a leaked registration from tests cannot survive process reuse.
     clear_fn = None
     try:
         from nexus_dev.isolated_runner import register_default_isolated_runner
+        from nexus_dev.render_sandbox_runner import register_if_ready
         from nexus_dev.test_engine import clear_isolated_runner
 
+        # Host cwd+env helper intentionally returns False / does not register.
         register_default_isolated_runner()
+        # Real sandbox unlock — no-op while BLOCKED.
+        register_if_ready()
         clear_fn = clear_isolated_runner
     except Exception:
         clear_fn = None

@@ -33,9 +33,14 @@
 - `render.yaml` describes a free Render service; it does not deploy by itself.
 - CI checks APK structure; it does not boot an emulator.
 
+## Security note (2026-12-09 audit)
+
+- Host `subprocess` is **not** security isolation. `/dev/tests` stays **BLOCKED** until a real container/sandbox runner is registered.
+- Live `nexus-ai-backend-042` may still report old `test_execution_ready=true` until redeployed onto this branch — no production deploy was done in the audit.
+
 ## Next steps
 
-1. Deploy backend 0.4.3 to Render after merge; set `NEXUS_GHOST_WORKSPACE` (+ optional GitHub token) to enable Ghost Hand.
-2. Install green 0.4.3 APK; smoke notes/todos, chips, weather/currency, and `napraw …` once Ghost Hand is enabled.
+1. Redeploy backend 042 onto audited SHA (user approval) so `/dev/status.test_execution_ready` becomes false.
+2. Install green 0.4.3 APK after UI+tech commits; smoke notes/todos, chips, weather/currency, and `napraw …`.
 3. Set `NEXUS_BACKEND_HEALTH_URL`; suspend unused Free services (~750h cap).
-4. Default client URL: `https://nexus-ai-backend-042.onrender.com` (0.4.3 + Ghost Hand). Copy Groq/Cloudflare/OpenRouter keys onto that service for model chat; Ghost Hand itself is already on.
+4. Optional: `NEXUS_API_KEY` on 042; `NEXUS_GITHUB_TOKEN` for Ghost Hand publish; Render Sandboxes credentials only if unlocking real isolation.

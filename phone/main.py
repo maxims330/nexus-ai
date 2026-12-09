@@ -1703,8 +1703,17 @@ class NexusApp(App):
                 self._conversations_load_error
                 or "Nieprawidłowy format historii rozmów."
             )
+        else:
+            cleaned = [c for c in self.conversations if isinstance(c, dict)]
+            if len(cleaned) != len(self.conversations):
+                self.conversations = cleaned
+                self._conversations_load_error = (
+                    self._conversations_load_error
+                    or "Historia rozmów zawierała uszkodzone wpisy."
+                )
         self.request_in_progress = False
         self._cancel_event = threading.Event()
+        self._request_generation = 0
         self._stream_response = None
         self._stream_bubble = None
         self._stream_text = ""
@@ -1720,6 +1729,14 @@ class NexusApp(App):
             self._passports_load_error = (
                 self._passports_load_error or "Nieprawidłowy format paszportów."
             )
+        else:
+            cleaned_passports = [p for p in self._passports if isinstance(p, dict)]
+            if len(cleaned_passports) != len(self._passports):
+                self._passports = cleaned_passports
+                self._passports_load_error = (
+                    self._passports_load_error
+                    or "Paszporty zawierały uszkodzone wpisy."
+                )
         # Migrate pinned facts from dedicated file if settings key empty.
         if not (self.settings.get("pinned_facts") or "").strip() and PINNED_FACTS_FILE.is_file():
             try:
@@ -1865,42 +1882,51 @@ class NexusApp(App):
 
     def persist(self):
         # Never overwrite unreadable stores with empty defaults.
-        if not getattr(self, "_settings_load_error", None):
-            atomic_write_json(SETTINGS_FILE, self.settings)
-        if getattr(self, "_conversations_load_error", None):
-            return
-        # Cap stored conversations and messages.
-        active_id = ""
         try:
-            active_id = (self.active or {}).get("id") or ""
-        except Exception:
-            active_id = self.settings.get("active_conversation_id") or ""
-        trimmed = []
-        for conv in self.conversations[:40]:
-            if not isinstance(conv, dict):
-                continue
-            messages = [
-                m for m in conv.get("messages", [])[-100:]
-                if isinstance(m, dict)
-                and m.get("role") in ("user", "assistant")
-                and isinstance(m.get("content"), str)
-            ]
-            trimmed.append({
-                "id": conv.get("id") or uuid.uuid4().hex,
-                "title": str(conv.get("title") or "Rozmowa")[:80],
-                "created_at": int(conv.get("created_at") or time.time()),
-                "updated_at": int(conv.get("updated_at") or time.time()),
-                "messages": messages,
-            })
-        self.conversations = trimmed
-        # Rebuild copies break identity: rebind self.active to the matching dict
-        # or later saves write into a detached object and history is lost.
-        if active_id:
-            rebound = next((c for c in self.conversations if c.get("id") == active_id), None)
-            if rebound is not None:
-                self.active = rebound
-                self.settings["active_conversation_id"] = active_id
-        atomic_write_json(CONVERSATIONS_FILE, self.conversations)
+            if not getattr(self, "_settings_load_error", None):
+                atomic_write_json(SETTINGS_FILE, self.settings)
+            if getattr(self, "_conversations_load_error", None):
+                return
+            # Cap stored conversations and messages.
+            active_id = ""
+            try:
+                active_id = (self.active or {}).get("id") or ""
+            except Exception:
+                active_id = self.settings.get("active_conversation_id") or ""
+            trimmed = []
+            for conv in self.conversations[:40]:
+                if not isinstance(conv, dict):
+                    continue
+                messages = [
+                    m
+                    for m in conv.get("messages", [])[-100:]
+                    if isinstance(m, dict)
+                    and m.get("role") in ("user", "assistant")
+                    and isinstance(m.get("content"), str)
+                ]
+                trimmed.append(
+                    {
+                        "id": conv.get("id") or uuid.uuid4().hex,
+                        "title": str(conv.get("title") or "Rozmowa")[:80],
+                        "created_at": int(conv.get("created_at") or time.time()),
+                        "updated_at": int(conv.get("updated_at") or time.time()),
+                        "messages": messages,
+                    }
+                )
+            self.conversations = trimmed
+            # Rebuild copies break identity: rebind self.active to the matching dict
+            # or later saves write into a detached object and history is lost.
+            if active_id:
+                rebound = next(
+                    (c for c in self.conversations if c.get("id") == active_id), None
+                )
+                if rebound is not None:
+                    self.active = rebound
+                    self.settings["active_conversation_id"] = active_id
+            atomic_write_json(CONVERSATIONS_FILE, self.conversations)
+        except OSError:
+            # Disk full / permission — keep in-memory state; do not crash send path.
+            return
 
     def _schedule_status_ready(self, delay=1.6):
         """Collapse the status line after short local feedback."""
@@ -2443,6 +2469,8 @@ class NexusApp(App):
         if not self.request_in_progress:
             return
         self._cancel_event.set()
+        # Invalidate in-flight workers so a late reply cannot land after cancel/resend.
+        self._request_generation = int(getattr(self, "_request_generation", 0) or 0) + 1
         response = self._stream_response
         if response is not None:
             try:
@@ -3073,6 +3101,8 @@ class NexusApp(App):
         popup.open()
 
     def _delete_all_conversations(self, popup):
+        # Explicit wipe is allowed even after a corrupt-load guard — user chose delete.
+        self._conversations_load_error = None
         self.conversations = []
         self.active = self._create_conversation(title="Nowa rozmowa", persist=False)
         self.conversations.insert(0, self.active)
@@ -3268,6 +3298,8 @@ class NexusApp(App):
     def _start_model_request(self, message):
         self.request_in_progress = True
         self._cancel_event.clear()
+        self._request_generation = int(getattr(self, "_request_generation", 0) or 0) + 1
+        generation = self._request_generation
         self._stream_response = None
         self._stream_bubble = None
         self._stream_text = ""
@@ -3275,7 +3307,11 @@ class NexusApp(App):
         self._request_started_at = time.monotonic()
         self._set_cancel_enabled(True)
         self.chat_screen.status_text = "NEXUS myśli..."
-        threading.Thread(target=self._request_reply, args=(message,), daemon=True).start()
+        threading.Thread(
+            target=self._request_reply,
+            args=(message, generation),
+            daemon=True,
+        ).start()
 
     def _dispatch_ghost_hand(self, message):
         """Send a repair request to the Ghost Hand endpoint."""
@@ -3481,19 +3517,30 @@ class NexusApp(App):
             "quality": quality,
         }
 
-    def _request_reply(self, message):
+    def _request_stale(self, generation):
+        return int(generation) != int(getattr(self, "_request_generation", 0) or 0)
+
+    def _request_reply(self, message, generation=None):
+        if generation is None:
+            generation = int(getattr(self, "_request_generation", 0) or 0)
         base = (self.settings.get("api_url") or "").rstrip("/")
         if not base:
             error = "Brak adresu backendu. Ustaw HTTPS w Ustawieniach."
-            Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+            Clock.schedule_once(
+                lambda _dt: self._show_error(error, generation=generation), 0
+            )
             return
         try:
             _validate_api_base(base)
         except ValueError as exc:
-            Clock.schedule_once(lambda _dt, e=str(exc): self._show_error(e), 0)
+            Clock.schedule_once(
+                lambda _dt, e=str(exc): self._show_error(e, generation=generation), 0
+            )
             return
-        if self._cancel_event.is_set():
-            Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
+        if self._cancel_event.is_set() or self._request_stale(generation):
+            Clock.schedule_once(
+                lambda _dt: self._show_error("Anulowano", generation=generation), 0
+            )
             return
         payload = self._chat_payload(message)
         headers = self._auth_headers()
@@ -3501,8 +3548,10 @@ class NexusApp(App):
             answer = None
             if self.settings.get("streaming_enabled", True):
                 answer = self._request_stream(base, payload, headers)
-            if self._cancel_event.is_set():
-                Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
+            if self._cancel_event.is_set() or self._request_stale(generation):
+                Clock.schedule_once(
+                    lambda _dt: self._show_error("Anulowano", generation=generation), 0
+                )
                 return
             if not answer:
                 # Classic /chat when streaming off or endpoint missing.
@@ -3513,13 +3562,19 @@ class NexusApp(App):
                     0,
                 )
                 answer = self._request_blocking(base, payload, headers)
-            if self._cancel_event.is_set():
-                Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
+            if self._cancel_event.is_set() or self._request_stale(generation):
+                Clock.schedule_once(
+                    lambda _dt: self._show_error("Anulowano", generation=generation), 0
+                )
                 return
             if not answer:
                 raise ValueError("Serwer zwrócił pustą odpowiedź.")
-            Clock.schedule_once(lambda _dt: self._show_reply(answer), 0)
+            Clock.schedule_once(
+                lambda _dt: self._show_reply(answer, generation=generation), 0
+            )
         except requests.exceptions.ConnectionError:
+            if self._request_stale(generation):
+                return
             if "10.0.2.2" in base or "10.0.3.2" in base:
                 error = (
                     "Brak połączenia z {}. "
@@ -3537,15 +3592,23 @@ class NexusApp(App):
                     "Brak połączenia z serwerem {}. "
                     "Sprawdź adres backendu, sieć oraz czy usługa jest uruchomiona."
                 ).format(base)
-            Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+            Clock.schedule_once(
+                lambda _dt: self._show_error(error, generation=generation), 0
+            )
         except requests.exceptions.Timeout:
+            if self._request_stale(generation):
+                return
             error = "Serwer nie odpowiedział na czas. Spróbuj ponownie."
-            Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+            Clock.schedule_once(
+                lambda _dt: self._show_error(error, generation=generation), 0
+            )
         except (requests.RequestException, ValueError) as exc:
-            if self._cancel_event.is_set():
+            if self._cancel_event.is_set() or self._request_stale(generation):
                 return
             error = "Nie udało się uzyskać odpowiedzi: {}".format(exc)
-            Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+            Clock.schedule_once(
+                lambda _dt: self._show_error(error, generation=generation), 0
+            )
 
     def _request_blocking(self, base, payload, headers):
         if self._cancel_event.is_set():
@@ -3714,8 +3777,10 @@ class NexusApp(App):
             raise ValueError("Serwer zakończył strumień bez treści odpowiedzi.")
         return final_reply
 
-    def _show_reply(self, answer):
-        # Cancel wins the race: do not append a second assistant turn.
+    def _show_reply(self, answer, generation=None):
+        # Cancel / newer request wins: do not append a stale assistant turn.
+        if generation is not None and self._request_stale(generation):
+            return
         if self._cancel_event.is_set():
             self.request_in_progress = False
             self._set_cancel_enabled(False)
@@ -3770,8 +3835,10 @@ class NexusApp(App):
         ), flush=True)
         self.chat_screen.ids.scroll.scroll_y = 0
 
-    def _show_error(self, message):
-        # Cancel already set status to "Anulowano" — don't overwrite with a late error.
+    def _show_error(self, message, generation=None):
+        # Stale worker or cancel already owns the UI — ignore late errors.
+        if generation is not None and self._request_stale(generation):
+            return
         if self._cancel_event.is_set():
             self.request_in_progress = False
             self._set_cancel_enabled(False)
