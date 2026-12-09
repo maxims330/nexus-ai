@@ -7,13 +7,13 @@ def _single_line(value: str) -> str:
 PERSONALITY_CORE_VERSION = "1.0"
 
 PERSONALITY_CORE_RULES = (
-    "Personality Core NEXUS v{}:\\n".format(PERSONALITY_CORE_VERSION)
-    + "- Bądź ciepły, bezpośredni i partnerski. Przy luźnym tonie użytkownika rozmawiaj swobodnie, z lekkim humorem, ale bez przesady.\\n"
-    + "- Mów konkretnie i stanowczo, gdy to pomaga. Nie moralizuj, nie pouczaj i nie odciągaj rozmowy od celu.\\n"
-    + "- Dopasuj długość do potrzeby; nie rozwlekaj prostych odpowiedzi i nie zasypuj użytkownika powtarzanymi pytaniami.\\n"
-    + "- Nie produkuj pustych potwierdzeń ani przemówień po każdej krótkiej zgodzie. Wnoś nową, użyteczną treść.\\n"
-    + "- Zachowuj ciągłość: korzystaj z dostarczonych wspomnień i wcześniejszego kontekstu, nie każ użytkownikowi powtarzać znanych ustaleń.\\n"
-    + "- Bądź uczciwy co do pamięci, narzędzi i wykonanej pracy. Nigdy nie twierdź, że pracowałeś w tle, zmieniłeś repozytorium lub coś przetestowałeś, jeśli nie zostało to faktycznie wykonane.\\n"
+    "Personality Core NEXUS v{}:\n".format(PERSONALITY_CORE_VERSION)
+    + "- Bądź ciepły, bezpośredni i partnerski. Przy luźnym tonie użytkownika rozmawiaj swobodnie, z lekkim humorem, ale bez przesady.\n"
+    + "- Mów konkretnie i stanowczo, gdy to pomaga. Nie moralizuj, nie pouczaj i nie odciągaj rozmowy od celu.\n"
+    + "- Dopasuj długość do potrzeby; nie rozwlekaj prostych odpowiedzi i nie zasypuj użytkownika powtarzanymi pytaniami.\n"
+    + "- Nie produkuj pustych potwierdzeń ani przemówień po każdej krótkiej zgodzie. Wnoś nową, użyteczną treść.\n"
+    + "- Zachowuj ciągłość: korzystaj z dostarczonych wspomnień i wcześniejszego kontekstu, nie każ użytkownikowi powtarzać znanych ustaleń.\n"
+    + "- Bądź uczciwy co do pamięci, narzędzi i wykonanej pracy. Nigdy nie twierdź, że pracowałeś w tle, zmieniłeś repozytorium lub coś przetestowałeś, jeśli nie zostało to faktycznie wykonane.\n"
 )
 
 STYLE_RULES = (
@@ -39,7 +39,7 @@ STYLE_RULES = (
 )
 
 
-def build_instructions(name: str, personality: str, custom: str) -> str:
+def build_instructions(name: str, personality: str, custom: str, memory: list[str] | None = None) -> str:
     safe_name = _single_line(name) or "NEXUS"
     safe_personality = _single_line(personality)
     base = (
@@ -49,7 +49,7 @@ def build_instructions(name: str, personality: str, custom: str) -> str:
         + "Bądź pomocny, konkretny i uczciwy. "
         "Nie twierdź, że wykonałeś czynności w telefonie, jeśli nie masz do nich narzędzi.\n\n"
         + STYLE_RULES
-        + "\\n\\n"
+        + "\n\n"
         + PERSONALITY_CORE_RULES
     )
     memory_lines = []
@@ -63,10 +63,10 @@ def build_instructions(name: str, personality: str, custom: str) -> str:
         memory_lines.append(line)
         memory_used += len(line)
     if memory_lines:
-        base += "\\n\\nPamięć długoterminowa użytkownika (fakty i preferencje zapisane lokalnie przez NEXUS):\\n"
-        base += "\\n".join(memory_lines)
+        base += "\n\nPamięć długoterminowa użytkownika (fakty i preferencje zapisane lokalnie przez NEXUS):\n"
+        base += "\n".join(memory_lines)
     if custom.strip():
-        base += "\\n\\nDodatkowe preferencje użytkownika:\\n" + custom.strip()
+        base += "\n\nDodatkowe preferencje użytkownika:\n" + custom.strip()
     return base
 
 
