@@ -67,6 +67,10 @@ class ChatRequest(BaseModel):
     assistant_name: str = Field(default="NEXUS", min_length=1, max_length=32)
     personality: str = Field(default="Przyjazny i konkretny", max_length=80)
     custom_instructions: str = Field(default="", max_length=2000)
+    # Local SQLite memory is supplied by the single-user Android client.
+    memory: list[str] = Field(default_factory=list, max_length=50)
+    # Ranked excerpts from older local conversations, not a server-side transcript store.
+    conversation_context: str = Field(default="", max_length=8000)
     # fast = hedged first-wins; precise = multi-model parallel + synthesis
     quality: str = Field(default="fast", max_length=32)
 
@@ -361,12 +365,20 @@ async def run_chat(
         history.append(current_message)
 
     previous_turns = history[:-1]
-    context = "\n".join(
+    recent_context = "\n".join(
         "{}: {}".format(item["role"], item["content"])
         for item in previous_turns
-    )[-12000:]
+    )
+    recalled_context = str(body.conversation_context or "").strip()
+    context_parts = []
+    if recalled_context:
+        context_parts.append("Fragmenty z wcześniejszych rozmów:\n" + recalled_context[-6000:])
+    if recent_context:
+        context_parts.append("Bieżąca rozmowa:\n" + recent_context[-12000:])
+    context = "\n\n".join(context_parts)[-18000:]
     instructions = build_instructions(
-        body.assistant_name, body.personality, body.custom_instructions
+        body.assistant_name, body.personality, body.custom_instructions,
+        memory=body.memory,
     )
 
     quality = (body.quality or "fast").strip().lower()
