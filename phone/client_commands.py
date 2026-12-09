@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 try:
     from android_intents import (
+        has_unsupported_alarm_date,
         parse_alarm_message,
         parse_timer_message,
         set_alarm,
@@ -15,6 +16,7 @@ try:
     from notes_store import NotesStore
 except ImportError:  # pragma: no cover - repo layout vs APK flat layout
     from phone.android_intents import (
+        has_unsupported_alarm_date,
         parse_alarm_message,
         parse_timer_message,
         set_alarm,
@@ -52,6 +54,14 @@ def try_client_command(message: str, store: NotesStore) -> Optional[dict[str, An
 
     if _SHOW_LIST_RE.match(text):
         return _ok(store.format_list(), kind="list")
+
+    if has_unsupported_alarm_date(text):
+        return _ok(
+            "Android może ustawić alarm o konkretnej godzinie, ale ta wersja nie obsługuje "
+            "wyboru dnia. Nie ustawiłem alarmu. Podaj samą godzinę, np. "
+            "„przypomnij mi o 8:00”, albo ustaw datę ręcznie w aplikacji Zegar.",
+            kind="alarm_date_unsupported",
+        )
 
     alarm = parse_alarm_message(text)
     if alarm is not None:
