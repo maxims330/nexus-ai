@@ -167,7 +167,7 @@ def tap_header_and_wait(header, name, marker, before, timeout=12):
 
 
 def back_button_point(root=None):
-    """Wróć on History/Settings: padding 14dp, width 80dp, row 48dp."""
+    """Wróć on History/Settings/Notes: padding 16dp, width 80dp, row 48dp."""
     if root is None:
         root = dump_ui_root()
     frame = content_frame(root)
@@ -176,8 +176,8 @@ def back_button_point(root=None):
         frame = (0, 0, width, height)
     _left, top, right, _bottom = frame
     d = _density_from_frame(frame)
-    x = right - (14 + 40) * d
-    y = top + (14 + 24) * d
+    x = right - (16 + 40) * d
+    y = top + (16 + 24) * d
     point = (round(x), round(y))
     print("PASS: back tap", point)
     return point
@@ -333,7 +333,7 @@ def composer_row_points(root=None):
     left, top, right, bottom = frame
     width = max(1, right - left)
     height = max(1, bottom - top)
-    # Composer row ≈ bottom 58dp of the chat surface (~8% of a 750dp-tall frame).
+    # Composer row ≈ bottom 56dp of the chat surface (~8% of a 750dp-tall frame).
     row_y = bottom - max(48, round(height * 0.045))
     edit = find_composer_edit_center(root, frame)
     if edit:
@@ -524,6 +524,16 @@ def main():
         assert_private_app_file_contains("notes_todos.json", marker)
         assert_no_traceback_and_alive()
 
+    # Relative reminders must become timers (not clock alarms at HH:00).
+    before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
+    before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+    type_and_submit("przypomnij mi za 10 minut")
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
+    wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+    assert_private_app_file_contains("conversations.json", "minutnik")
+    assert_no_traceback_and_alive()
+    print("PASS: relative reminder uses timer path")
+
     # Date-qualified alarms must be refused rather than silently set for today.
     before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
     before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
@@ -544,7 +554,13 @@ def main():
 
     header = header_button_points()
     before = count("NEXUS_SCREEN_NOTES")
+    before_body = count("NEXUS_NOTES_BODY")
     tap_header_and_wait(header, "notes", "NEXUS_SCREEN_NOTES", before)
+    wait_new_marker("NEXUS_NOTES_BODY", before_body, timeout=12)
+    # Body must surface the note/todo we just wrote (not an empty/stale screen).
+    wait_marker("NEXUS_NOTES_BODY", timeout=8, contains="NEXUS_EMULATOR_NOTE_OK")
+    wait_marker("NEXUS_NOTES_BODY", timeout=8, contains="NEXUS_EMULATOR_TODO_OK")
+    print("PASS: notes screen body lists note and todo")
     before = count("NEXUS_SCREEN_CHAT")
     tap_xy(*back_button_point())
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
@@ -598,6 +614,19 @@ def main():
     if "broken json" not in notes_data or "NEXUS_CORRUPT_STORE_SHOULD_NOT_OVERWRITE" in notes_data:
         raise AssertionError("Corrupt notes file was changed or overwritten: {}".format(notes_data[-1200:]))
     assert_no_traceback_and_alive()
+
+    # Opening Notatki with a corrupt store must show recovery copy, not a blank body.
+    hide_keyboard()
+    header = header_button_points()
+    before = count("NEXUS_SCREEN_NOTES")
+    before_body = count("NEXUS_NOTES_BODY")
+    tap_header_and_wait(header, "notes", "NEXUS_SCREEN_NOTES", before)
+    wait_new_marker("NEXUS_NOTES_BODY", before_body, timeout=12)
+    wait_marker("NEXUS_NOTES_BODY", timeout=8, contains="Nie można bezpiecznie wczytać notatek")
+    print("PASS: corrupt notes screen shows recovery body")
+    before = count("NEXUS_SCREEN_CHAT")
+    tap_xy(*back_button_point())
+    wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
     # A corrupt notes store must not block unrelated local chat commands.
     before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")

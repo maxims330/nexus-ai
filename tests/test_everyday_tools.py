@@ -85,6 +85,27 @@ class EverydayToolsUnitTests(unittest.TestCase):
         self.assertEqual(normalize_currency_code("dolara"), "USD")
         self.assertEqual(normalize_currency_code("funta"), "GBP")
 
+
+    def test_polish_locative_city_aliases(self):
+        from backend.tools.weather import normalize_city_query
+        self.assertEqual(normalize_city_query("Warszawie"), "Warszawa")
+        self.assertEqual(normalize_city_query("Wrocławiu"), "Wrocław")
+        self.assertEqual(normalize_city_query("Gdańsku"), "Gdańsk")
+
+    def test_nameday_intent_is_short_not_holiday_dump(self):
+        result = try_tool_answer("imieniny")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["tool"], "namedays")
+        self.assertIn("Imieniny dziś", result["answer"])
+        self.assertNotIn("Polskie dni wolne od pracy", result["answer"])
+
+    def test_area_convert_and_frank_korona_aliases(self):
+        area = convert_units(1, "m²", "cm2")
+        self.assertEqual(area["result"], 10000.0)
+        self.assertEqual(area["category"], "area")
+        self.assertEqual(normalize_currency_code("franków"), "CHF")
+        self.assertEqual(normalize_currency_code("koron"), "CZK")
+
     def test_kurs_dolara_genitive_alias(self):
         with patch("backend.tools.currency.fetch_rate") as fetch_rate:
             fetch_rate.return_value = {

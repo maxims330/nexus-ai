@@ -30,7 +30,7 @@ from backend.tools.weather import build_weather_payload
 from nexus_core.engine import NexusCore, NexusCoreError, cooldown_snapshot
 from nexus_core.local_brain import try_local_answer
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.1"
 
 app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
 

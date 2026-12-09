@@ -21,10 +21,10 @@
 
 ## Packaging
 
-- Canonical client: `phone/` (`__version__=0.4.0`, package `app.nexusai`).
+- Canonical client: `phone/` (`__version__=0.4.1`, package `app.nexusai`).
 - ZIP artifact: `nexus_ai_phone_build.zip` (kept in sync via `scripts/sync_phone_zip.py`).
 - APK CI copies `phone/main.py` + everyday modules (`local_brain`, notes, intents, …) into the Buildozer tree.
-- Everyday tools (0.4.0): Open-Meteo weather, NBP currency, PL holidays/namedays, unit convert, intent router; on-device notes/todos, AlarmClock intents, quick chips, copy/share.
+- Everyday tools (0.4.1): Open-Meteo weather (PL locative cities), NBP currency, PL holidays/namedays, unit convert (area), intent router; on-device notes/todos, AlarmClock intents, calmer chat UI.
 
 ## Not on mainline
 

@@ -1,4 +1,4 @@
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 import json
 import os
@@ -532,11 +532,19 @@ KV = r"""
             opacity: 0
         Label:
             id: tagline
-            text: "Darmowy asystent multi-model"
+            text: "Twój lokalny asystent AI"
             color: app.c_muted
             font_size: "15sp"
             size_hint_y: None
             height: dp(28)
+            opacity: 0
+        Label:
+            id: splash_status
+            text: "Ładowanie…"
+            color: app.c_muted
+            font_size: "12sp"
+            size_hint_y: None
+            height: dp(22)
             opacity: 0
         Label:
             id: version_label
@@ -1908,17 +1916,26 @@ class NexusApp(App):
                 self.settings["active_conversation_id"] = active_id
         atomic_write_json(CONVERSATIONS_FILE, self.conversations)
 
+    def _schedule_status_ready(self, delay=1.6):
+        """Collapse the status line after short local feedback."""
+        Clock.schedule_once(
+            lambda _dt: setattr(self.chat_screen, "status_text", "Gotowy"),
+            delay,
+        )
+
     def _run_splash(self, *_args):
         mark = self.splash.ids.mark
         brand = self.splash.ids.brand
         tagline = self.splash.ids.tagline
+        splash_status = self.splash.ids.splash_status
         version = self.splash.ids.version_label
         version.text = "v{}".format(__version__)
         Animation(pulse=1.18, duration=0.55, t="out_quad").start(mark)
         Animation(opacity=1, duration=0.45, t="out_quad").start(brand)
         Animation(opacity=1, duration=0.55, t="out_quad").start(tagline)
-        Animation(opacity=1, duration=0.65, t="out_quad").start(version)
-        Clock.schedule_once(lambda _dt: self._finish_splash(), 1.35)
+        Animation(opacity=1, duration=0.6, t="out_quad").start(splash_status)
+        Animation(opacity=1, duration=0.7, t="out_quad").start(version)
+        Clock.schedule_once(lambda _dt: self._finish_splash(), 1.45)
 
     def _finish_splash(self):
         self.open_chat()
@@ -2009,6 +2026,11 @@ class NexusApp(App):
             self.notes_screen.ids.notes_body.text = body_text
         except Exception:
             pass
+        preview = " ".join((body_text or "").split())[:160]
+        print(
+            "NEXUS_NOTES_BODY chars={} preview={}".format(len(body_text or ""), preview),
+            flush=True,
+        )
         self.sm.current = "notes"
 
     def _build_quick_chips(self):
@@ -2066,6 +2088,22 @@ class NexusApp(App):
         print("NEXUS_SCREEN_HISTORY", flush=True)
         container = self.history_screen.ids.conversation_list
         container.clear_widgets()
+        if getattr(self, "_conversations_load_error", None):
+            empty = Label(
+                text=(
+                    "Historia jest uszkodzona i nie została nadpisana.\n"
+                    "Szczegóły: {}".format(self._conversations_load_error)
+                ),
+                color=C_MUTED,
+                size_hint_y=None,
+                height=dp(88),
+                halign="left",
+                valign="middle",
+            )
+            empty.bind(size=lambda widget, size: setattr(widget, "text_size", size))
+            container.add_widget(empty)
+            self.sm.current = "history"
+            return
         if not self.conversations:
             empty = Label(
                 text="Nie masz jeszcze zapisanych rozmów.\nNowa rozmowa zaczyna się na ekranie czatu.",
@@ -2638,6 +2676,17 @@ class NexusApp(App):
             "Local Instant Brain · pinezki · paszport · personalizacja motywów/mowy\n"
             "Preferencje AI zapisują się lokalnie (nie zmieniają sekretów serwera)."
         ).format(__version__)
+        warnings = []
+        if getattr(self, "_settings_load_error", None):
+            warnings.append(
+                "Ustawienia: plik uszkodzony — zapis zastąpi go nowymi wartościami."
+            )
+        if getattr(self, "_conversations_load_error", None):
+            warnings.append(
+                "Historia: plik uszkodzony — rozmowy nie są zapisywane, aż go odtworzysz."
+            )
+        if warnings:
+            self.settings_screen.connection_status = " · ".join(warnings)
         self.sm.current = "settings"
         # Persist composer draft when leaving chat for settings.
         self._save_draft(self.chat_screen.ids.message_input.text)
@@ -2754,6 +2803,11 @@ class NexusApp(App):
         })
         self.apply_theme(theme, accent, persist=False)
         self.bubble_font = _FONT_SIZES[font_size]
+        settings_blocked = bool(getattr(self, "_settings_load_error", None))
+        conversations_blocked = bool(getattr(self, "_conversations_load_error", None))
+        if settings_blocked:
+            # User explicitly saves → replace the unreadable settings file.
+            self._settings_load_error = None
         self.persist()
         try:
             PINNED_FACTS_FILE.write_text(
@@ -2763,11 +2817,32 @@ class NexusApp(App):
         except OSError:
             pass
         self.chat_screen.ids.header_title.text = name
-        self.chat_screen.status_text = "Ustawienia zapisane"
+        if conversations_blocked:
+            self.chat_screen.status_text = (
+                "Ustawienia OK · historia zablokowana (uszkodzony plik rozmów)"
+            )
+            warn = (
+                "Historia rozmów jest uszkodzona i nie została nadpisana. "
+                "Ustawienia zapisano. Usuń conversations.json albo wyczyść rozmowy."
+            )
+        elif settings_blocked:
+            self.chat_screen.status_text = "Ustawienia zapisane (odtworzono uszkodzony plik)"
+            warn = None
+        else:
+            self.chat_screen.status_text = "Ustawienia zapisane"
+            warn = None
+        self._schedule_status_ready(2.4)
         if stay:
-            self.settings_screen.connection_status = "Zapisano. Możesz teraz przetestować połączenie."
+            if warn:
+                self.settings_screen.connection_status = warn
+            else:
+                self.settings_screen.connection_status = (
+                    "Zapisano. Możesz teraz przetestować połączenie."
+                )
             threading.Thread(target=self._wake_backend, daemon=True).start()
             return
+        if warn:
+            self.popup("Uwaga", warn)
         self.open_chat()
         self.render_history()
 
@@ -3082,6 +3157,7 @@ class NexusApp(App):
             )
             self.chat_screen.status_text = "Lokalnie na urządzeniu"
             print("NEXUS_LOCAL_REPLY_COMPLETE", flush=True)
+            self._schedule_status_ready()
             self.chat_screen.ids.scroll.scroll_y = 0
             return
 
@@ -3114,6 +3190,7 @@ class NexusApp(App):
             )
             self.chat_screen.status_text = "Local Instant Brain"
             print("NEXUS_LOCAL_REPLY_COMPLETE", flush=True)
+            self._schedule_status_ready()
             self.chat_screen.ids.scroll.scroll_y = 0
             return
 

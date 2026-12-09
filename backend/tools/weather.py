@@ -71,8 +71,58 @@ def _weekday_pl(iso_date: str) -> str:
         return ""
 
 
+# Polish locative / colloquial city forms → nominative for Open-Meteo.
+_CITY_ALIASES = {
+    "warszawie": "Warszawa",
+    "warszawy": "Warszawa",
+    "krakowie": "Kraków",
+    "krakowa": "Kraków",
+    "wrocławiu": "Wrocław",
+    "wroclawiu": "Wrocław",
+    "wrocławia": "Wrocław",
+    "wroclawia": "Wrocław",
+    "poznaniu": "Poznań",
+    "poznania": "Poznań",
+    "gdańsku": "Gdańsk",
+    "gdansku": "Gdańsk",
+    "gdańska": "Gdańsk",
+    "gdanska": "Gdańsk",
+    "łodzi": "Łódź",
+    "lodzi": "Łódź",
+    "szczecinie": "Szczecin",
+    "szczecina": "Szczecin",
+    "lublinie": "Lublin",
+    "bydgoszczy": "Bydgoszcz",
+    "bialymstoku": "Białystok",
+    "białymstoku": "Białystok",
+    "katowicach": "Katowice",
+    "katowic": "Katowice",
+    "gdyni": "Gdynia",
+    "sopocie": "Sopot",
+    "rzeszowie": "Rzeszów",
+    "rzeszowa": "Rzeszów",
+    "toruniu": "Toruń",
+    "torunia": "Toruń",
+    "kielcach": "Kielce",
+    "olsztynie": "Olsztyn",
+    "opola": "Opole",
+    "opolu": "Opole",
+}
+
+
+def normalize_city_query(city: str) -> str:
+    """Map Polish locative/colloquial city forms to a geocoder-friendly name."""
+    raw = (city or "").strip(" .,!?")
+    if not raw:
+        return ""
+    key = raw.casefold()
+    if key in _CITY_ALIASES:
+        return _CITY_ALIASES[key]
+    return raw
+
+
 def geocode_city(city: str) -> dict[str, Any]:
-    city = (city or "").strip()
+    city = normalize_city_query(city)
     if not city:
         raise ToolHttpError("Podaj nazwę miasta, np. Warszawa.")
     cache_key = "geo:{}".format(city.casefold())
@@ -83,12 +133,25 @@ def geocode_city(city: str) -> dict[str, Any]:
         GEOCODE_URL,
         params={
             "name": city,
-            "count": 1,
+            "count": 5,
             "language": "pl",
             "format": "json",
+            "countryCode": "PL",
         },
     )
     results = payload.get("results") if isinstance(payload, dict) else None
+    if not results:
+        # Retry without country filter for foreign cities.
+        payload = fetch_json(
+            GEOCODE_URL,
+            params={
+                "name": city,
+                "count": 1,
+                "language": "pl",
+                "format": "json",
+            },
+        )
+        results = payload.get("results") if isinstance(payload, dict) else None
     if not results:
         raise ToolHttpError(
             "Nie znaleziono miasta „{}”. Spróbuj innej nazwy.".format(city)

@@ -62,6 +62,26 @@ _VOLUME = {
     "pinta": 0.473176473,
 }
 
+# Base unit: square metres.
+_AREA = {
+    "m2": 1.0,
+    "m²": 1.0,
+    "metr2": 1.0,
+    "metrów2": 1.0,
+    "cm2": 0.0001,
+    "cm²": 0.0001,
+    "mm2": 0.000001,
+    "mm²": 0.000001,
+    "km2": 1_000_000.0,
+    "km²": 1_000_000.0,
+    "ha": 10_000.0,
+    "hektar": 10_000.0,
+    "hektary": 10_000.0,
+    "a": 100.0,
+    "ar": 100.0,
+    "ary": 100.0,
+}
+
 _TEMP = {
     "c": "c",
     "celsius": "c",
@@ -123,6 +143,7 @@ def convert_units(value: float, from_unit: str, to_unit: str) -> dict[str, Any]:
         ("length", _LENGTH),
         ("mass", _MASS),
         ("volume", _VOLUME),
+        ("area", _AREA),
     ):
         if src in table and dst in table:
             base = float(value) * table[src]
@@ -139,7 +160,9 @@ def convert_units(value: float, from_unit: str, to_unit: str) -> dict[str, Any]:
 
     raise ValueError(
         "Nie umiem przeliczyć „{}” → „{}”. "
-        "Obsługuję długość, masę, objętość i temperaturę.".format(from_unit, to_unit)
+        "Obsługuję długość, masę, objętość, powierzchnię i temperaturę.".format(
+            from_unit, to_unit
+        )
     )
 
 

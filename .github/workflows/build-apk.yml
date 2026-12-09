@@ -120,8 +120,8 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
-          grep -q "version = 0.4.0" buildozer.spec
-          grep -q '__version__ = "0.4.0"' main.py
+          grep -q "version = 0.4.1" buildozer.spec
+          grep -q '__version__ = "0.4.1"' main.py
           grep -q ',tzdata' buildozer.spec
           grep -q 'pyjnius' buildozer.spec
           grep -q 'softinput_mode' main.py
@@ -245,7 +245,7 @@ jobs:
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
           for needle in (
-              "0.4.0",
+              "0.4.1",
               "/chat/stream",
               "cancel_generation",
               "SplashScreen",

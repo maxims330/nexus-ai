@@ -115,6 +115,21 @@ def build_holidays_payload(year: int | None = None) -> dict[str, Any]:
     }
 
 
+def format_namedays_reply(payload: dict[str, Any]) -> str:
+    """Short reply for „imieniny” — names only, no full holiday dump."""
+    namedays = payload.get("namedays_today") or {}
+    names = namedays.get("names") or []
+    day = namedays.get("date") or date.today().isoformat()
+    if names:
+        return "Imieniny dziś ({}): {}.\n(Kalendarz lokalny — skrócona próbka.)".format(
+            day, ", ".join(names)
+        )
+    return (
+        "Imieniny dziś ({}): brak w lokalnej tabeli próbek "
+        "(kalendarz skrócony — nie obejmuje wszystkich dat)."
+    ).format(day)
+
+
 def format_holidays_reply(payload: dict[str, Any]) -> str:
     year = payload.get("year")
     lines = ["Polskie dni wolne od pracy w {}:".format(year)]
