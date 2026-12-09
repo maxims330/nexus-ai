@@ -94,6 +94,15 @@ Format wpisu:
 - **Nierozwiązane problemy / blokady:** Ghost Hand BLOCKED; full CI emulator boot NOT IMPLEMENTED.
 - **Zadania do kontynuacji:** Rebuild APK 0.4.1 i odpalić emulator interaction suite na urządzeniu.
 
+## Handoff — 2026-12-09 — Cursor (0.4.3 visual refresh)
+
+- **Zadanie:** Użytkownik: ikona/splash/ustawienia/czat wyglądają jakby nic się nie zmieniło.
+- **Branch:** `cursor/further-bugfixes-82bf` (PR #74)
+- **Commit SHA:** `483ddf0`
+- **Opis zmian:** Głośniejsza ikona/presplash (v3), splash z „N” mark + „Startuję NEXUS…”, bogatszy welcome + sugestie + quick chips, ChatBubble accent rail, SettingsCard accent, ui_rev=6, wersja 0.4.3.
+- **Testy:** 241 passed, 3 skipped.
+- **Zadania do kontynuacji:** Poczekać na APK 0.4.3 artifact; użytkownik musi odinstalować stare APK (cache ikony Androida) i zainstalować nowe.
+
 ## Handoff — 2026-12-09 12:40 UTC — Cursor (Ghost Hand 0.4.2)
 
 - **Zadanie:** Przywrócenie działającego toru Ghost Hand + domknięcie 0.4.2 (API, phone, testy, docs).
