@@ -280,8 +280,8 @@ class ConversationStore:
                 for item in messages[start:end]:
                     role = "Użytkownik" if item.get("role") == "user" else "NEXUS"
                     excerpt.append("{}: {}".format(role, str(item.get("content") or "")[:1400]))
-                block = "Rozmowa: {}\\n{}".format(
-                    str(conversation.get("title") or "Rozmowa")[:80], "\\n".join(excerpt)
+                block = "Rozmowa: {}\n{}".format(
+                    str(conversation.get("title") or "Rozmowa")[:80], "\n".join(excerpt)
                 )
                 phrase_bonus = 3 if len(text) >= 8 and text in lowered else 0
                 recency = float(conversation.get("updated_at") or 0)
@@ -297,7 +297,7 @@ class ConversationStore:
             used += len(block) + 2
             if len(output) >= max(1, min(20, int(limit))):
                 break
-        return "\\n\\n".join(output)
+        return "\n\n".join(output)
 
     def search(self, query: str) -> list[dict[str, Any]]:
         q = (query or "").strip().lower()
