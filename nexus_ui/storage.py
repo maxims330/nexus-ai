@@ -15,7 +15,7 @@ DEFAULT_SETTINGS = {
     "response_length": "balanced",
     "thinking_mode": "standard",
     "multi_brain": False,
-    "theme": "mint",
+    "theme": "violet",
 }
 
 

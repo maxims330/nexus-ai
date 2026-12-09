@@ -3,6 +3,29 @@
 from __future__ import annotations
 
 THEMES: dict[str, dict] = {
+    "violet": {
+        "label": "Nexus Fiolet",
+        "bg": (0.0353, 0.0275, 0.0549, 1.0),
+        "panel": (0.0667, 0.051, 0.098, 1.0),
+        "card": (0.0824, 0.0667, 0.1137, 1.0),
+        "card_press": (0.1333, 0.102, 0.1882, 1.0),
+        "accent": (0.4824, 0.1725, 0.9608, 1.0),
+        "accent_press": (0.3922, 0.1255, 0.8392, 1.0),
+        "accent_line": (0.7176, 0.5804, 1.0, 1.0),
+        "text": (0.9608, 0.9529, 0.9804, 1.0),
+        "muted": (0.6196, 0.6, 0.6784, 1.0),
+        "hint": (0.4353, 0.4118, 0.502, 1.0),
+        "cursor": (0.7176, 0.5804, 1.0, 1.0),
+        "divider": (0.1647, 0.1333, 0.2196, 1.0),
+        "grad_top": (0.5451, 0.2392, 1.0, 1.0),
+        "grad_bottom": (0.2314, 0.0392, 0.4784, 1.0),
+        "sheen": (0.7686, 0.7098, 0.9922, 1.0),
+        "user_bar": (0.4275, 0.1569, 0.851, 0.9),
+        "assistant_bar": (0.5451, 0.2392, 1.0, 0.9),
+        "overlay": (0.0, 0.0, 0.0, 0.60),
+        "splash_tint": (1.0, 1.0, 1.0, 0.85),
+        "chat_tint": (1.0, 1.0, 1.0, 0.55),
+    },
     "mint": {
         "label": "NEXUS RED",
         "bg": (0.025, 0.018, 0.028, 1.0),
@@ -105,8 +128,8 @@ THEMES: dict[str, dict] = {
     },
 }
 
-DEFAULT_THEME = "mint"
-THEME_ORDER = ("mint", "reactor", "obsidian", "ember", "phantom")
+DEFAULT_THEME = "violet"
+THEME_ORDER = ("violet", "mint", "reactor", "obsidian", "ember", "phantom")
 
 
 def normalize_theme(key: str | None) -> str:
