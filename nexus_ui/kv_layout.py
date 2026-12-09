@@ -66,19 +66,121 @@ KV = r"""
 <NexusPopup@Popup>:
     background: ""
     background_color: (0, 0, 0, 0)
-    overlay_color: (0, 0, 0, 0.6)
+    overlay_color: (0, 0, 0, 0.62)
     title_color: app.c_text
     separator_color: (0, 0, 0, 0)
     separator_height: 0
     title_size: "17sp"
     title_align: "center"
     canvas.before:
+        # v6 glass card: opaque deep violet card, crystalline hairline + top sheen.
         Color:
             rgba: app.c_card
         RoundedRectangle:
             pos: self.pos
             size: self.size
             radius: [dp(22)]
+        Color:
+            rgba: app.c_accent_line[0], app.c_accent_line[1], app.c_accent_line[2], 0.28
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(22))
+            width: dp(1)
+        Color:
+            rgba: app.sheen_color[0], app.sheen_color[1], app.sheen_color[2], 0.35 * app.sheen_color[3]
+        Line:
+            points: self.x + dp(28), self.top - dp(1), self.right - dp(28), self.top - dp(1)
+            width: dp(1)
+
+<SheetButton@Button>:
+    # kind: "primary" (violet gradient), "secondary" (glass outline), "danger"
+    kind: "secondary"
+    background_normal: ""
+    background_down: ""
+    background_color: (0, 0, 0, 0)
+    color: (1, 1, 1, 1) if self.kind == "primary" else (NX_DANGER if self.kind == "danger" else app.c_text)
+    bold: self.kind == "primary"
+    font_size: "15sp"
+    size_hint_y: None
+    height: dp(48)
+    text_size: self.width - dp(24), None
+    halign: "center"
+    valign: "middle"
+    shorten: True
+    shorten_from: "right"
+    canvas.before:
+        Color:
+            rgba: (1, 1, 1, 1) if self.kind == "primary" else ((app.c_card_press[0], app.c_card_press[1], app.c_card_press[2], 0.55) if self.state == "normal" else app.c_card_press)
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
+            texture: (app.accent_gradient if self.state == "normal" else app.accent_gradient_press) if self.kind == "primary" else None
+        Color:
+            rgba: (0, 0, 0, 0) if self.kind == "primary" else ((NX_DANGER[0], NX_DANGER[1], NX_DANGER[2], 0.45) if self.kind == "danger" else (app.c_accent_line[0], app.c_accent_line[1], app.c_accent_line[2], 0.30))
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(14))
+            width: dp(1)
+        Color:
+            rgba: app.sheen_color if self.kind == "primary" else (0, 0, 0, 0)
+        Line:
+            points: self.x + dp(14), self.top - dp(1.2), self.right - dp(14), self.top - dp(1.2)
+            width: dp(1)
+
+<SheetChip@Button>:
+    # Small in-row action (Edytuj / Usuń) — still a 48dp touch target.
+    danger: False
+    background_normal: ""
+    background_down: ""
+    background_color: (0, 0, 0, 0)
+    color: NX_DANGER if self.danger else app.c_accent_line
+    font_size: "13sp"
+    size_hint: None, None
+    size: dp(64), dp(48)
+    canvas.before:
+        Color:
+            rgba: app.c_card_press if self.state == "down" else (0, 0, 0, 0)
+        RoundedRectangle:
+            pos: self.x, self.y + dp(6)
+            size: self.width, self.height - dp(12)
+            radius: [dp(12)]
+
+<SheetRow@BoxLayout>:
+    size_hint_y: None
+    padding: dp(14), dp(4), dp(4), dp(4)
+    spacing: dp(2)
+    canvas.before:
+        Color:
+            rgba: app.c_card_press[0], app.c_card_press[1], app.c_card_press[2], 0.55
+        RoundedRectangle:
+            pos: self.pos
+            size: self.size
+            radius: [dp(14)]
+        Color:
+            rgba: app.c_accent_line[0], app.c_accent_line[1], app.c_accent_line[2], 0.14
+        Line:
+            rounded_rectangle: (self.x, self.y, self.width, self.height, dp(14))
+            width: dp(1)
+
+<SheetEmptyIcon@Widget>:
+    size_hint: None, None
+    size: dp(56), dp(56)
+    canvas:
+        Color:
+            rgba: app.c_accent_line[0], app.c_accent_line[1], app.c_accent_line[2], 0.12
+        Ellipse:
+            pos: self.pos
+            size: self.size
+        Color:
+            rgba: app.c_accent_line[0], app.c_accent_line[1], app.c_accent_line[2], 0.55
+        Line:
+            circle: (self.center_x, self.center_y, self.width / 2 - dp(1))
+            width: dp(1)
+        Color:
+            rgba: app.c_accent_line
+        Mesh:
+            mode: "triangle_fan"
+            vertices: sparkle_vertices(self.center_x - dp(13), self.center_y - dp(13), dp(26), dp(26))
+            indices: sparkle_indices()
 
 <SplashScreen>:
     name: "splash"

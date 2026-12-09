@@ -21,6 +21,7 @@ from nexus_ui.storage import (
     DEFAULT_SETTINGS,
     is_valid_backend_url,
     load_json,
+    migrate_backend_url,
     sanitize_history,
     legacy_pinned_facts,
     normalize_response_length,
@@ -100,12 +101,12 @@ class NexusAppBase(SettingsMixin, App):
         self.settings["response_length"] = normalize_response_length(
             self.settings.get("response_length")
         )
-        url = str(self.settings.get("api_url") or "").strip()
-        if not is_valid_backend_url(url):
-            self.settings["api_url"] = DEFAULT_SETTINGS["api_url"]
+        raw_url = str(self.settings.get("api_url") or "").strip()
+        url = migrate_backend_url(raw_url)
+        self.settings["api_url"] = url
+        if url != raw_url.rstrip("/"):
+            # Stale default (e.g. the old -042 service) or invalid value: persist the fix.
             save_json(self.settings_path, self.settings)
-        else:
-            self.settings["api_url"] = url.rstrip("/")
 
         self.conversations = ConversationStore(self.conversations_path)
         legacy = sanitize_history(load_json(self.history_path, []))
@@ -176,6 +177,12 @@ class NexusAppBase(SettingsMixin, App):
         Window.bind(on_keyboard=self._on_back_key)
 
         self._sync_chat_header()
+        # Log markers (logcat on Android) used by the CI emulator smoke test.
+        self._ui_ready_logged = False
+        self.sm.bind(current=self._log_screen)
+        self.bind(drawer_open=self._log_drawer)
+        # CI-only smoke inbox: inert unless smoke_flag exists in app-private storage.
+        Clock.schedule_interval(self._poll_smoke_inbox, 0.5)
         # Startup work is isolated: a failed optional task must not terminate the UI.
         Clock.schedule_once(lambda _dt: self._run_startup_task("render_history", self.render_history), 0)
         Clock.schedule_once(lambda _dt: self._run_startup_task("finish_splash", self._finish_splash), 1.1)
@@ -287,6 +294,52 @@ class NexusAppBase(SettingsMixin, App):
         if active_id:
             self.conversations.set_messages(active_id, self.history)
         save_json(self.history_path, self.history[-100:])
+
+    @staticmethod
+    def _marker(text: str) -> None:
+        try:
+            print(text, flush=True)
+        except Exception:
+            pass
+
+    def _log_screen(self, _sm, name) -> None:
+        self._marker("NEXUS_SCREEN_{}".format(str(name).upper()))
+        if name == "chat" and not self._ui_ready_logged:
+            self._ui_ready_logged = True
+            self._marker("NEXUS_UI_READY screen=chat")
+
+    def _log_drawer(self, _app, value) -> None:
+        self._marker("NEXUS_DRAWER_OPEN" if value else "NEXUS_DRAWER_CLOSED")
+
+    def _smoke_paths(self):
+        root = Path(self.user_data_dir)
+        return root / "smoke_flag", root / "smoke_inbox.txt"
+
+    def _poll_smoke_inbox(self, _dt=0) -> None:
+        """CI emulator smoke only: send one line from smoke_inbox.txt via send_message().
+
+        Inert unless CI created smoke_flag in app-private storage with `adb run-as`
+        (impossible on a user's phone without root/debuggable access).
+        """
+        try:
+            flag, inbox = self._smoke_paths()
+            if not flag.is_file() or not inbox.is_file():
+                return
+            message = inbox.read_text(encoding="utf-8").strip()
+            try:
+                inbox.unlink()
+            except OSError:
+                pass
+        except Exception:
+            return
+        if not message or self.request_in_progress or self.sm.current != "chat":
+            return
+        self._marker("NEXUS_SMOKE_INBOX " + message[:80])
+        try:
+            self.chat_screen.ids.message_input.text = message
+        except Exception:
+            return
+        self.send_message()
 
     def _finish_splash(self, _dt=0) -> None:
         if self.sm.current == "splash":
