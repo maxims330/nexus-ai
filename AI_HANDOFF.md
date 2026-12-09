@@ -119,3 +119,15 @@ Format wpisu:
 - **Testy niewykonane:** Live Render po sync Blueprint; emulator APK 0.4.2.
 - **Nierozwiązane problemy / blokady:** Publish APK z Ghost Hand nadal wymaga `NEXUS_GITHUB_TOKEN`; pełny emulator boot CI NOT IMPLEMENTED.
 - **Zadania do kontynuacji:** Sync/redeploy Render Blueprint; dodać token publish jeśli auto-release ma działać.
+
+## Handoff — 2026-12-09 12:45 UTC — Cursor (Ghost Hand live backend)
+
+- **Zadanie:** Uruchomienie live Ghost Hand na Render bez merge do main.
+- **Branch:** `cursor/further-bugfixes-82bf` (PR #74)
+- **Commit SHA:** `298d3f375c70f4ce4aabb9f1d69f341b9ee1e9da`
+- **Zmienione pliki:** phone/main.py (_PRODUCTION_API_URL), tests/*, .github/workflows/build-apk.yml, NEXUS_STATUS.md, nexus_ai_phone_build.zip
+- **Opis zmian:** Utworzono usługę Render `nexus-ai-backend-042` z brancha feature (0.4.2). `/health` → ghost_hand=true, git=true. `POST /ghost-hand` zwraca plan awaiting_confirmation. Telefon wskazuje ten URL. Stary `4z66` nadal na main 0.3.5; ma klucze modeli — 042 potrzebuje skopiowanych GROQ/CLOUDFLARE/OPENROUTER w Dashboard.
+- **Testy wykonane i wyniki:** 241 passed. Live smoke Ghost Hand OK.
+- **Testy niewykonane:** APK CI run jeszcze in progress; pełny publish Ghost Hand bez NEXUS_GITHUB_TOKEN na 042.
+- **Nierozwiązane problemy / blokady:** Modele na 042 nieskonfigurowane (brak kluczy w nowej usłudze). MCP nie potrafi zmienić brancha istniejącego serwisu ani skopiować secretów.
+- **Zadania do kontynuacji:** Skopiować klucze modeli na 042; poczekać na artifact APK 0.4.2; opcjonalnie przełączyć stary serwis na feature branch i wyłączyć 042.
