@@ -51,12 +51,48 @@ class ChatInput(TextInput):
 class ChatEntry(BoxLayout):
     role = StringProperty("assistant")
     content = StringProperty("")
+    # Kivy markup rendered from Markdown (format_chat_text); raw text stays in content.
+    display = StringProperty("")
+    # True while an answer is still arriving: shows the pulsing dot, hides actions.
+    streaming = BooleanProperty(False)
+    pulse = NumericProperty(1.0)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.history_index = -1
         self._hold_event = None
         self._hold_touch_uid = None
+        self._pulse_anim = None
+        self._render_display()
+        if self.streaming:
+            self.on_streaming(self, True)
+
+    def on_content(self, *_args):
+        self._render_display()
+
+    def on_role(self, *_args):
+        self._render_display()
+
+    def _render_display(self):
+        from nexus_ui.text_format import _escape_markup, format_chat_text
+
+        if self.role == "assistant":
+            self.display = format_chat_text(self.content)
+        else:
+            # The user's own text is shown as typed (no Markdown), only escaped.
+            self.display = _escape_markup(self.content)
+
+    def on_streaming(self, _inst, value):
+        if self._pulse_anim is not None:
+            self._pulse_anim.cancel(self)
+            self._pulse_anim = None
+        if value:
+            anim = Animation(pulse=0.25, duration=0.55) + Animation(pulse=1.0, duration=0.55)
+            anim.repeat = True
+            self._pulse_anim = anim
+            anim.start(self)
+        else:
+            self.pulse = 1.0
 
     def on_touch_down(self, touch):
         if self.role == "assistant" and self.collide_point(*touch.pos):
@@ -96,6 +132,8 @@ class ChatScreen(Screen):
     input_hint = StringProperty("Zapytaj NEXUS")
     empty = BooleanProperty(True)
     has_text = BooleanProperty(False)
+    # An answer is being generated: the send button turns into Stop.
+    generating = BooleanProperty(False)
     _status_clear = None
 
     def on_status_text(self, _inst, value):
@@ -104,7 +142,7 @@ class ChatScreen(Screen):
         if self._status_clear is not None:
             self._status_clear.cancel()
             self._status_clear = None
-        if value and "przygotowuje" not in value:
+        if value and "przygotowuje" not in value and not self.generating:
             self._status_clear = Clock.schedule_once(lambda _dt: setattr(self, "status_text", ""), 5)
 
 
@@ -311,7 +349,7 @@ class LineIcon(Widget):
         Clock.schedule_once(self._redraw, 0)
 
     def _redraw(self, *_args):
-        from kivy.graphics import Color, Ellipse, Line
+        from kivy.graphics import Color, Ellipse, Line, RoundedRectangle
 
         from nexus_ui.icons import ICONS
 
@@ -350,6 +388,10 @@ class LineIcon(Widget):
                         width=lw,
                         cap="round",
                     )
+                elif kind == "rect":
+                    rx, ry = ox + prim[1] * side, oy + prim[2] * side
+                    rw, rh = prim[3] * side, prim[4] * side
+                    RoundedRectangle(pos=(rx, ry), size=(rw, rh), radius=[prim[5] * side])
                 elif kind == "dot":
                     r = max(prim[3] * side, lw * 0.6)
                     Ellipse(pos=(ox + prim[1] * side - r, oy + prim[2] * side - r), size=(r * 2, r * 2))
