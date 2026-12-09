@@ -143,7 +143,7 @@ class LongTermMemory:
                             "FROM memories_fts f JOIN memories m ON m.id=f.id "
                             "WHERE memories_fts MATCH ? AND m.active=1 "
                             "ORDER BY m.importance DESC,m.updated_at DESC LIMIT ?",
-                            (match, max(1, min(50, int(limit)))),
+                            (match, max(1, min(10000, int(limit)))),
                         ).fetchall()
                     except sqlite3.OperationalError:
                         rows = []
@@ -152,7 +152,7 @@ class LongTermMemory:
                 rows = db.execute(
                     "SELECT id,category,content,source,created_at,updated_at,importance FROM memories "
                     "WHERE active=1 AND content LIKE ? ORDER BY importance DESC,updated_at DESC LIMIT ?",
-                    (like, max(1, min(50, int(limit)))),
+                    (like, max(1, min(10000, int(limit)))),
                 ).fetchall()
         return [dict(row) for row in rows]
 
