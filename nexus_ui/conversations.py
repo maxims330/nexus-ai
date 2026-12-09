@@ -24,7 +24,7 @@ def _new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
-_WORD_RE = re.compile(r"[^\\W_]{3,}", re.UNICODE)
+_WORD_RE = re.compile(r"[^\W_]{3,}", re.UNICODE)
 _STOP_WORDS = {
     "czy", "jak", "jaka", "jaki", "jakie", "jest", "mam", "masz", "mnie",
     "moje", "moim", "moja", "moją", "twoje", "twoja", "tego", "tam", "tutaj",
