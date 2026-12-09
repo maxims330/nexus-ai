@@ -21,9 +21,10 @@
 
 ## Packaging
 
-- Canonical client: `phone/` (`__version__=0.3.5`, package `app.nexusai`).
+- Canonical client: `phone/` (`__version__=0.4.0`, package `app.nexusai`).
 - ZIP artifact: `nexus_ai_phone_build.zip` (kept in sync via `scripts/sync_phone_zip.py`).
-- APK CI copies `phone/main.py` + `phone/local_brain.py` into the Buildozer tree.
+- APK CI copies `phone/main.py` + everyday modules (`local_brain`, notes, intents, …) into the Buildozer tree.
+- Everyday tools (0.4.0): Open-Meteo weather, NBP currency, PL holidays/namedays, unit convert, intent router; on-device notes/todos, AlarmClock intents, quick chips, copy/share.
 
 ## Not on mainline
 
@@ -33,7 +34,7 @@
 
 ## Next steps
 
-1. Rebuild APK 0.3.5 from main (Noir + Ari runtime fixes).
-2. Render: refresh `NEXUS_FREE_MODELS` (include OpenRouter entries if key set); confirm Cloudflare Account ID; confirm HTTPS `/health`.
+1. Deploy backend 0.4.0 to Render after merge (no env var changes required).
+2. Install green 0.4.0 APK; smoke notes/todos, chips, weather/currency via tools.
 3. Set `NEXUS_BACKEND_HEALTH_URL`; suspend unused Free services (~750h cap).
 4. Default client URL is already the Render HTTPS backend (optional `NEXUS_API_KEY` if enabled).

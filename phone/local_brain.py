@@ -159,7 +159,7 @@ def _safe_math(expression: str) -> Optional[str]:
         cleaned = re.sub(r"(?<=\d),(?=\d)", ".", cleaned)
         tree = ast.parse(cleaned, mode="eval")
         return _format_math_value(_eval_ast(tree))
-    except (ArithmeticError, OverflowError, ValueError, TypeError):
+    except (ArithmeticError, OverflowError, ValueError, TypeError, SyntaxError):
         return None
 
 

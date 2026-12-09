@@ -106,10 +106,12 @@ def _density_from_frame(frame):
 
 
 def header_button_points(root=None):
-    """Centers for chat header (+ / Historia / Menu), content-frame anchored.
+    """Centers for chat header (+ / Historia / Notatki / Menu).
 
-    Full-display tap_ratio(y=0.055) lands at y≈125 on 2280px screens — just
-    above the GhostButtons (≈127–242). Measure from android:id/content + dp.
+    0.4.0 inserted Notatki between Historia and Menu — the old 3-button
+    geometry tapped Notatki when aiming for Historia. Measure right→left
+    from android:id/content with packing: pad16 + Menu52 + gap8 + Notatki66
+    + gap8 + Historia66 + gap8 + Plus42.
     """
     if root is None:
         root = dump_ui_root()
@@ -117,20 +119,51 @@ def header_button_points(root=None):
     if frame is None:
         width, height = display_size()
         frame = (0, 0, width, height)
-    left, top, right, bottom = frame
+    _left, top, right, _bottom = frame
     d = _density_from_frame(frame)
-    # ChatScreen: padding top 10dp, header row 54dp, buttons height 42dp centered.
-    y = top + (10 + 27) * d
-    menu_x = right - (16 + 26) * d          # Menu width 52
-    hist_x = right - (16 + 52 + 8 + 33) * d  # Historia width 66
-    plus_x = right - (16 + 52 + 8 + 66 + 8 + 21) * d  # + width 42
+    # Android content starts below the status bar. On the 1080x2280 CI
+    # emulator the rendered 42dp buttons center at ~43dp from content top;
+    # the old 37dp estimate landed near the upper edge and missed Kivy taps.
+    y = top + 43 * d
+    # Centers measured from the right edge (padding 16dp).
+    menu_x = right - (16 + 26) * d
+    notes_x = right - (16 + 52 + 8 + 33) * d
+    hist_x = right - (16 + 52 + 8 + 66 + 8 + 33) * d
+    plus_x = right - (16 + 52 + 8 + 66 + 8 + 66 + 8 + 21) * d
     points = {
         "new": (round(plus_x), round(y)),
         "history": (round(hist_x), round(y)),
+        "notes": (round(notes_x), round(y)),
         "settings": (round(menu_x), round(y)),
     }
     print("PASS: header taps", points, "d={:.2f}".format(d))
     return points
+
+
+def tap_header_and_wait(header, name, marker, before, timeout=12):
+    """Tap a header control at its visual center, retrying tiny Y offsets.
+
+    Kivy's SDL surface is a single native Android view, so UIAutomator cannot
+    expose child bounds. Use measured content-frame geometry and require the
+    app's own screen marker after each physical tap.
+    """
+    x, y = header[name]
+    _left, top, _right, _bottom = content_frame() or (0, 0, *display_size())
+    d = _density_from_frame(content_frame() or (0, 0, *display_size()))
+    for offset_dp in (0, -5, 5):
+        tap_xy(x, round(y + offset_dp * d))
+        deadline = time.monotonic() + timeout / 3
+        while time.monotonic() < deadline:
+            if count(marker) > before:
+                print("PASS: {} opened via tap at ({}, {})".format(marker, x, round(y + offset_dp * d)))
+                return
+            time.sleep(0.5)
+    relevant = [line for line in logcat().splitlines() if marker in line or "NEXUS_SCREEN_" in line]
+    raise AssertionError(
+        "Header control {!r} did not emit {} after center/offset taps. Recent screen markers: {}".format(
+            name, marker, relevant[-20:]
+        )
+    )
 
 
 def back_button_point(root=None):
@@ -361,6 +394,43 @@ def write_smoke_inbox(value):
     print("DIAG run-as inbox:", out.strip()[:300])
 
 
+def read_private_app_file(name):
+    """Read one known app-private JSON file from either supported APP_DIR path."""
+    if name not in ("notes_todos.json", "conversations.json"):
+        raise ValueError("Unexpected private file name")
+    script = (
+        "for f in files/{0} files/app/{0}; do "
+        "if [ -f \"$f\" ]; then echo ---$f; cat \"$f\"; fi; done"
+    ).format(name)
+    return run_as_script(script, check=False)
+
+
+def assert_private_app_file_contains(name, marker):
+    content = read_private_app_file(name)
+    if marker not in content:
+        raise AssertionError(
+            "Expected {!r} in app-private {}. Output: {}".format(
+                marker, name, content[-1200:]
+            )
+        )
+    print("PASS: {} contains {!r}".format(name, marker))
+
+
+def corrupt_notes_store_for_recovery_test():
+    """Corrupt only the CI emulator's private notes file to exercise recovery."""
+    script = (
+        "found=0; "
+        "for f in files/notes_todos.json files/app/notes_todos.json; do "
+        "if [ -f \"$f\" ]; then printf '{broken json' > \"$f\"; "
+        "echo \"$f\"; found=1; fi; done; "
+        "test \"$found\" -eq 1"
+    )
+    out = run_as_script(script, check=False)
+    if "notes_todos.json" not in out:
+        raise AssertionError("Could not locate app-private notes store to corrupt: {}".format(out))
+    print("PASS: CI-only notes corruption fixture installed")
+
+
 def assert_no_traceback_and_alive():
     """Hard gates: process up, no Python Traceback / FATAL in logcat."""
     assert_app_foreground()
@@ -441,28 +511,54 @@ def main():
     wait_marker("NEXUS_REMOTE_REPLY_COMPLETE", timeout=120, contains="test_token=True")
     assert_no_traceback_and_alive()
 
-    # History/settings navigation and return to chat (content-frame header taps).
+    # Real on-device note/todo commands must persist to app-private storage.
+    for command, marker in (
+        ("zanotuj NEXUS_EMULATOR_NOTE_OK", "NEXUS_EMULATOR_NOTE_OK"),
+        ("dodaj do listy NEXUS_EMULATOR_TODO_OK", "NEXUS_EMULATOR_TODO_OK"),
+    ):
+        before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
+        before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+        type_and_submit(command)
+        wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
+        wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+        assert_private_app_file_contains("notes_todos.json", marker)
+        assert_no_traceback_and_alive()
+
+    # Date-qualified alarms must be refused rather than silently set for today.
+    before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
+    before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+    type_and_submit("przypomnij mi jutro o 8")
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
+    wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+    assert_private_app_file_contains("conversations.json", "Nie ustawiłem alarmu")
+    assert_no_traceback_and_alive()
+
+    # History / notes / settings navigation (4-button header) and return to chat.
     hide_keyboard()
     header = header_button_points()
     before = count("NEXUS_SCREEN_HISTORY")
-    tap_xy(*header["history"])
-    wait_new_marker("NEXUS_SCREEN_HISTORY", before)
+    tap_header_and_wait(header, "history", "NEXUS_SCREEN_HISTORY", before)
+    before = count("NEXUS_SCREEN_CHAT")
+    tap_xy(*back_button_point())
+    wait_new_marker("NEXUS_SCREEN_CHAT", before)
+
+    header = header_button_points()
+    before = count("NEXUS_SCREEN_NOTES")
+    tap_header_and_wait(header, "notes", "NEXUS_SCREEN_NOTES", before)
     before = count("NEXUS_SCREEN_CHAT")
     tap_xy(*back_button_point())
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
     header = header_button_points()
     before = count("NEXUS_SCREEN_SETTINGS")
-    tap_xy(*header["settings"])
-    wait_new_marker("NEXUS_SCREEN_SETTINGS", before)
+    tap_header_and_wait(header, "settings", "NEXUS_SCREEN_SETTINGS", before)
     before = count("NEXUS_SCREEN_CHAT")
     tap_xy(*back_button_point())
     wait_new_marker("NEXUS_SCREEN_CHAT", before)
 
     header = header_button_points()
     before = count("NEXUS_NEW_CONVERSATION")
-    tap_xy(*header["new"])
-    wait_new_marker("NEXUS_NEW_CONVERSATION", before)
+    tap_header_and_wait(header, "new", "NEXUS_NEW_CONVERSATION", before)
     assert_no_traceback_and_alive()
 
     adb("shell", "input", "keyevent", "3")
@@ -481,6 +577,35 @@ def main():
     arm_smoke_flag()
     assert_no_traceback_and_alive()
     print("PASS: cold process restart")
+
+    # Reload a deliberately corrupt notes file. A note command must return a
+    # recovery reply, preserve the original bytes, and leave ordinary chat alive.
+    corrupt_notes_store_for_recovery_test()
+    before = count("NEXUS_UI_READY screen=chat")
+    adb("shell", "am", "force-stop", PACKAGE)
+    time.sleep(2)
+    adb("shell", "am", "start", "-n", COMPONENT)
+    wait_new_marker("NEXUS_UI_READY screen=chat", before, timeout=90)
+    arm_smoke_flag()
+
+    before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
+    before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+    type_and_submit("zanotuj NEXUS_CORRUPT_STORE_SHOULD_NOT_OVERWRITE")
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
+    wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+    assert_private_app_file_contains("conversations.json", "Zapis zablokowany")
+    notes_data = read_private_app_file("notes_todos.json")
+    if "broken json" not in notes_data or "NEXUS_CORRUPT_STORE_SHOULD_NOT_OVERWRITE" in notes_data:
+        raise AssertionError("Corrupt notes file was changed or overwritten: {}".format(notes_data[-1200:]))
+    assert_no_traceback_and_alive()
+
+    # A corrupt notes store must not block unrelated local chat commands.
+    before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
+    before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+    type_and_submit("help")
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
+    wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+    assert_no_traceback_and_alive()
 
     print("NEXUS_EMULATOR_INTERACTION_SUITE_OK")
 
