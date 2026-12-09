@@ -2,19 +2,14 @@
 
 import unittest
 
-from fastapi.routing import APIRoute
-
 from backend.app import app
+from backend.dev_api import router as dev_router
 from backend.security import enforce_api_key, enforce_rate_limit
 
 
 class NexusDevRouteSecurityTests(unittest.TestCase):
-    def test_dev_routes_are_registered(self):
-        paths = {
-            route.path
-            for route in app.routes
-            if isinstance(route, APIRoute) and route.path.startswith("/dev/")
-        }
+    def test_dev_routes_are_registered_in_backend_openapi(self):
+        paths = set(app.openapi()["paths"])
         self.assertTrue({
             "/dev/status",
             "/dev/diagnose",
@@ -26,16 +21,11 @@ class NexusDevRouteSecurityTests(unittest.TestCase):
             "/dev/rollback",
             "/dev/pending",
             "/dev/report",
-        }.issubset(paths), "registered paths: " + repr(sorted(route.path for route in app.routes)))
+        }.issubset(paths), "registered paths: " + repr(sorted(paths)))
 
     def test_every_dev_route_has_auth_and_rate_limit_dependencies(self):
-        routes = [
-            route
-            for route in app.routes
-            if isinstance(route, APIRoute) and route.path.startswith("/dev/")
-        ]
-        self.assertTrue(routes)
-        for route in routes:
+        self.assertTrue(dev_router.routes)
+        for route in dev_router.routes:
             dependency_calls = {
                 dependency.call for dependency in route.dependant.dependencies
             }
