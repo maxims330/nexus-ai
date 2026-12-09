@@ -98,6 +98,24 @@ for _name in (
     "_compose_outgoing",
     "send_message",
     "_request_reply",
+    # 0.4.1: streaming answers, Stop, local everyday commands, share.
+    "_notes",
+    "_local_turn",
+    "_try_local",
+    "send_or_stop",
+    "_set_generating",
+    "_unlock_send",
+    "cancel_generation",
+    "_is_current",
+    "_begin_stream_entry",
+    "_append_stream_delta",
+    "_set_status_if_current",
+    "_fail",
+    "_request_blocking",
+    "_request_stream",
+    "_show_reply",
+    "_show_error",
+    "share_text",
 ):
     setattr(NexusApp, _name, getattr(RuntimeFixesMixin, _name))
 

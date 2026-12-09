@@ -343,7 +343,7 @@ class NexusAppBase(SettingsMixin, App):
             self.add_bubble(item["content"], item["role"])
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
-    def add_bubble(self, text: str, role: str) -> None:
+    def add_bubble(self, text: str, role: str):
         entry = ChatEntry(content=str(text), role=role, size_hint_x=1)
         self.chat_screen.empty = False
         if role == "assistant":
@@ -353,3 +353,4 @@ class NexusAppBase(SettingsMixin, App):
                     entry.history_index = index
                     break
         self.chat_screen.ids.messages.add_widget(entry)
+        return entry

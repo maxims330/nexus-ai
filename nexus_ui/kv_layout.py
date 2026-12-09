@@ -138,20 +138,33 @@ KV = r"""
         halign: "left"
         text_size: self.size
     Label:
-        text: root.content
+        text: root.display
+        markup: True
         size_hint_y: None
-        height: self.texture_size[1]
+        height: self.texture_size[1] if root.display else 0
         text_size: self.width, None
         halign: "left"
         valign: "top"
         font_size: "15sp"
         line_height: 1.15
         color: app.c_text
+    Widget:
+        # Pulsing violet dot while the answer streams (ChatGPT-like, no bubble).
+        size_hint_y: None
+        height: dp(16) if root.streaming else 0
+        opacity: 1 if root.streaming else 0
+        canvas:
+            Color:
+                rgba: (app.c_accent_line[0], app.c_accent_line[1], app.c_accent_line[2], root.pulse if root.streaming else 0)
+            Ellipse:
+                pos: self.x + dp(2), self.center_y - dp(5)
+                size: dp(10), dp(10)
     BoxLayout:
         size_hint_y: None
-        height: dp(30) if root.role == "assistant" else 0
-        opacity: 1 if root.role == "assistant" else 0
-        disabled: root.role != "assistant"
+        height: dp(30) if (root.role == "assistant" and not root.streaming) else 0
+        opacity: 1 if (root.role == "assistant" and not root.streaming) else 0
+        disabled: root.role != "assistant" or root.streaming
+        spacing: dp(2)
         IconButton:
             icon: "copy"
             filled: False
@@ -160,6 +173,14 @@ KV = r"""
             size: dp(30), dp(30)
             pos_hint: {"center_y": 0.5}
             on_release: app.copy_text(root.content)
+        IconButton:
+            icon: "share"
+            filled: False
+            icon_color: app.c_hint
+            icon_px: dp(17)
+            size: dp(30), dp(30)
+            pos_hint: {"center_y": 0.5}
+            on_release: app.share_text(root.content)
         Widget:
 
 # ---------- Shared icon widgets ----------
@@ -251,10 +272,11 @@ KV = r"""
         Line:
             circle: self.center_x, self.center_y, dp(19.4), -50, 50
             width: dp(1)
+    stop_mode: False
     LineIcon:
-        name: "arrow_up"
+        name: "stop" if root.stop_mode else "arrow_up"
         color: (1, 1, 1, 1)
-        size: dp(20), dp(20)
+        size: (dp(14), dp(14)) if root.stop_mode else (dp(20), dp(20))
         center: root.center
         line_width: 2
 
@@ -388,11 +410,12 @@ KV = r"""
                 on_release: app.open_message_menu()
             SendButton:
                 id: send_btn
-                text: "Wyślij"
-                width: dp(40) if (root.has_text or self.disabled) else 0
+                text: "Zatrzymaj" if root.generating else "Wyślij"
+                stop_mode: root.generating
+                width: dp(40) if (root.has_text or root.generating or self.disabled) else 0
                 opacity: (0.5 if self.disabled else 1) if self.width > dp(1) else 0
                 pos_hint: {}
-                on_release: app.send_message()
+                on_release: app.send_or_stop()
 
 <HistoryScreen>:
     name: "history"
