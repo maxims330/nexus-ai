@@ -9,7 +9,7 @@ Data: 2026-12-09
 | | Wartość |
 |---|---|
 | Bazowy (start tej rundy domknięcia) | `6630a901e4a2ea9fa1fbf3dc3ed46cd8ba99f573` |
-| Tip po poprawkach | *2f44c89257aed383301949a8bca7d8286fd5a53d* |
+| Tip po poprawkach | `9d315e35e4e2ee93fab9ab5dee640a31d9d650ca` (doc); kod `2f44c89257aed383301949a8bca7d8286fd5a53d` |
 | Poprzedni raport ULTIMATE tip | `3e3682c` (techniczny) + `6630a90` (doc SHA fill) |
 
 Working tree przed tą rundą: czysty, HEAD=`6630a90`.
