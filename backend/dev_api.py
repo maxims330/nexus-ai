@@ -32,7 +32,7 @@ from nexus_dev.errors import (
 )
 from nexus_dev.manager import DevEngine, get_dev_engine
 
-router = APIRouter(prefix="/dev", tags=["nexus-dev"])
+router = APIRouter(\n    prefix="/dev",\n    tags=["nexus-dev"],\n    dependencies=[Depends(enforce_rate_limit), Depends(enforce_api_key)],\n)
 
 
 def _workspace_root() -> Path:
