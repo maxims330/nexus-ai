@@ -92,5 +92,14 @@ class NotesStoreSafetyTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), original)
 
 
+    def test_regular_chat_still_falls_through_when_notes_store_is_corrupt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.json"
+            path.write_bytes(b'{"notes": [broken json')
+            store = NotesStore(path)
+
+            self.assertIsNone(try_client_command("opowiedz mi żart", store))
+
+
 if __name__ == "__main__":
     unittest.main()
