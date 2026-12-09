@@ -127,7 +127,7 @@ class ClientCommandTests(unittest.TestCase):
 class PhoneSourceEverydayGuards(unittest.TestCase):
     def test_main_wires_everyday_features(self):
         text = (PHONE / "main.py").read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.4.2"', text)
+        self.assertIn('__version__ = "0.4.3"', text)
         self.assertIn("try_client_command", text)
         self.assertIn("NotesStore", text)
         self.assertIn("QUICK_CHIPS", text)

@@ -13,7 +13,7 @@ NEXUS AI to polski asystent na Androida (Kivy) + backend FastAPI z silnikiem **N
 - **Silnik** (`nexus_core/`): Orchestracja darmowych modeli (Groq, Cloudflare, opcjonalnie OpenRouter), hedged/precise, cooldown, cache.
 - **NEXUS DEV / Ghost Hand foundation** (`nexus_dev/`): Bezpieczne snapshoty projektu, diagnostyka, repair/rollback, sandbox (ograniczony), test isolation. **Nie jest pełnym autonomicznym Ghost Hand.**
 
-Wersja na tej linii: **0.4.2**.
+Wersja na tej linii: **0.4.3**.
 
 ## 2. Struktura katalogów i najważniejsze pliki
 

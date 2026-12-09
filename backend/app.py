@@ -34,7 +34,7 @@ from nexus_core.local_brain import try_local_answer
 from nexus_ghost.chat_integration import handle_ghost_hand_message
 from nexus_ghost.manager import get_manager
 
-APP_VERSION = "0.4.2"
+APP_VERSION = "0.4.3"
 
 
 @asynccontextmanager

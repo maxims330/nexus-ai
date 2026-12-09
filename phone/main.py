@@ -1,4 +1,4 @@
-__version__ = "0.4.2"
+__version__ = "0.4.3"
 
 import json
 import os
@@ -259,8 +259,8 @@ THEME_NAMES = tuple(THEME_PRESETS.keys())
 
 SUGGESTION_PROMPTS = (
     "Kim jesteś?",
-    "Co umiesz?",
-    "Paszport",
+    "Co umiesz lokalnie?",
+    "Pogoda w Warszawie",
 )
 
 QUICK_CHIPS = (
@@ -403,12 +403,12 @@ KV = r"""
     halign: "left"
     text_size: self.size
 
-# Soft grouped block for settings — one job per card, breathing room.
+# Soft grouped block for settings — panel + violet accent rail.
 <SettingsCard@BoxLayout>:
     orientation: "vertical"
     size_hint_y: None
     height: self.minimum_height
-    padding: dp(16), dp(14)
+    padding: dp(18), dp(16)
     spacing: dp(10)
     canvas.before:
         Color:
@@ -417,19 +417,32 @@ KV = r"""
             pos: self.pos
             size: self.size
             radius: [dp(18)]
+        Color:
+            rgba: app.c_accent
+        RoundedRectangle:
+            pos: self.x + dp(6), self.y + dp(14)
+            size: dp(3), max(self.height - dp(28), dp(12))
+            radius: [dp(2)]
 
 <ChatBubble>:
-    # Plain, full-width conversation text. No message cards or speech bubbles.
+    # Full-width conversation text with a quiet role accent — not a card.
     size_hint_y: None
     size_hint_x: 1
     markup: True
-    height: max(self.texture_size[1] + dp(8), dp(28))
-    text_size: self.width - dp(4), None
-    padding: 0, dp(4)
+    height: max(self.texture_size[1] + dp(14), dp(34))
+    text_size: self.width - dp(18), None
+    padding: dp(14), dp(8)
     halign: "left"
     valign: "middle"
-    color: app.c_accent if self.role == "user" else app.c_text
+    color: app.c_text
     font_size: app.bubble_font
+    canvas.before:
+        Color:
+            rgba: app.c_accent if self.role == "user" else app.c_line
+        RoundedRectangle:
+            pos: self.x, self.y + dp(6)
+            size: dp(3), max(self.height - dp(12), dp(10))
+            radius: [dp(2)]
 
 <SplashScreen>:
     name: "splash"
@@ -442,48 +455,55 @@ KV = r"""
         Color:
             rgba: app.c_bg_top
         Rectangle:
-            pos: self.x, self.center_y
-            size: self.width, self.height * 0.5
+            pos: self.x, self.y + self.height * 0.28
+            size: self.width, self.height * 0.72
         Color:
             rgba: app.c_accent_dim
+        Ellipse:
+            pos: self.center_x - dp(160), self.center_y - dp(40)
+            size: dp(320), dp(320)
+        Color:
+            rgba: app.c_accent
         Rectangle:
-            pos: self.x, self.top - dp(3)
-            size: self.width, dp(3)
+            pos: self.x, self.top - dp(4)
+            size: self.width, dp(4)
     BoxLayout:
         orientation: "vertical"
         padding: dp(32)
-        spacing: dp(14)
+        spacing: dp(12)
         Widget:
-            size_hint_y: 0.26
+            size_hint_y: 0.18
         NexusMark:
             id: mark
             size_hint: None, None
-            size: dp(112), dp(112)
+            size: dp(132), dp(132)
             pos_hint: {"center_x": 0.5}
+            opacity: 0
         Label:
             id: brand
             text: "NEXUS"
-            font_size: "46sp"
+            font_size: "52sp"
             bold: True
             color: app.c_text
             size_hint_y: None
-            height: dp(56)
+            height: dp(60)
             opacity: 0
         Label:
             id: tagline
-            text: "Twój lokalny asystent AI"
+            text: "Lokalny mózg · czat · narzędzia"
             color: app.c_muted
-            font_size: "15sp"
+            font_size: "16sp"
             size_hint_y: None
             height: dp(28)
             opacity: 0
         Label:
             id: splash_status
-            text: "Ładowanie…"
-            color: app.c_muted
-            font_size: "12sp"
+            text: "Startuję NEXUS…"
+            color: app.c_accent
+            font_size: "13sp"
+            bold: True
             size_hint_y: None
-            height: dp(22)
+            height: dp(24)
             opacity: 0
         Label:
             id: version_label
@@ -527,7 +547,7 @@ KV = r"""
                     halign: "left"
                     text_size: self.size
                     valign: "bottom"
-                    font_size: "22sp"
+                    font_size: "24sp"
                     shorten: True
                     shorten_from: "right"
                 Label:
@@ -609,13 +629,12 @@ KV = r"""
             shorten: True
             shorten_from: "right"
 
-        # Quick chips stay in the tree (ids) but collapsed — tools live in chat.
+        # Compact tool strip — one row, no dense clutter.
         ScrollView:
             id: quick_chips
             size_hint_y: None
-            height: dp(0)
-            opacity: 0
-            disabled: True
+            height: dp(40)
+            opacity: 1
             do_scroll_x: True
             do_scroll_y: False
             bar_width: 0
@@ -624,7 +643,7 @@ KV = r"""
                 id: quick_chip_row
                 orientation: "horizontal"
                 size_hint: None, None
-                height: dp(0)
+                height: dp(36)
                 width: self.minimum_width
                 spacing: dp(8)
                 padding: dp(2), 0
@@ -948,16 +967,16 @@ KV = r"""
                     SectionLabel:
                         text: "PERSONALIZACJA"
                     Label:
-                        text: "Motyw, mowa i model — osobny, spokojny ekran."
+                        text: "Motyw, czcionka, mowa i model — tu zmieniasz wygląd czatu."
                         size_hint_y: None
-                        height: dp(28)
+                        height: dp(36)
                         color: app.c_muted
                         font_size: "12sp"
                         halign: "left"
                         text_size: self.size
-                    GhostButton:
+                    AccentButton:
                         text: "Otwórz personalizację"
-                        height: dp(44)
+                        height: dp(46)
                         on_release: app.open_personalize()
 
                 SettingsCard:
@@ -1468,17 +1487,29 @@ class NexusMark(Widget):
         super().__init__(**kwargs)
         theme = THEME_PRESETS[DEFAULT_THEME]
         with self.canvas:
+            self._glow = Color(*theme["mark"])
+            self._glow.a = 0.28
+            self._halo = Ellipse(pos=self.pos, size=self.size)
             self._color = Color(*theme["mark"])
             self._outer = Ellipse(pos=self.pos, size=self.size)
-            Color(0.02, 0.02, 0.03, 1)
+            Color(0.04, 0.03, 0.07, 1)
             self._inner = Ellipse(pos=self.pos, size=self.size)
-            self._core = Color(*theme["mark_core"])
-            self._dot = Ellipse(pos=self.pos, size=self.size)
+            self._ring_color = Color(*theme["mark"])
+            self._ring = Line(circle=(0, 0, 1), width=2.4)
+            self._letter_color = Color(*theme["mark_core"])
+            self._n_left = Line(points=[], width=2.8, cap="round", joint="round")
+            self._n_diag = Line(points=[], width=2.8, cap="round", joint="round")
+            self._n_right = Line(points=[], width=2.8, cap="round", joint="round")
         self.bind(pos=self._sync, size=self._sync, pulse=self._sync)
 
     def apply_theme_colors(self, mark, mark_core):
         self._color.rgba = mark
-        self._core.rgba = mark_core
+        glow = list(mark)
+        if len(glow) >= 4:
+            glow[3] = 0.28
+        self._glow.rgba = glow
+        self._ring_color.rgba = mark
+        self._letter_color.rgba = mark_core
 
     def _sync(self, *_args):
         w, h = self.size
@@ -1486,14 +1517,24 @@ class NexusMark(Widget):
         ow, oh = w * scale, h * scale
         ox = self.x + (w - ow) / 2
         oy = self.y + (h - oh) / 2
+        self._halo.pos = (ox - ow * 0.12, oy - oh * 0.12)
+        self._halo.size = (ow * 1.24, oh * 1.24)
         self._outer.pos = (ox, oy)
         self._outer.size = (ow, oh)
-        inset = min(ow, oh) * 0.18
+        inset = min(ow, oh) * 0.16
         self._inner.pos = (ox + inset, oy + inset)
         self._inner.size = (ow - 2 * inset, oh - 2 * inset)
-        dw = min(ow, oh) * 0.28
-        self._dot.pos = (self.center_x - dw / 2, self.center_y - dw / 2)
-        self._dot.size = (dw, dw)
+        radius = min(ow, oh) * 0.42
+        self._ring.circle = (self.center_x, self.center_y, radius)
+        # Stylized N inside the ring.
+        pad = min(ow, oh) * 0.30
+        left = self.center_x - pad * 0.55
+        right = self.center_x + pad * 0.55
+        top = self.center_y + pad * 0.72
+        bottom = self.center_y - pad * 0.72
+        self._n_left.points = [left, bottom, left, top]
+        self._n_diag.points = [left, top, right, bottom]
+        self._n_right.points = [right, bottom, right, top]
 
 
 class SplashScreen(Screen):
@@ -1875,12 +1916,13 @@ class NexusApp(App):
         splash_status = self.splash.ids.splash_status
         version = self.splash.ids.version_label
         version.text = "v{}".format(__version__)
-        Animation(pulse=1.18, duration=0.55, t="out_quad").start(mark)
-        Animation(opacity=1, duration=0.45, t="out_quad").start(brand)
-        Animation(opacity=1, duration=0.55, t="out_quad").start(tagline)
-        Animation(opacity=1, duration=0.6, t="out_quad").start(splash_status)
-        Animation(opacity=1, duration=0.7, t="out_quad").start(version)
-        Clock.schedule_once(lambda _dt: self._finish_splash(), 1.45)
+        mark.opacity = 0
+        Animation(opacity=1, pulse=1.22, duration=0.7, t="out_quad").start(mark)
+        Animation(opacity=1, duration=0.5, t="out_quad").start(brand)
+        Animation(opacity=1, duration=0.6, t="out_quad").start(tagline)
+        Animation(opacity=1, duration=0.65, t="out_quad").start(splash_status)
+        Animation(opacity=1, duration=0.75, t="out_quad").start(version)
+        Clock.schedule_once(lambda _dt: self._finish_splash(), 1.65)
 
     def _finish_splash(self):
         self.open_chat()
@@ -1979,16 +2021,48 @@ class NexusApp(App):
         self.sm.current = "notes"
 
     def _build_quick_chips(self):
-        # Main chat stays calm — everyday tools are reached by typing, not a chip strip.
+        # Compact one-row tool strip under the composer status.
         row = self.chat_screen.ids.quick_chip_row
         row.clear_widgets()
         try:
             strip = self.chat_screen.ids.quick_chips
-            strip.height = 0
-            strip.opacity = 0
-            strip.disabled = True
+            strip.height = dp(40)
+            strip.opacity = 1
+            strip.disabled = False
         except Exception:
             pass
+        for label, prompt in QUICK_CHIPS:
+            btn = Button(
+                text=label,
+                size_hint=(None, None),
+                size=(dp(92), dp(32)),
+                background_normal="",
+                background_down="",
+                background_color=(0, 0, 0, 0),
+                color=C_TEXT,
+                font_size="12sp",
+            )
+
+            def draw_chip(widget, *_args, panel=C_PANEL_HI, line=C_LINE):
+                widget.canvas.before.clear()
+                with widget.canvas.before:
+                    Color(*panel)
+                    RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(16)])
+                    Color(*line)
+                    Line(
+                        rounded_rectangle=(
+                            widget.x,
+                            widget.y,
+                            widget.width,
+                            widget.height,
+                            dp(16),
+                        ),
+                        width=1.0,
+                    )
+
+            btn.bind(pos=draw_chip, size=draw_chip)
+            btn.bind(on_release=lambda _b, lab=label, pr=prompt: self._use_quick_chip(lab, pr))
+            row.add_widget(btn)
 
     def _use_quick_chip(self, label, prompt):
         if self.request_in_progress:
@@ -2218,7 +2292,11 @@ class NexusApp(App):
         messages = self.active.get("messages") or []
         if not messages:
             self.add_bubble(
-                "**Cześć — jestem {}.**\nNapisz, o co chodzi.".format(name),
+                (
+                    "**Cześć — jestem {}.**\n"
+                    "Pogoda, kursy, notatki, minutnik i czat — lokalnie albo przez serwer.\n"
+                    "Napisz pytanie albo wybierz skrót poniżej."
+                ).format(name),
                 "assistant",
             )
             if self.settings.get("show_suggestions", True):
@@ -2239,34 +2317,57 @@ class NexusApp(App):
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
     def _add_suggestion_row(self):
-        # Three soft text prompts under the welcome — no dense chip strip.
+        # Clear starter prompts under the welcome — readable, not tiny ghost chips.
         row = BoxLayout(
-            orientation="horizontal",
+            orientation="vertical",
             size_hint_y=None,
-            height=dp(36),
-            spacing=dp(10),
-            padding=(0, dp(4)),
+            height=dp(132),
+            spacing=dp(8),
+            padding=(0, dp(6)),
         )
         for prompt in SUGGESTION_PROMPTS[:3]:
             btn = Button(
                 text=prompt,
-                size_hint=(None, None),
-                size=(dp(104), dp(32)),
+                size_hint_y=None,
+                height=dp(38),
                 background_normal="",
                 background_down="",
                 background_color=(0, 0, 0, 0),
-                color=C_MUTED,
-                font_size="12sp",
+                color=C_TEXT,
+                font_size="13sp",
+                bold=True,
+                halign="left",
+                valign="middle",
+                padding=(dp(14), 0),
             )
-            def draw_chip(widget, *_args):
+            btn.bind(size=lambda widget, _size: setattr(widget, "text_size", widget.size))
+
+            def draw_chip(widget, *_args, accent=C_ACCENT_DIM, line=C_LINE, panel=C_PANEL):
                 widget.canvas.before.clear()
                 with widget.canvas.before:
-                    Color(*C_LINE)
+                    Color(*panel)
                     RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(14)])
+                    Color(*line)
+                    Line(
+                        rounded_rectangle=(
+                            widget.x,
+                            widget.y,
+                            widget.width,
+                            widget.height,
+                            dp(14),
+                        ),
+                        width=1.1,
+                    )
+                    Color(*accent)
+                    RoundedRectangle(
+                        pos=(widget.x + dp(4), widget.y + dp(8)),
+                        size=(dp(3), max(widget.height - dp(16), dp(8))),
+                        radius=[dp(2)],
+                    )
+
             btn.bind(pos=draw_chip, size=draw_chip)
             btn.bind(on_release=lambda _b, p=prompt: self._use_suggestion(p))
             row.add_widget(btn)
-        row.add_widget(Widget())
         self.chat_screen.ids.messages.add_widget(row)
 
     def _use_suggestion(self, prompt):
@@ -2471,6 +2572,11 @@ class NexusApp(App):
             # Hide "· via model…" footers by default — clutter, not a repair task.
             self.settings["show_provenance"] = False
             self.settings["ui_rev"] = 5
+        if int(self.settings.get("ui_rev") or 0) < 6:
+            # 0.4.3 richer empty chat + starter prompts on by default.
+            self.settings["show_suggestions"] = True
+            self.settings["show_provenance"] = False
+            self.settings["ui_rev"] = 6
 
     def apply_theme(self, theme_name, accent_id=None, persist=True):
         """Apply a named color theme + accent live (KV binds to App ListProperties)."""

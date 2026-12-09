@@ -30,7 +30,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
     def test_canonical_phone_main_exists_with_expected_version(self):
         self.assertTrue(PHONE_MAIN.is_file())
         text = PHONE_MAIN.read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.4.2"', text)
+        self.assertIn('__version__ = "0.4.3"', text)
         self.assertIn("try_client_command", text)
         self.assertIn("QUICK_CHIPS", text)
         self.assertIn("open_notes", text)
@@ -53,7 +53,8 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("open_personalize", text)
         self.assertIn("format_chat_text", text)
         # Welcome copy is Markdown for format_chat_text, not pre-escaped Kivy markup.
-        self.assertIn('"**Cześć — jestem {}.**\\nNapisz, o co chodzi."', text)
+        self.assertIn('"**Cześć — jestem {}.**\\n"', text)
+        self.assertIn("Napisz pytanie albo wybierz skrót poniżej.", text)
         self.assertNotIn('"[b]Cześć. Jestem {}.[/b]\\\\n\\\\n"', text)
         appearance = (ROOT / "phone" / "appearance.py").read_text(encoding="utf-8")
         for name in ("Jasny", "Piasek", "Karmazyn"):
@@ -100,11 +101,14 @@ class PhoneBuildSourceTests(unittest.TestCase):
             r'(?:HeaderGhost|GhostButton):[\s\S]{0,120}?text: "Menu"',
         )
         self.assertIn("<SettingsCard@BoxLayout>:", text)
-        self.assertIn('height: dp(0)', text[text.index("id: quick_chips"):text.index("id: message_input")])
+        self.assertIn('height: dp(40)', text[text.index("id: quick_chips"):text.index("id: message_input")])
         self.assertIn('hint_text: "Napisz wiadomość…"', text)
         self.assertIn('size_hint_x: 1', text)
-        self.assertIn('Plain, full-width conversation text. No message cards or speech bubbles.', text)
-        self.assertNotIn('RoundedRectangle:', text[text.index('<ChatBubble>:'):text.index('<SplashScreen>:')])
+        self.assertIn('Full-width conversation text with a quiet role accent', text)
+        bubble_kv = text[text.index("<ChatBubble>:"):text.index("<SplashScreen>:")]
+        self.assertIn("RoundedRectangle:", bubble_kv)
+        self.assertIn("Startuję NEXUS…", text)
+        self.assertIn("Lokalny mózg · czat · narzędzia", text)
         self.assertIn("from kivy.uix.scrollview import ScrollView", text)
         self.assertIn('elif "127.0.0.1" in base or "localhost" in base:', text)
 
@@ -135,7 +139,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = app.nexusai", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.4.2", text)
+        self.assertIn("version = 0.4.3", text)
         self.assertIn("tzdata", text)
         self.assertIn("pyjnius", text)
         self.assertIn("android.archs = arm64-v8a,x86_64", text)
@@ -155,7 +159,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("cp -f phone/client_commands.py", text)
         self.assertIn("scripts/sync_phone_zip.py --check", text)
         self.assertIn("app.nexusai.nexusai", text)
-        self.assertIn("versionName='0\\.4\\.2'", text)
+        self.assertIn("versionName='0\\.4\\.3'", text)
         self.assertIn("emulator-smoke", text)
         self.assertIn("NEXUS_UI_READY screen=chat", text)
         self.assertIn("Traceback \\(most recent call last\\)", text)

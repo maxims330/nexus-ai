@@ -120,8 +120,8 @@ jobs:
 
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q "package.domain = app.nexusai" buildozer.spec
-          grep -q "version = 0.4.2" buildozer.spec
-          grep -q '__version__ = "0.4.2"' main.py
+          grep -q "version = 0.4.3" buildozer.spec
+          grep -q '__version__ = "0.4.3"' main.py
           grep -q ',tzdata' buildozer.spec
           grep -q 'pyjnius' buildozer.spec
           grep -q 'softinput_mode' main.py
@@ -220,7 +220,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.4\.2'"
+          echo "$BADGING" | grep -E "versionName='0\.4\.3'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
           # Require both phone (arm64) and emulator (x86_64) ABIs for CI smoke.
           echo "$BADGING" | grep -E "native-code:.*'arm64-v8a'"
@@ -245,7 +245,7 @@ jobs:
           assert not leaked, leaked
           text = data.decode("latin1", errors="ignore")
           for needle in (
-              "0.4.2",
+              "0.4.3",
               "/chat/stream",
               "cancel_generation",
               "SplashScreen",

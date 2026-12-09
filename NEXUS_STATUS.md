@@ -22,10 +22,10 @@
 
 ## Packaging
 
-- Canonical client: `phone/` (`__version__=0.4.2`, package `app.nexusai`).
+- Canonical client: `phone/` (`__version__=0.4.3`, package `app.nexusai`).
 - ZIP artifact: `nexus_ai_phone_build.zip` (kept in sync via `scripts/sync_phone_zip.py`).
 - APK CI copies `phone/main.py` + everyday modules (`local_brain`, notes, intents, …) into the Buildozer tree.
-- Everyday tools (0.4.2): Open-Meteo weather (PL locative cities), NBP currency, PL holidays/namedays, unit convert (area), intent router; on-device notes/todos, AlarmClock intents, calmer chat UI.
+- Everyday tools (0.4.3): Open-Meteo weather (PL locative cities), NBP currency, PL holidays/namedays, unit convert (area), intent router; on-device notes/todos, AlarmClock intents; richer empty chat + quick chips + louder brand icon/splash.
 
 ## Ops notes
 
@@ -35,7 +35,7 @@
 
 ## Next steps
 
-1. Deploy backend 0.4.2 to Render after merge; set `NEXUS_GHOST_WORKSPACE` (+ optional GitHub token) to enable Ghost Hand.
-2. Install green 0.4.2 APK; smoke notes/todos, chips, weather/currency, and `napraw …` once Ghost Hand is enabled.
+1. Deploy backend 0.4.3 to Render after merge; set `NEXUS_GHOST_WORKSPACE` (+ optional GitHub token) to enable Ghost Hand.
+2. Install green 0.4.3 APK; smoke notes/todos, chips, weather/currency, and `napraw …` once Ghost Hand is enabled.
 3. Set `NEXUS_BACKEND_HEALTH_URL`; suspend unused Free services (~750h cap).
-4. Default client URL: `https://nexus-ai-backend-042.onrender.com` (0.4.2 + Ghost Hand). Copy Groq/Cloudflare/OpenRouter keys onto that service for model chat; Ghost Hand itself is already on.
+4. Default client URL: `https://nexus-ai-backend-042.onrender.com` (0.4.3 + Ghost Hand). Copy Groq/Cloudflare/OpenRouter keys onto that service for model chat; Ghost Hand itself is already on.
