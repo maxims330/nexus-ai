@@ -172,11 +172,32 @@ class NexusApp(NexusAppBase):
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
         memory_snapshot = list(self.memory[:50])
+        if hasattr(self, "memory_store"):
+            threading.Thread(
+                target=self._capture_memory_background,
+                args=(message,),
+                daemon=True,
+            ).start()
         threading.Thread(
             target=self._request_reply,
             args=(message, history_snapshot, memory_snapshot, settings_snapshot),
             daemon=True,
         ).start()
+
+    def _capture_memory_background(self, message: str) -> None:
+        """Conservative local memory extraction; never blocks chat generation."""
+        try:
+            saved = self.memory_store.capture_user_message(message)
+            if saved:
+                Clock.schedule_once(lambda _dt: self._after_memory_capture(), 0)
+        except Exception:
+            import logging
+            logging.getLogger("NEXUS.memory").exception("Background memory capture failed")
+
+    def _after_memory_capture(self) -> None:
+        self.refresh_memory_cache()
+        self.persist()
+        self._refresh_settings_info()
 
     def _unlock_send(self) -> None:
         self.request_in_progress = False
@@ -198,10 +219,26 @@ class NexusApp(NexusAppBase):
             length = "short"
         elif thinking == "deep":
             length = "detailed"
+        # Retrieval is local and runs on this worker, never on the Kivy UI thread.
+        if hasattr(self, "memory_store"):
+            try:
+                memory_snapshot = self.memory_store.context_for(message, limit=12)
+            except Exception:
+                import logging
+                logging.getLogger("NEXUS.memory").exception("Memory retrieval failed")
+        conversation_context = ""
+        try:
+            conversation_context = self.conversations.context_for(
+                message, limit=6, max_chars=5000
+            )
+        except Exception:
+            import logging
+            logging.getLogger("NEXUS.memory").exception("Conversation retrieval failed")
         payload = {
             "message": message,
             "history": history_snapshot,
             "memory": memory_snapshot,
+            "conversation_context": conversation_context,
             "assistant_name": settings_snapshot.get("assistant_name", "NEXUS"),
             "personality": settings_snapshot.get("personality", DEFAULT_SETTINGS["personality"]),
             "custom_instructions": settings_snapshot.get("custom_instructions", ""),
@@ -524,10 +561,15 @@ class NexusApp(NexusAppBase):
         content = sheet_content()
         content.add_widget(
             wrapped_label(
-                "Fakty, które NEXUS pamięta we wszystkich rozmowach.",
+                "Trwała pamięć NEXUSA. Wspomnienia są przechowywane lokalnie w SQLite i nie znikają przy zwykłej aktualizacji APK.",
                 color=self.c_muted, font_size="13sp",
             )
         )
+        search = Factory.NexusField(
+            hint_text="Szukaj we wspomnieniach...", multiline=False,
+            size_hint_y=None, height=dp(42),
+        )
+        content.add_widget(search)
         scroll = ScrollView(size_hint_y=None, do_scroll_x=False, bar_width=dp(2))
         list_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=0)
         list_box.bind(minimum_height=list_box.setter("height"))
@@ -535,21 +577,21 @@ class NexusApp(NexusAppBase):
         content.add_widget(scroll)
 
         def _fit_scroll(*_):
-            scroll.height = min(list_box.height, Window.height * 0.46)
+            scroll.height = min(list_box.height, Window.height * 0.42)
 
         list_box.bind(height=_fit_scroll)
         close = sheet_button("Zamknij", "secondary")
         add = sheet_button("Dodaj", "primary")
-        content.add_widget(action_bar([close, add]))
+        export = sheet_button("Eksportuj", "secondary")
+        content.add_widget(action_bar([close, export, add]))
         popup = Factory.NexusPopup(
-            title="Pamięć NEXUS", content=content, size_hint=(None, None),
-            width=sheet_width(), height=dp(300),
+            title="Pamięć długoterminowa", content=content, size_hint=(None, None),
+            width=sheet_width(), height=dp(390),
         )
         popup.bind(on_dismiss=lambda *_: self._refresh_settings_info())
         self._memory_popup = popup
 
         def empty_state():
-            # Quiet empty state: small muted icon, one line, one hint.
             box = BoxLayout(
                 orientation="vertical", size_hint_y=None, spacing=dp(6),
                 padding=(0, dp(14), 0, dp(10)),
@@ -561,26 +603,34 @@ class NexusApp(NexusAppBase):
             icon_row.add_widget(Widget())
             box.add_widget(icon_row)
             box.add_widget(
-                wrapped_label("Nic tu jeszcze nie ma", color=self.c_text,
+                wrapped_label("Brak pasujących wspomnień", color=self.c_text,
                               font_size="15sp", halign="center")
             )
             box.add_widget(
                 wrapped_label(
-                    "Dodaj np. „Mam na imię Ola” albo „Wolę krótkie odpowiedzi”.",
+                    "NEXUS zapisuje wyraźne prośby o zapamiętanie i wybrane trwałe preferencje.",
                     color=self.c_muted, font_size="13sp", halign="center",
                 )
             )
             return box
 
-        def refresh():
+        def refresh(*_):
             list_box.clear_widgets()
-            if not self.memory:
+            query = search.text.strip()
+            rows = (
+                self.memory_store.search(query, 100)
+                if query else self.memory_store.list(100)
+            )
+            if not rows:
                 list_box.add_widget(empty_state())
-            for i, item in enumerate(self.memory):
-                if i:
+            for index, item in enumerate(rows):
+                if index:
                     list_box.add_widget(Factory.Hairline())
                 row = Factory.SheetRow()
-                lab = wrapped_label(str(item)[:500], color=self.c_text, font_size="14sp")
+                lab = wrapped_label(
+                    "[{}] {}".format(item.get("category", "fact"), item.get("content", ""))[:900],
+                    color=self.c_text, font_size="14sp",
+                )
                 holder = BoxLayout(orientation="vertical", padding=(0, dp(10)))
                 holder.add_widget(Widget())
                 holder.add_widget(lab)
@@ -591,53 +641,58 @@ class NexusApp(NexusAppBase):
                 delete = Factory.SheetIconButton()
                 delete.icon = "trash"
                 delete.danger = True
-                edit.bind(on_release=lambda _b, idx=i: edit_memory(idx))
-                delete.bind(on_release=lambda _b, idx=i: delete_memory(idx))
-                row.add_widget(edit)
-                row.add_widget(delete)
+                edit.bind(on_release=lambda _b, record=dict(item): edit_memory(record))
+                delete.bind(on_release=lambda _b, mid=item["id"]: delete_memory(mid))
 
-                def _row_h(*_a, r=row, l=lab):
-                    r.height = max(dp(52), l.height + dp(28))
+                def _row_h(*_a, r=row, label=lab):
+                    r.height = max(dp(52), label.height + dp(28))
 
                 lab.bind(height=_row_h)
                 _row_h()
                 list_box.add_widget(row)
-            add.disabled = len(self.memory) >= 50
             _fit_scroll()
 
-        def edit_memory(index=None):
-            is_new = index is None
-
+        def edit_memory(record=None):
             def save_item(value):
+                value = str(value or "").strip()
                 if not value:
                     return True
-                if is_new:
-                    if len(self.memory) >= 50:
-                        self.popup("Limit", "Maksymalnie 50 pozycji pamięci.")
+                if record is None:
+                    saved = self.memory_store.add(value, "note", "manual")
+                    if not saved:
+                        self.popup("Pamięć", "Nie zapisano. Sprawdź treść lub usuń dane wrażliwe.")
                         return False
-                    self.memory.append(value)
-                else:
-                    self.memory[index] = value
+                elif not self.memory_store.update(record["id"], value):
+                    self.popup("Pamięć", "Nie udało się zaktualizować wspomnienia.")
+                    return False
+                self.refresh_memory_cache()
                 self.persist()
                 refresh()
                 return True
 
             self._open_text_editor(
-                "Nowa informacja" if is_new else "Edytuj informację",
-                "" if is_new else str(self.memory[index]),
+                "Nowe wspomnienie" if record is None else "Edytuj wspomnienie",
+                "" if record is None else str(record.get("content") or ""),
                 on_save=save_item,
-                hint="Np. Mieszkam w Krakowie",
-                height=dp(110),
-                max_len=500,
+                hint="Np. Wolę krótkie, konkretne odpowiedzi",
+                height=dp(120),
+                max_len=700,
             )
 
-        def delete_memory(index):
-            del self.memory[index]
-            self.persist()
-            refresh()
+        def delete_memory(memory_id):
+            if self.memory_store.delete(memory_id):
+                self.refresh_memory_cache()
+                self.persist()
+                refresh()
+
+        def export_memory(*_):
+            Clipboard.copy(self.memory_store.export_json())
+            self.chat_screen.status_text = "Eksport pamięci skopiowany do schowka"
 
         add.bind(on_release=lambda *_: edit_memory())
+        export.bind(on_release=export_memory)
         close.bind(on_release=popup.dismiss)
+        search.bind(text=refresh)
         refresh()
         fit_popup_to_content(popup, content)
         popup.open()
