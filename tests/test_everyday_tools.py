@@ -58,6 +58,12 @@ class EverydayToolsUnitTests(unittest.TestCase):
         self.assertEqual(result["result"], 2000.0)
         self.assertEqual(result["category"], "volume")
 
+    def test_ascii_cubic_metre_intent_converts_to_litres(self):
+        result = try_tool_answer("przelicz 2 m3 na l")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["tool"], "convert")
+        self.assertIn("2000", result["answer"])
+
     def test_unit_convert_length_and_temperature(self):
         km = convert_units(1000, "m", "km")
         self.assertEqual(km["result"], 1.0)
@@ -70,6 +76,23 @@ class EverydayToolsUnitTests(unittest.TestCase):
         self.assertEqual(normalize_currency_code("euro"), "EUR")
         self.assertEqual(normalize_currency_code("zł"), "PLN")
         self.assertEqual(normalize_currency_code("usd"), "USD")
+        self.assertEqual(normalize_currency_code("dolara"), "USD")
+        self.assertEqual(normalize_currency_code("funta"), "GBP")
+
+    def test_kurs_dolara_genitive_alias(self):
+        with patch("backend.tools.currency.fetch_rate") as fetch_rate:
+            fetch_rate.return_value = {
+                "code": "USD",
+                "currency": "dolar amerykański",
+                "mid": 4.0,
+                "effective_date": "2026-12-09",
+                "table": "A",
+            }
+            result = try_tool_answer("kurs dolara")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["tool"], "currency")
+        self.assertIn("USD", result["answer"])
+        self.assertNotIn("Nieznana waluta", result["answer"])
 
     def test_intent_router_convert_and_holidays_offline(self):
         convert = try_tool_answer("przelicz 10 km na mile")

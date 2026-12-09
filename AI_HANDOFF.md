@@ -33,3 +33,22 @@ Format wpisu:
 - **Testy niewykonane:** Pełne unit tests (brak lokalnych deps), APK build, emulator.
 - **Nierozwiązane problemy / blokady:** Live Ghost Hand execution pozostaje BLOCKED. Status report wymaga GITHUB_TOKEN w CI dla pełnych danych.
 - **Zadania do kontynuacji:** Kolejny agent powinien przeczytać AI_WORK_GUIDE.md, AI_REPO_STATUS.md i ten handoff, potem kontynuować na osobnym branchu. Uruchomić pełne testy w CI.
+
+---
+
+## Handoff — 2026-12-09 12:05 UTC — Cursor (further bugfixes)
+
+- **Zadanie:** Kontynuacja naprawy błędów NEXUS na linii 0.4.0 (stacked after collaboration system).
+- **Branch:** `cursor/further-bugfixes-82bf` (based on `ai/collaboration-system-2026-12-09`)
+- **Commit SHA:** (pending push)
+- **Zmienione pliki:** phone/android_intents.py, backend/tools/intent_router.py, backend/tools/currency.py, scripts/ai_audit_changes.py, tests/test_client_everyday.py, tests/test_everyday_tools.py, nexus_ai_phone_build.zip, AI_HANDOFF.md
+- **Opis zmian:** Relative „za N minut/godzin” reminders now become Android timers instead of wrong clock alarms; ASCII `m3` unit tokens parse in the intent router; Polish genitive currency aliases (dolara/funta/…); audit script no longer floods on lowercase `todo` / markdown status text.
+- **Naprawione błędy:**
+  1. `przypomnij mi za 10 minut` / `alarm za 15 minut` incorrectly set alarms at 10:00 / 15:00.
+  2. `przelicz 2 m3 na l` returned None (digit excluded from unit token regex).
+  3. `kurs dolara` failed with unknown currency (genitive missing).
+  4. `ai_audit_changes.py` false-positive MEDIUM findings on notes/todos and docs.
+- **Testy wykonane i wyniki:** `python3 -m unittest discover -s tests -v` → 179 passed, 3 skipped (kivy/requests). compileall clean. ZIP resynced.
+- **Testy niewykonane:** APK build, emulator smoke, live Render deploy.
+- **Nierozwiązane problemy / blokady:** Ghost Hand live execution BLOCKED; emulator full smoke PARTIALLY TESTED; kivy phone.main tests still skip without requests/kivy in this environment.
+- **Zadania do kontynuacji:** Review/merge stack #71→#72→#73 (+ collaboration + this fix). Optional: add `requests` to requirements-dev for clearer skip reasons; more currency inflections; relative reminders in emulator interaction suite.

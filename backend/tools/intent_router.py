@@ -45,17 +45,19 @@ _HOLIDAY_RE = re.compile(
 _NAMEDAY_RE = re.compile(
     r"(?i)^\s*(?:czyje\s+)?(?:imieniny|imieniny\s+dziś|imieniny\s+dzis)\s*[?]?\s*$",
 )
+# Unit tokens may include ASCII digits (m3, km2) and superscripts (m³).
+_UNIT_TOKEN = r"[A-Za-z°μµ²³]+[0-9²³]*"
 _CONVERT_RE = re.compile(
     r"(?i)^\s*(?:przelicz|ile\s+to\s+jest|zamien|zamień)\s+"
     r"(?P<value>\d+(?:[.,]\d+)?)\s*"
-    r"(?P<frm>[A-Za-z°μµ²³]+)\s+"
+    r"(?P<frm>" + _UNIT_TOKEN + r")\s+"
     r"(?:na|do|w)\s+"
-    r"(?P<to>[A-Za-z°μµ²³]+)\s*[?]?\s*$",
+    r"(?P<to>" + _UNIT_TOKEN + r")\s*[?]?\s*$",
     re.UNICODE,
 )
 _CONVERT_ARROW_RE = re.compile(
     r"(?i)^\s*(?P<value>\d+(?:[.,]\d+)?)\s*"
-    r"(?P<frm>[A-Za-z°μµ²³]+)\s*(?:->|→|=)\s*(?P<to>[A-Za-z°μµ²³]+)\s*[?]?\s*$",
+    r"(?P<frm>" + _UNIT_TOKEN + r")\s*(?:->|→|=)\s*(?P<to>" + _UNIT_TOKEN + r")\s*[?]?\s*$",
     re.UNICODE,
 )
 

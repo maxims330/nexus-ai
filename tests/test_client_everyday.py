@@ -57,6 +57,21 @@ class AndroidIntentParseTests(unittest.TestCase):
                 self.assertTrue(has_unsupported_alarm_date(phrase))
                 self.assertIsNone(parse_alarm_message(phrase))
 
+    def test_relative_reminders_become_timers_not_clock_alarms(self):
+        cases = (
+            ("przypomnij mi za 10 minut", 600),
+            ("przypomnij mi za 2 godziny", 7200),
+            ("alarm za 15 minut", 900),
+            ("przypomnij za 5 min", 300),
+            ("przypomnij mi za godzinę", 3600),
+        )
+        for phrase, seconds in cases:
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(parse_alarm_message(phrase))
+                timer = parse_timer_message(phrase)
+                self.assertIsNotNone(timer)
+                self.assertEqual(timer[0], seconds)
+
     def test_desktop_fallback_messages(self):
         alarm = set_alarm(7, 30, "wstań")
         self.assertTrue(alarm.ok)
@@ -95,6 +110,14 @@ class ClientCommandTests(unittest.TestCase):
             self.assertIn("09:15", alarm["answer"])
             timer = try_client_command("minutnik 5 minut", store)
             self.assertEqual(timer["local_kind"], "timer")
+
+    def test_relative_reminder_command_uses_timer_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = NotesStore(Path(tmp) / "notes.json")
+            result = try_client_command("przypomnij mi za 10 minut", store)
+            self.assertEqual(result["local_kind"], "timer")
+            self.assertNotIn("10:00", result["answer"])
+            self.assertIn("10 min", result["answer"])
 
 
 class PhoneSourceEverydayGuards(unittest.TestCase):
