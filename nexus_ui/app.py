@@ -603,7 +603,7 @@ class NexusApp(NexusAppBase):
             icon_row.add_widget(Widget())
             box.add_widget(icon_row)
             box.add_widget(
-                wrapped_label("Brak pasujących wspomnień", color=self.c_text,
+                wrapped_label("Nic tu jeszcze nie ma", color=self.c_text,
                               font_size="15sp", halign="center")
             )
             box.add_widget(
