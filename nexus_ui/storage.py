@@ -18,6 +18,29 @@ DEFAULT_SETTINGS = {
     "theme": "violet",
 }
 
+LIVE_BACKEND_URL = DEFAULT_SETTINGS["api_url"]
+
+# Backend addresses that older builds shipped or suggested as defaults. A saved
+# settings.json still pointing at one of them is migrated to the live backend on
+# load; any other (user-chosen) HTTPS address is left untouched.
+STALE_BACKEND_URLS = frozenset(
+    {
+        "https://nexus-ai-backend-042.onrender.com",
+        "https://twoj-serwis.onrender.com",
+        "https://your-service.onrender.com",
+        "https://nexus.example.com",
+    }
+)
+
+
+def migrate_backend_url(value) -> str:
+    """Return the backend URL to use: stale/invalid defaults become the live URL."""
+    url = str(value or "").strip().rstrip("/")
+    if not url or url.lower() in STALE_BACKEND_URLS or not is_valid_backend_url(url):
+        return LIVE_BACKEND_URL
+    return url
+
+
 # The APK workflow ("Validate mobile app source") still checks that the source contains
 # the literal '"theme": "mint"'. The default theme is "violet" since the v2 redesign,
 # so the legacy literal is kept here only as a comment for that CI check.
