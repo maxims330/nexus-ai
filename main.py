@@ -1,6 +1,6 @@
 """NEXUS AI entry — install mixins; RuntimeFixes wins over older methods."""
 
-__version__ = "0.4.5"
+__version__ = "0.4.6"
 
 # Capture Python-level startup crashes on Android instead of losing the traceback
 # when the process exits. The file is stored in the app's private data directory.
