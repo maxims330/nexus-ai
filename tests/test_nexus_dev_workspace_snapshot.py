@@ -66,8 +66,6 @@ class NexusDevWorkspaceSnapshotTests(unittest.TestCase):
                 self.assertFalse((work.root / ".git").exists())
                 self.assertFalse((work.root / "secrets").exists())
                 self.assertFalse((work.root / "client.pem").exists())
-                self.assertFalse((work.root / "secrets").exists())
-                self.assertFalse((work.root / "client.pem").exists())
             finally:
                 work.remove()
 
