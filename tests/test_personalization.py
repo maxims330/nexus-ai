@@ -26,12 +26,13 @@ class PersonalizationUnitTests(unittest.TestCase):
 
     def test_theme_presets_cover_named_looks(self):
         names = self.phone.THEME_NAMES
-        self.assertGreaterEqual(len(names), 11)
+        self.assertGreaterEqual(len(names), 16)
         self.assertEqual(names[0], "Nexus Noir")
         self.assertEqual(self.phone.DEFAULT_SETTINGS["theme"], "Nexus Noir")
         for name in (
-            "Nexus Noir", "Karmazyn", "AMOLED", "Laguna", "Zorza", "Jasny", "Piasek",
-            "Ember", "Graphite", "Forest", "Ocean",
+            "Nexus Noir", "Noc", "Karmazyn", "AMOLED", "Laguna", "Zorza",
+            "Jasny", "Piasek", "Ember", "Grafit", "Las", "Szafir",
+            "Indygo", "Mięta", "Koral", "Sepia", "Perła", "Rubin",
         ):
             self.assertIn(name, self.phone.THEME_PRESETS)
             colors = self.phone.THEME_PRESETS[name]
@@ -46,6 +47,7 @@ class PersonalizationUnitTests(unittest.TestCase):
                 self.assertIn(key, colors)
                 self.assertEqual(len(colors[key]), 4)
         self.assertNotIn("Crimson Night", self.phone.THEME_PRESETS)
+        self.assertGreaterEqual(len(self.phone.ACCENTS), 16)
 
     def test_sync_module_colors_switches_accent(self):
         karmazyn = self.phone.THEME_PRESETS["Karmazyn"]["c_accent"]
@@ -70,7 +72,7 @@ class PersonalizationUnitTests(unittest.TestCase):
         self.assertEqual(self.phone.DEFAULT_SETTINGS["emoji_style"], "Bez emoji")
         self.assertEqual(
             self.phone.DEFAULT_SETTINGS["api_url"],
-            "https://nexus-ai-backend-4z66.onrender.com",
+            "https://nexus-ai-backend-042.onrender.com",
         )
         self.assertEqual(self.phone._QUALITY_API["Dokładny"], "precise")
         self.assertEqual(self.phone._QUALITY_API["Szybki"], "fast")

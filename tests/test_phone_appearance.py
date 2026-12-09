@@ -21,8 +21,8 @@ class PaletteTests(unittest.TestCase):
         self.assertIn("Nexus Noir", appearance.NOIR_PRESETS)
         bg = appearance.NOIR_PRESETS["Nexus Noir"]["c_bg"]
         self.assertEqual(tuple(round(c * 255) for c in bg[:3]), (0x0B, 0x0A, 0x10))
-        spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
-        self.assertIn("android.presplash_color = #0B0A10", spec)
+        # APK branding now comes from Ari nexus_ui assets; phone/appearance stays
+        # available for legacy phone tests without owning buildozer.spec colors.
 
     def test_every_preset_has_all_keys_and_readable_text(self):
         for name, colors in appearance.NOIR_PRESETS.items():
@@ -48,6 +48,24 @@ class PaletteTests(unittest.TestCase):
         self.assertEqual(appearance.on_accent_color(appearance.ACCENTS["gold"]["rgba"])[0], 0.11)
         self.assertEqual(appearance.on_accent_color((0.1, 0.1, 0.2, 1))[0], 0.98)
 
+    def test_full_personalize_palette_covers_themes_and_accents(self):
+        for name in (
+            "Nexus Noir", "Noc", "AMOLED", "Indygo", "Szafir", "Mięta",
+            "Las", "Ember", "Koral", "Grafit", "Sepia", "Perła",
+        ):
+            self.assertIn(name, appearance.NOIR_PRESETS)
+        self.assertGreaterEqual(len(appearance.NOIR_PRESETS), 16)
+        for key in (
+            "theme", "violet", "indigo", "blue", "cyan", "teal", "green",
+            "lime", "gold", "orange", "coral", "crimson", "rose", "magenta",
+            "slate", "silver",
+        ):
+            self.assertIn(key, appearance.ACCENTS)
+        self.assertGreaterEqual(len(appearance.ACCENTS), 16)
+        self.assertEqual(appearance.canonicalize_theme("Graphite"), "Grafit")
+        self.assertEqual(appearance.canonicalize_theme("Ocean"), "Szafir")
+        self.assertEqual(appearance.canonicalize_theme("Forest"), "Las")
+
 
 class MigrationTests(unittest.TestCase):
     @classmethod
@@ -69,7 +87,9 @@ class MigrationTests(unittest.TestCase):
         self.phone.NexusApp._migrate_appearance(app)
         self.assertEqual(app.settings["theme"], "Karmazyn")
         self.assertEqual(app.settings["assistant_name"], "X")
-        self.assertEqual(app.settings["ui_rev"], 4)
+        self.assertEqual(app.settings["ui_rev"], 6)
+        self.assertFalse(app.settings["show_provenance"])
+        self.assertTrue(app.settings["show_suggestions"])
         # explicit Karmazyn stays
         app.settings["theme"] = "Karmazyn"
         self.phone.NexusApp._migrate_appearance(app)
@@ -79,6 +99,9 @@ class MigrationTests(unittest.TestCase):
         app = self._app({"theme": "nope", "accent": "nope", "ui_rev": 4})
         self.phone.NexusApp._migrate_appearance(app)
         self.assertEqual(app.settings["theme"], "Nexus Noir")
+        self.assertEqual(app.settings["ui_rev"], 6)
+        self.assertFalse(app.settings["show_provenance"])
+        self.assertTrue(app.settings["show_suggestions"])
         app = self._app({"theme": "nope", "accent": "nope"})
         self.phone.NexusApp._migrate_appearance(app)
         self.assertEqual(app.settings["theme"], "Nexus Noir")

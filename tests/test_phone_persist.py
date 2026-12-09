@@ -81,7 +81,7 @@ class PersistActiveRebindTests(unittest.TestCase):
         self.assertEqual(app.settings["font_size"], "Normalny")
         self.assertEqual(
             app.settings["api_url"],
-            "https://nexus-ai-backend-4z66.onrender.com",
+            "https://nexus-ai-backend-042.onrender.com",
         )
         self.assertIs(app.settings["streaming_enabled"], True)
 

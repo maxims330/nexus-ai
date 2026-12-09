@@ -11,7 +11,11 @@ from backend.tools.currency import (
     format_currency_reply,
     normalize_currency_code,
 )
-from backend.tools.holidays import build_holidays_payload, format_holidays_reply
+from backend.tools.holidays import (
+    build_holidays_payload,
+    format_holidays_reply,
+    format_namedays_reply,
+)
 from backend.tools.http_util import ToolHttpError
 from backend.tools.weather import build_weather_payload, format_weather_reply
 
@@ -45,17 +49,19 @@ _HOLIDAY_RE = re.compile(
 _NAMEDAY_RE = re.compile(
     r"(?i)^\s*(?:czyje\s+)?(?:imieniny|imieniny\s+dziś|imieniny\s+dzis)\s*[?]?\s*$",
 )
+# Unit tokens: ASCII/Polish letters, digits (m3), superscripts (m³).
+_UNIT_TOKEN = r"[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż°μµ²³]+[0-9²³]*"
 _CONVERT_RE = re.compile(
     r"(?i)^\s*(?:przelicz|ile\s+to\s+jest|zamien|zamień)\s+"
     r"(?P<value>\d+(?:[.,]\d+)?)\s*"
-    r"(?P<frm>[A-Za-z°μµ²³]+)\s+"
+    r"(?P<frm>" + _UNIT_TOKEN + r")\s+"
     r"(?:na|do|w)\s+"
-    r"(?P<to>[A-Za-z°μµ²³]+)\s*[?]?\s*$",
+    r"(?P<to>" + _UNIT_TOKEN + r")\s*[?]?\s*$",
     re.UNICODE,
 )
 _CONVERT_ARROW_RE = re.compile(
     r"(?i)^\s*(?P<value>\d+(?:[.,]\d+)?)\s*"
-    r"(?P<frm>[A-Za-z°μµ²³]+)\s*(?:->|→|=)\s*(?P<to>[A-Za-z°μµ²³]+)\s*[?]?\s*$",
+    r"(?P<frm>" + _UNIT_TOKEN + r")\s*(?:->|→|=)\s*(?P<to>" + _UNIT_TOKEN + r")\s*[?]?\s*$",
     re.UNICODE,
 )
 
@@ -107,6 +113,14 @@ def _holidays(year: int | None = None) -> dict[str, Any]:
         return _tool_result("holidays", str(exc) or "Nie udało się wyliczyć świąt.")
 
 
+def _namedays() -> dict[str, Any]:
+    try:
+        data = build_holidays_payload()
+        return _tool_result("namedays", format_namedays_reply(data), data)
+    except (ValueError, TypeError, KeyError) as exc:
+        return _tool_result("namedays", str(exc) or "Nie udało się odczytać imienin.")
+
+
 def _convert(value: float, frm: str, to: str) -> dict[str, Any]:
     try:
         data = convert_units(value, frm, to)
@@ -155,7 +169,7 @@ def try_tool_answer(message: str) -> dict[str, Any] | None:
         return _holidays(year)
 
     if _NAMEDAY_RE.match(text):
-        return _holidays()
+        return _namedays()
 
     match = _CONVERT_RE.match(text) or _CONVERT_ARROW_RE.match(text)
     if match:

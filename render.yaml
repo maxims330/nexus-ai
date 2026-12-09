@@ -47,3 +47,13 @@ services:
         value: "30"
       - key: NEXUS_TRUST_PROXY
         value: "true"
+      # Ghost Hand: workspace is the deployed repo root (Render checkout).
+      # Publish to GitHub still needs NEXUS_GITHUB_TOKEN in the Dashboard.
+      - key: NEXUS_GHOST_WORKSPACE
+        value: .
+      - key: NEXUS_GITHUB_REPOSITORY
+        value: maxims330/nexus-ai
+      - key: NEXUS_GITHUB_TOKEN
+        sync: false
+      - key: NEXUS_DEV_STATE_DIR
+        value: /tmp/nexus-dev-state

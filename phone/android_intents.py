@@ -15,6 +15,13 @@ _TIMER_RE = re.compile(
 _TIMER_HOURS_RE = re.compile(
     r"(?i)\b(?P<n>\d{1,2})\s*(?:godz(?:in(?:y|ę|e)?)?|h)\b"
 )
+# Relative delay: "za 10 minut" / "za 2 godziny" — must not be parsed as clock hour.
+_RELATIVE_DELAY_RE = re.compile(
+    r"(?i)\bza\s+(?P<n>\d{1,3})\s*(?P<unit>min(?:ut(?:y|ę|e)?)?|m|godz(?:in(?:y|ę|e)?)?|h)\b"
+)
+_RELATIVE_ONE_RE = re.compile(
+    r"(?i)\bza\s+(?P<unit>minut[eęa]?|godzin[eęa]?)\b"
+)
 
 _ALARM_DATE_RE = re.compile(
     r"(?i)\b(?:jutro|dzisiaj|dziś|dzis|pojutrze|today|tomorrow|"
@@ -44,26 +51,67 @@ def _is_android() -> bool:
         return False
 
 
+_ALARM_COMMAND_RE = re.compile(
+    r"(?i)^\s*(?:"
+    r"przypomnij(?:\s+mi)?\b|"
+    r"ustaw\s+alarm\b|"
+    r"budzik\b|"
+    r"przypomnienie\b|"
+    r"alarm\b"
+    r")"
+)
+
+
+def _is_remind_verb(text: str) -> bool:
+    """True for command-shaped reminders — not narrative mentions of 'alarm'."""
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    return bool(_ALARM_COMMAND_RE.match(raw))
+
+
+def _relative_delay_seconds(text: str) -> Optional[int]:
+    """Parse „za N minut/godzin” / „za godzinę” into seconds, else None."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    match = _RELATIVE_DELAY_RE.search(raw)
+    if match:
+        count = int(match.group("n"))
+        unit = match.group("unit").casefold()
+        if unit.startswith("godz") or unit == "h":
+            return count * 3600
+        return count * 60
+    match = _RELATIVE_ONE_RE.search(raw)
+    if match:
+        unit = match.group("unit").casefold()
+        if unit.startswith("godzin"):
+            return 3600
+        return 60
+    return None
+
+
 def has_unsupported_alarm_date(text: str) -> bool:
     """True when a time-only Android alarm request also specifies a calendar date/day."""
     raw = (text or "").strip()
     if not raw:
         return False
-    lower = raw.casefold()
-    if not any(token in lower for token in ("przypomnij", "alarm", "budzik", "przypomnienie")):
+    if not _is_remind_verb(raw):
         return False
     return bool(_ALARM_DATE_RE.search(raw))
 
 
 def parse_alarm_message(text: str) -> Optional[tuple[int, int, str]]:
-    """Return (hour, minute, label) or None; date-qualified alarms are not time-only."""
+    """Return (hour, minute, label) or None; date/relative delays are not clock alarms."""
     raw = (text or "").strip()
     if not raw:
         return None
-    lower = raw.casefold()
-    if not any(token in lower for token in ("przypomnij", "alarm", "budzik", "przypomnienie")):
+    if not _is_remind_verb(raw):
         return None
     if has_unsupported_alarm_date(raw):
+        return None
+    # „za 10 minut” must become a timer, not an alarm at 10:00.
+    if _relative_delay_seconds(raw) is not None:
         return None
     match = _TIME_RE.search(raw)
     if not match:
@@ -84,15 +132,36 @@ def parse_alarm_message(text: str) -> Optional[tuple[int, int, str]]:
 
 
 def parse_timer_message(text: str) -> Optional[tuple[int, str]]:
-    """Return (seconds, label) or None."""
+    """Return (seconds, label) or None.
+
+    Accepts explicit minutnik/timer phrasing and remind/alarm phrases with a
+    relative delay („przypomnij mi za 10 minut”, „alarm za 2 godziny”).
+    """
     raw = (text or "").strip()
     if not raw:
         return None
     lower = raw.casefold()
-    if not any(token in lower for token in ("minutnik", "timer", "odlicz", "stoper")):
-        # Also accept "za 10 minut" style when prefixed with remind verbs? keep strict.
-        if not re.search(r"(?i)^\s*(?:ustaw\s+)?(?:minutnik|timer)\b", raw):
+    explicit_timer = any(token in lower for token in ("minutnik", "timer", "odlicz", "stoper"))
+    if not explicit_timer and not re.search(r"(?i)^\s*(?:ustaw\s+)?(?:minutnik|timer)\b", raw):
+        if not _is_remind_verb(raw):
             return None
+        seconds = _relative_delay_seconds(raw)
+        if seconds is None or seconds <= 0:
+            return None
+        label = raw
+        for pattern in (
+            r"(?i)^\s*przypomnij\s+mi\s+",
+            r"(?i)^\s*przypomnij\s+",
+            r"(?i)^\s*ustaw\s+alarm\s+",
+            r"(?i)^\s*alarm\s+",
+            r"(?i)^\s*budzik\s+",
+            r"(?i)^\s*przypomnienie\s+",
+            r"(?i)\bza\s+\d{1,3}\s*(?:min(?:ut(?:y|ę|e)?)?|m|godz(?:in(?:y|ę|e)?)?|h)\b",
+            r"(?i)\bza\s+(?:minut[eęa]?|godzin[eęa]?)\b",
+        ):
+            label = re.sub(pattern, "", label).strip(" ,.-")
+        return seconds, label or "NEXUS"
+
     minutes = 0
     hours = 0
     m = _TIMER_RE.search(raw)
@@ -155,15 +224,20 @@ def set_timer(seconds: int, message: str = "NEXUS") -> IntentResult:
     if seconds <= 0:
         return IntentResult(ok=False, kind="timer", message="Podaj czas minutnika > 0.")
     if not _is_android():
-        mins = max(1, int(round(seconds / 60.0)))
+        if seconds < 60:
+            duration = "{} s".format(seconds)
+        elif seconds % 60 == 0:
+            duration = "{} min".format(seconds // 60)
+        else:
+            duration = "{} min {} s".format(seconds // 60, seconds % 60)
         return IntentResult(
             ok=True,
             kind="timer",
             platform="desktop",
             message=(
                 "Desktop: nie uruchamiam minutnika systemowego. "
-                "Na Androidzie ustawiłbym {} min („{}”)."
-            ).format(mins, message),
+                "Na Androidzie ustawiłbym {} („{}”)."
+            ).format(duration, message),
         )
     try:
         from jnius import autoclass

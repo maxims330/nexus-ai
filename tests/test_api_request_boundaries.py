@@ -104,17 +104,28 @@ class RequestBoundaryTests(unittest.TestCase):
         app.settings = {"api_url": url, "api_key": "secret-test-key",
                         "streaming_enabled": True}
         app._cancel_event = SimpleNamespace(is_set=lambda: False)
+        app._request_generation = 1
+        app._request_stale = lambda generation: int(generation) != int(
+            getattr(app, "_request_generation", 0) or 0
+        )
         app._last_provenance = ""
         app.chat_screen = SimpleNamespace(status_text="")
         app._chat_payload = lambda message: {"message": message}
         app._auth_headers = lambda: _auth_headers_for_url(
             url, "secret-test-key", accept="text/event-stream"
         )
-        app._show_reply = lambda _answer: None
-        app._show_error = lambda _error: None
+        app._show_reply = lambda _answer, generation=None: None
+        app._show_error = lambda _error, generation=None: None
         app._request_stream = MethodType(request_stream, app)
         app._request_blocking = MethodType(request_blocking, app)
         app._request_reply = MethodType(request_reply, app)
+        # Extracted _request_reply may call _request_stream(..., generation=).
+        orig_stream = app._request_stream
+
+        def stream_with_optional_generation(base, payload, headers, generation=None):
+            return orig_stream(base, payload, headers)
+
+        app._request_stream = stream_with_optional_generation
         return app
 
     def test_public_http_chat_is_rejected_before_any_request(self):

@@ -14,7 +14,7 @@ _NAMEDAYS: dict[tuple[int, int], tuple[str, ...]] = {
     (3, 19): ("Józef", "Bogdan"),
     (4, 1): ("Grażyna", "Irena"),
     (5, 3): ("Maria", "Aleksander"),
-    (5, 18): ("Eric", "Aleksandra"),
+    (5, 18): ("Eryk", "Aleksandra"),
     (6, 1): ("Jakub", "Konrad"),
     (6, 24): ("Jan", "Danuta"),
     (7, 15): ("Henryk", "Włodzimierz"),
@@ -113,6 +113,21 @@ def build_holidays_payload(year: int | None = None) -> dict[str, Any]:
         ),
         "source": "computed+bundled",
     }
+
+
+def format_namedays_reply(payload: dict[str, Any]) -> str:
+    """Short reply for „imieniny” — names only, no full holiday dump."""
+    namedays = payload.get("namedays_today") or {}
+    names = namedays.get("names") or []
+    day = namedays.get("date") or date.today().isoformat()
+    if names:
+        return "Imieniny dziś ({}): {}.\n(Kalendarz lokalny — skrócona próbka.)".format(
+            day, ", ".join(names)
+        )
+    return (
+        "Imieniny dziś ({}): brak w lokalnej tabeli próbek "
+        "(kalendarz skrócony — nie obejmuje wszystkich dat)."
+    ).format(day)
 
 
 def format_holidays_reply(payload: dict[str, Any]) -> str:

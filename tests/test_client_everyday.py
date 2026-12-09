@@ -46,6 +46,15 @@ class AndroidIntentParseTests(unittest.TestCase):
         timer = parse_timer_message("minutnik 10 minut")
         self.assertEqual(timer[0], 600)
 
+    def test_narrative_alarm_mentions_do_not_open_alarm_clock(self):
+        for phrase in (
+            "opowiedz o alarmie o 5",
+            "jaki error przy ustawianiu alarmu o 9?",
+            "nie działa budzik o 7:00",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(parse_alarm_message(phrase))
+
     def test_date_qualified_alarms_are_rejected_instead_of_set_for_nearest_time(self):
         for phrase in (
             "przypomnij mi jutro o 8",
@@ -57,6 +66,21 @@ class AndroidIntentParseTests(unittest.TestCase):
                 self.assertTrue(has_unsupported_alarm_date(phrase))
                 self.assertIsNone(parse_alarm_message(phrase))
 
+    def test_relative_reminders_become_timers_not_clock_alarms(self):
+        cases = (
+            ("przypomnij mi za 10 minut", 600),
+            ("przypomnij mi za 2 godziny", 7200),
+            ("alarm za 15 minut", 900),
+            ("przypomnij za 5 min", 300),
+            ("przypomnij mi za godzinę", 3600),
+        )
+        for phrase, seconds in cases:
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(parse_alarm_message(phrase))
+                timer = parse_timer_message(phrase)
+                self.assertIsNotNone(timer)
+                self.assertEqual(timer[0], seconds)
+
     def test_desktop_fallback_messages(self):
         alarm = set_alarm(7, 30, "wstań")
         self.assertTrue(alarm.ok)
@@ -65,6 +89,10 @@ class AndroidIntentParseTests(unittest.TestCase):
         timer = set_timer(120, "herbata")
         self.assertTrue(timer.ok)
         self.assertEqual(timer.platform, "desktop")
+        self.assertIn("2 min", timer.message)
+        short = set_timer(30, "krótki")
+        self.assertIn("30 s", short.message)
+        self.assertNotIn("1 min", short.message)
 
 
 class ClientCommandTests(unittest.TestCase):
@@ -96,11 +124,19 @@ class ClientCommandTests(unittest.TestCase):
             timer = try_client_command("minutnik 5 minut", store)
             self.assertEqual(timer["local_kind"], "timer")
 
+    def test_relative_reminder_command_uses_timer_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = NotesStore(Path(tmp) / "notes.json")
+            result = try_client_command("przypomnij mi za 10 minut", store)
+            self.assertEqual(result["local_kind"], "timer")
+            self.assertNotIn("10:00", result["answer"])
+            self.assertIn("10 min", result["answer"])
+
 
 class PhoneSourceEverydayGuards(unittest.TestCase):
     def test_main_wires_everyday_features(self):
         text = (PHONE / "main.py").read_text(encoding="utf-8")
-        self.assertIn('__version__ = "0.4.0"', text)
+        self.assertIn('__version__ = "0.4.3"', text)
         self.assertIn("try_client_command", text)
         self.assertIn("NotesStore", text)
         self.assertIn("QUICK_CHIPS", text)

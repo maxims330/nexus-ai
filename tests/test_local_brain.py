@@ -52,9 +52,9 @@ class LocalBrainUnitTests(unittest.TestCase):
         self.assertIsNotNone(quota)
         self.assertIn("429", quota["answer"])
 
-        diag = try_local_answer("nexus diag", app_version="0.4.0")
+        diag = try_local_answer("nexus diag", app_version="0.4.3")
         self.assertIsNotNone(diag)
-        self.assertIn("0.4.0", diag["answer"])
+        self.assertIn("0.4.3", diag["answer"])
 
         unique = try_local_answer("co jest unikalne")
         self.assertIsNotNone(unique)

@@ -22,6 +22,7 @@ from nexus_dev.errors import WorkspaceViolation
 
 # Katalogi, w których silnik może tworzyć i modyfikować pliki.
 ALLOWED_PREFIXES: tuple[str, ...] = (
+    "phone/",
     "nexus_ui/",
     "nexus_core/",
     "nexus_ghost/",

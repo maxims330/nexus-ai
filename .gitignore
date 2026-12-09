@@ -24,6 +24,10 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 
+# Local NEXUS DEV / agent scratch (approval/rollback DBs from tests)
+scripts/reports/
+*.db
+
 # IDE / OS
 .idea/
 .vscode/

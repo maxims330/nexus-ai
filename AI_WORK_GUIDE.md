@@ -13,7 +13,7 @@ NEXUS AI to polski asystent na Androida (Kivy) + backend FastAPI z silnikiem **N
 - **Silnik** (`nexus_core/`): Orchestracja darmowych modeli (Groq, Cloudflare, opcjonalnie OpenRouter), hedged/precise, cooldown, cache.
 - **NEXUS DEV / Ghost Hand foundation** (`nexus_dev/`): Bezpieczne snapshoty projektu, diagnostyka, repair/rollback, sandbox (ograniczony), test isolation. **Nie jest pełnym autonomicznym Ghost Hand.**
 
-Wersja na tej linii: **0.4.0**.
+Wersja na tej linii: **0.4.3**.
 
 ## 2. Struktura katalogów i najważniejsze pliki
 
@@ -126,7 +126,7 @@ Dla zmian w phone: sprawdź `scripts/sync_phone_zip.py` i ewentualnie build-apk 
 ## 11. Znane problemy i ograniczenia
 
 - Emulator nie jest bootowany w standardowym CI → full UI smoke **PARTIALLY TESTED**.
-- Ghost Hand live execution **BLOCKED**.
+- Ghost Hand: code restored; enable with `NEXUS_GHOST_WORKSPACE` (+ optional GitHub token for publish).
 - Buildozer + najnowsze SDK może mieć problemy z build-tools (workaround w workflow).
 - Free tier quota / cooldown — runtime behavior.
 - Nie modyfikuj `main` bezpośrednio. Nie scalaj PR bez zielonych checków i zgody.
@@ -143,8 +143,12 @@ Dla zmian w phone: sprawdź `scripts/sync_phone_zip.py` i ewentualnie build-apk 
 | Notes / todos / alarms / chips / share | IMPLEMENTED + TESTED (PR #71) |
 | Notes data protection + provider diagnostics | IMPLEMENTED (PR #72) |
 | Safe project snapshots + /dev diagnostics | IMPLEMENTED + TESTED (PR #73) |
-| Full Ghost Hand autonomous repair | BLOCKED |
+| Ghost Hand (plan→confirm→worktree; publish optional) | IMPLEMENTED (needs NEXUS_GHOST_WORKSPACE) |
 | Live Render sandbox execution | BLOCKED |
+| Host subprocess as “isolated” `/dev/tests` | FIXED fail-closed (0.4.3 audit) — registration rejected |
+| `/dev` without `NEXUS_DEV_API_KEY` | FIXED fail-closed (404) |
+| Ghost Hand `preferred_model` TypeError | FIXED (`quality=fast`) |
+| Full autonomous repair + Render Sandboxes | BLOCKED |
 | Emulator full UI smoke in CI | PARTIALLY TESTED / NOT IMPLEMENTED (brak boot w standard CI) |
 | APK build | IMPLEMENTED (workflow) |
 

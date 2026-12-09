@@ -90,6 +90,9 @@ class NexusDevWorkspaceSnapshotTests(unittest.TestCase):
                 work.remove()
 
     def test_dev_status_reports_test_execution_as_blocked_without_runner(self):
+        from nexus_dev.test_engine import clear_isolated_runner
+
+        clear_isolated_runner()
         with tempfile.TemporaryDirectory() as root:
             project = Path(root) / "project"
             project.mkdir()
@@ -101,6 +104,9 @@ class NexusDevWorkspaceSnapshotTests(unittest.TestCase):
             self.assertTrue(status["repair_capabilities"]["workspace_changes_require_approval"])
 
     def test_test_execution_remains_blocked_without_a_real_runner(self):
+        from nexus_dev.test_engine import clear_isolated_runner
+
+        clear_isolated_runner()
         with tempfile.TemporaryDirectory() as root:
             status = TestEngine(Path(root)).isolation_status()
             self.assertFalse(status["available"])

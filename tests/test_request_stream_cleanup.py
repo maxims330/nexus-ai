@@ -65,13 +65,17 @@ class StreamResponseCleanupTests(unittest.TestCase):
         exec(compile(ast.Module(body=[METHOD], type_ignores=[]), "phone/main.py", "exec"), namespace)
         harness = SimpleNamespace(
             _stream_response=None,
+            _request_generation=1,
             _cancel_event=SimpleNamespace(is_set=lambda: False),
             chat_screen=SimpleNamespace(status_text=""),
             settings={"show_provenance": False},
             _last_provenance="",
-            _begin_stream_bubble=lambda: None,
-            _append_stream_delta=lambda _chunk: None,
-            _replace_stream_bubble=lambda _text: None,
+            _begin_stream_bubble=lambda generation=None: None,
+            _append_stream_delta=lambda _chunk, generation=None: None,
+            _replace_stream_bubble=lambda _text, generation=None: None,
+        )
+        harness._request_stale = lambda generation: int(generation) != int(
+            getattr(harness, "_request_generation", 0) or 0
         )
         return response, namespace["_request_stream"], harness
 

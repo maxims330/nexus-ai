@@ -25,9 +25,18 @@ SECRET_PATTERNS = [
 ]
 
 PLACEHOLDER_PATTERNS = [
-    re.compile(r"(?i)(TODO|FIXME|XXX|placeholder|not implemented|pass\s*#\s*todo)"),
+    # Uppercase TODO/FIXME/XXX only — lowercase "todo" keys/commands are real features.
+    re.compile(r"\bFIXME\b|\bXXX\b|\bTODO\b"),
+    re.compile(r"(?i)\bplaceholder\b|\bnot implemented\b|pass\s*#\s*todo"),
     re.compile(r"raise NotImplementedError"),
 ]
+
+# Docs/status files legitimately say NOT IMPLEMENTED / BLOCKED; skip placeholder noise there.
+_PLACEHOLDER_SKIP_SUFFIXES = (".md",)
+_PLACEHOLDER_SKIP_NAMES = {
+    "scripts/ai_audit_changes.py",
+    "scripts/generate_ai_repo_status.py",
+}
 
 BARE_EXCEPT = re.compile(r"except\s*:")
 
@@ -80,15 +89,23 @@ def main() -> int:
                         "issue": "Possible secret detected",
                         "suggestion": "Remove secret; use GitHub Secrets or env vars.",
                     })
-            for pat in PLACEHOLDER_PATTERNS:
-                if pat.search(content) and "test" not in (current_file or "").lower():
-                    findings.append({
-                        "file": current_file or "?",
-                        "line": line_no,
-                        "severity": "MEDIUM",
-                        "issue": "Placeholder or NotImplemented found",
-                        "suggestion": "Implement or clearly mark as NOT IMPLEMENTED / BLOCKED.",
-                    })
+            path = current_file or ""
+            skip_placeholder = (
+                "test" in path.lower()
+                or path.endswith(_PLACEHOLDER_SKIP_SUFFIXES)
+                or path.replace("\\", "/") in _PLACEHOLDER_SKIP_NAMES
+            )
+            if not skip_placeholder:
+                for pat in PLACEHOLDER_PATTERNS:
+                    if pat.search(content):
+                        findings.append({
+                            "file": path or "?",
+                            "line": line_no,
+                            "severity": "MEDIUM",
+                            "issue": "Placeholder or NotImplemented found",
+                            "suggestion": "Implement or clearly mark as NOT IMPLEMENTED / BLOCKED.",
+                        })
+                        break
             if BARE_EXCEPT.search(content):
                 findings.append({
                     "file": current_file or "?",

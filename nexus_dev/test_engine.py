@@ -169,6 +169,23 @@ _isolated_runner: Optional["IsolatedRunner"] = None
 _runner_lock = threading.Lock()
 
 
+# Mechanizmy, które NIGDY nie mogą być uznane za izolację bezpieczeństwa.
+# cwd+env / zwykły subprocess to ten sam użytkownik, FS i sieć co backend.
+_FORBIDDEN_ISOLATION_MECHANISMS = frozenset(
+    {
+        "workspace-subprocess",
+        "subprocess",
+        "cwd",
+        "cwd-env",
+        "host",
+        "none",
+        "local",
+        "tempdir",
+        "env-scrub",
+    }
+)
+
+
 def register_isolated_runner(runner: "IsolatedRunner") -> None:
     """Zarejestruj runner wykonujący testy w rzeczywistej izolacji.
 
@@ -194,6 +211,12 @@ def register_isolated_runner(runner: "IsolatedRunner") -> None:
         raise ValueError(
             "Runner izolacji musi jawnie deklarować executes_isolated = True; "
             "sam obiekt z metodą run() nie jest dowodem izolacji"
+        )
+    # Odrzuć znane atrapy izolacji (cwd + scrub env / host subprocess).
+    if mechanism.lower() in _FORBIDDEN_ISOLATION_MECHANISMS:
+        raise ValueError(
+            "Mechanizm {!r} nie jest izolacją bezpieczeństwa — rejestracja odrzucona "
+            "(wymagany kontener/sandbox systemowy z odciętą siecią).".format(mechanism)
         )
     with _runner_lock:
         global _isolated_runner
