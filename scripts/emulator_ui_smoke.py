@@ -394,6 +394,43 @@ def write_smoke_inbox(value):
     print("DIAG run-as inbox:", out.strip()[:300])
 
 
+def read_private_app_file(name):
+    """Read one known app-private JSON file from either supported APP_DIR path."""
+    if name not in ("notes_todos.json", "conversations.json"):
+        raise ValueError("Unexpected private file name")
+    script = (
+        "for f in files/{0} files/app/{0}; do "
+        "if [ -f \"$f\" ]; then echo ---$f; cat \"$f\"; fi; done"
+    ).format(name)
+    return run_as_script(script, check=False)
+
+
+def assert_private_app_file_contains(name, marker):
+    content = read_private_app_file(name)
+    if marker not in content:
+        raise AssertionError(
+            "Expected {!r} in app-private {}. Output: {}".format(
+                marker, name, content[-1200:]
+            )
+        )
+    print("PASS: {} contains {!r}".format(name, marker))
+
+
+def corrupt_notes_store_for_recovery_test():
+    """Corrupt only the CI emulator's private notes file to exercise recovery."""
+    script = (
+        "found=0; "
+        "for f in files/notes_todos.json files/app/notes_todos.json; do "
+        "if [ -f \"$f\" ]; then printf '{broken json' > \"$f\"; "
+        "echo \"$f\"; found=1; fi; done; "
+        "test \"$found\" -eq 1"
+    )
+    out = run_as_script(script, check=False)
+    if "notes_todos.json" not in out:
+        raise AssertionError("Could not locate app-private notes store to corrupt: {}".format(out))
+    print("PASS: CI-only notes corruption fixture installed")
+
+
 def assert_no_traceback_and_alive():
     """Hard gates: process up, no Python Traceback / FATAL in logcat."""
     assert_app_foreground()
@@ -474,6 +511,28 @@ def main():
     wait_marker("NEXUS_REMOTE_REPLY_COMPLETE", timeout=120, contains="test_token=True")
     assert_no_traceback_and_alive()
 
+    # Real on-device note/todo commands must persist to app-private storage.
+    for command, marker in (
+        ("zanotuj NEXUS_EMULATOR_NOTE_OK", "NEXUS_EMULATOR_NOTE_OK"),
+        ("dodaj do listy NEXUS_EMULATOR_TODO_OK", "NEXUS_EMULATOR_TODO_OK"),
+    ):
+        before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
+        before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+        type_and_submit(command)
+        wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
+        wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+        assert_private_app_file_contains("notes_todos.json", marker)
+        assert_no_traceback_and_alive()
+
+    # Date-qualified alarms must be refused rather than silently set for today.
+    before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
+    before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+    type_and_submit("przypomnij mi jutro o 8")
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
+    wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+    assert_private_app_file_contains("conversations.json", "Nie ustawiłem alarmu")
+    assert_no_traceback_and_alive()
+
     # History / notes / settings navigation (4-button header) and return to chat.
     hide_keyboard()
     header = header_button_points()
@@ -518,6 +577,35 @@ def main():
     arm_smoke_flag()
     assert_no_traceback_and_alive()
     print("PASS: cold process restart")
+
+    # Reload a deliberately corrupt notes file. A note command must return a
+    # recovery reply, preserve the original bytes, and leave ordinary chat alive.
+    corrupt_notes_store_for_recovery_test()
+    before = count("NEXUS_UI_READY screen=chat")
+    adb("shell", "am", "force-stop", PACKAGE)
+    time.sleep(2)
+    adb("shell", "am", "start", "-n", COMPONENT)
+    wait_new_marker("NEXUS_UI_READY screen=chat", before, timeout=90)
+    arm_smoke_flag()
+
+    before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
+    before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+    type_and_submit("zanotuj NEXUS_CORRUPT_STORE_SHOULD_NOT_OVERWRITE")
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
+    wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+    assert_private_app_file_contains("conversations.json", "Zapis zablokowany")
+    notes_data = read_private_app_file("notes_todos.json")
+    if "broken json" not in notes_data or "NEXUS_CORRUPT_STORE_SHOULD_NOT_OVERWRITE" in notes_data:
+        raise AssertionError("Corrupt notes file was changed or overwritten: {}".format(notes_data[-1200:]))
+    assert_no_traceback_and_alive()
+
+    # A corrupt notes store must not block unrelated local chat commands.
+    before_dispatch = count("NEXUS_MESSAGE_DISPATCHED")
+    before_local = count("NEXUS_LOCAL_REPLY_COMPLETE")
+    type_and_submit("help")
+    wait_new_marker("NEXUS_MESSAGE_DISPATCHED", before_dispatch, timeout=25)
+    wait_new_marker("NEXUS_LOCAL_REPLY_COMPLETE", before_local, timeout=30)
+    assert_no_traceback_and_alive()
 
     print("NEXUS_EMULATOR_INTERACTION_SUITE_OK")
 

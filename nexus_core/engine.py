@@ -264,9 +264,12 @@ class NexusCore:
         cooldown_seconds: int = _DEFAULT_COOLDOWN_SECONDS,
         hedge_delay_seconds: float = 1.2,
         cache_ttl_seconds: int = 90,
+        config_warnings: Optional[List[Dict[str, str]]] = None,
     ) -> None:
         self.providers = list(providers)
         self.judge_provider = judge_provider
+        # Secret-free diagnostics for skipped environment entries.
+        self.config_warnings = list(config_warnings or [])
         if max_tokens < 256 or max_tokens > 8192:
             raise ValueError("max_tokens must be between 256 and 8192")
         self.max_tokens = max_tokens
@@ -321,18 +324,27 @@ class NexusCore:
             raise ValueError("NEXUS_FREE_MODELS must be a JSON list")
 
         providers: List[ProviderConfig] = []
-        for item in entries:
+        config_warnings: List[Dict[str, str]] = []
+        for index, item in enumerate(entries):
             if not isinstance(item, dict):
+                config_warnings.append({"provider": "entry-{}".format(index), "reason": "entry must be an object"})
                 continue
+            raw_name = item.get("name", "")
+            provider_label = str(raw_name)[:64] if raw_name else "entry-{}".format(index)
             key_name = item.get("api_key_env", "")
             if not isinstance(key_name, str) or not key_name.strip():
+                config_warnings.append({"provider": provider_label, "reason": "api_key_env is missing"})
                 continue
             raw_timeout = item.get("timeout_seconds", 25)
             if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, int):
+                config_warnings.append({"provider": provider_label, "reason": "timeout_seconds must be an integer"})
                 continue
             api_key = os.environ.get(key_name.strip(), "")
             if not isinstance(api_key, str):
                 api_key = ""
+            if not api_key:
+                config_warnings.append({"provider": provider_label, "reason": "configured API key environment variable is empty"})
+                continue
             candidate = ProviderConfig(
                 name=str(item.get("name", "")),
                 base_url=str(item.get("base_url", "")).strip().rstrip("/"),
@@ -343,9 +355,9 @@ class NexusCore:
             )
             try:
                 candidate.validate()
-            except ValueError:
-                # Soft-skip: keep Groq (etc.) alive when Cloudflare account ID
-                # is still YOUR_ACCOUNT_ID or a key env is empty.
+            except ValueError as exc:
+                # Keep healthy providers available, but make skipped entries observable.
+                config_warnings.append({"provider": provider_label, "reason": str(exc)[:180]})
                 continue
             providers.append(candidate)
 
@@ -381,6 +393,7 @@ class NexusCore:
             cache_ttl_seconds=_env_int(
                 "NEXUS_ANSWER_CACHE_TTL_SECONDS", 90, minimum=0, maximum=3600
             ),
+            config_warnings=config_warnings,
         )
 
     def _provider_sort_key(self, provider: ProviderConfig) -> tuple:
