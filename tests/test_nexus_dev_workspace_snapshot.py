@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from nexus_dev.errors import WorkspaceViolation
 from nexus_dev.sandbox import ControlledWorkspace
+from nexus_dev.test_engine import TestEngine
 
 
 class NexusDevWorkspaceSnapshotTests(unittest.TestCase):
@@ -81,6 +82,13 @@ class NexusDevWorkspaceSnapshotTests(unittest.TestCase):
                 self.assertFalse((work.root / "linked.txt").exists())
             finally:
                 work.remove()
+
+    def test_test_execution_remains_blocked_without_a_real_runner(self):
+        with tempfile.TemporaryDirectory() as root:
+            status = TestEngine(Path(root)).isolation_status()
+            self.assertFalse(status["available"])
+            self.assertEqual(status["mechanism"], "none")
+            self.assertIn("runnera izolacji", status["reason"])
 
     def test_project_copy_enforces_file_count_limit_and_cleans_up(self):
         with tempfile.TemporaryDirectory() as root:
