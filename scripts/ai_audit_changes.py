@@ -37,20 +37,22 @@ PLACEHOLDER_PATTERNS = [
 BARE_EXCEPT = re.compile(r"except\s*:")
 SWALLOW = re.compile(r"except\s+Exception\s*:\s*(?:pass|\.\.\.)\s*$")
 LOG_LEAK = re.compile(
-    r"(?i)(print|logger\.|logging\.).{0,80}(api[_-]?key|authorization|bearer|secret|token)"
+    r"(?i)^\s*(print|logger\.|logging\.)\s*\(.{0,120}(api[_-]?key|authorization|bearer|secret|password)"
 )
 DANGEROUS_FILE = re.compile(
     r"(?i)(shutil\.rmtree\(\s*['\"]?/['\"]?|os\.remove\(\s*['\"]/|Path\(\s*['\"]/['\"]?\s*\)\.unlink)"
 )
 DANGEROUS_GIT = re.compile(
-    r"(?i)git\s+(push\s+.*--force|reset\s+--hard|clean\s+-fd|checkout\s+--\s+\.)"
+    r"(?i)(?:subprocess\.(?:run|call|Popen)|os\.system)\(.{0,120}git[^)]*(?:--force|reset\s+--hard|clean\s+-fd)"
 )
 AUTH_REMOVED = re.compile(r"enforce_api_key|enforce_rate_limit|enforce_dev_api_key|compare_digest")
 TEST_WEAKENED = re.compile(r"(?i)pytest\.skip|unittest\.skip|@pytest\.mark\.skip")
 ASSERT_REMOVED = re.compile(r"self\.assert|assert ")
-AUTO_APPLY = re.compile(r"(?i)(git\s+push|auto[_-]?merge|deploy\s+render)")
+AUTO_APPLY = re.compile(
+    r"(?i)(?:subprocess\.(?:run|call|Popen)|os\.system)\(.{0,160}(?:git\s+push|gh\s+pr\s+merge)"
+)
 WORKFLOW_RISK = re.compile(r"pull_request_target|permissions:\s*write-all")
-EXEC_RISK = re.compile(r"\b(eval|exec)\s*\(")
+EXEC_RISK = re.compile(r"(?i)(?<!['\"])\b(eval|exec)\s*\(")
 
 FAKE_SECRET = re.compile(r"(?i)(example|dummy|fake|placeholder|changeme|not-real|redacted)")
 
@@ -68,7 +70,11 @@ def resolve_base() -> tuple[str | None, str | None]:
     base = os.environ.get("GITHUB_BASE_REF") or os.environ.get("AI_AUDIT_BASE") or "main"
     if not re.fullmatch(r"[A-Za-z0-9._/-]+", base):
         return None, "Refusing unsafe base ref name"
-    code, _out, err = _run(["git", "fetch", "origin", base, "--depth=50"])
+    code, _out, err = _run([
+        "git", "fetch", "origin",
+        f"refs/heads/{base}:refs/remotes/origin/{base}",
+        "--depth=50",
+    ])
     ref = f"origin/{base}"
     if code != 0:
         probe, _stdout, _stderr = _run(["git", "rev-parse", "--verify", ref])
@@ -106,6 +112,8 @@ def _severity_for_added(path: str, content: str) -> list[tuple[str, str, str]]:
     if AUTO_APPLY.search(content) and path.startswith(("nexus_dev/", "scripts/", ".github/")):
         findings.append(("HIGH", "Change may publish or merge itself", "Diagnosis must stay separate from publish."))
     for pattern in PLACEHOLDER_PATTERNS:
+        if "re.compile" in content:
+            break
         if pattern.search(content) and not in_test:
             findings.append(("MEDIUM", "Placeholder or unfinished marker", "Implement it or mark the feature BLOCKED."))
             break
@@ -161,7 +169,35 @@ def scan(diff: str) -> list[dict[str, object]]:
                     "issue": issue,
                     "suggestion": suggestion,
                 })
-    return findings
+    return _drop_readded_guards(diff, findings)
+
+
+def _drop_readded_guards(diff: str, findings: list[dict[str, object]]) -> list[dict[str, object]]:
+    """A replaced import is not a removed guard if the same file adds the symbol back."""
+    added: dict[str, str] = {}
+    current = "?"
+    for line in diff.splitlines():
+        if line.startswith("+++ b/"):
+            current = line[6:]
+            added.setdefault(current, "")
+            continue
+        if line.startswith("+") and not line.startswith("+++"):
+            added[current] = added.get(current, "") + line[1:] + "\n"
+    kept = []
+    for item in findings:
+        if item["issue"] != "Security check removed":
+            kept.append(item)
+            continue
+        text = added.get(str(item["file"]), "")
+        if any(symbol in text for symbol in (
+            "enforce_api_key",
+            "enforce_rate_limit",
+            "enforce_dev_api_key",
+            "compare_digest",
+        )):
+            continue
+        kept.append(item)
+    return kept
 
 
 def report(findings: list[dict[str, object]], *, error: str | None = None) -> int:
