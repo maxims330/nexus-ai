@@ -30,7 +30,7 @@ SECRET_PATTERNS = [
 
 PLACEHOLDER_PATTERNS = [
     re.compile(r"(?i)\b(TODO|FIXME|XXX)\b"),
-    re.compile(r"(?i)not implemented|placeholder"),
+    re.compile(r"(?i)\b(?:not implemented|placeholder)\b"),
     re.compile(r"raise NotImplementedError"),
 ]
 
@@ -115,7 +115,7 @@ def _severity_for_added(path: str, content: str) -> list[tuple[str, str, str]]:
         if "re.compile" in content:
             break
         if pattern.search(content) and not in_test:
-            findings.append(("MEDIUM", "Placeholder or unfinished marker", "Implement it or mark the feature BLOCKED."))
+            findings.append(("MEDIUM", "Unfinished marker", "Finish the function or mark the feature BLOCKED."))
             break
     if path.endswith(("requirements.txt", "requirements-dev.txt", "buildozer.spec", "render.yaml")):
         findings.append(("MEDIUM", "Dependency or deploy config changed", "Review the pin and confirm it is not a production deploy."))

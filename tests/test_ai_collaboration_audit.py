@@ -52,7 +52,7 @@ class AuditScanTests(unittest.TestCase):
 +def later():  # TODO implement
 """
         findings = AUDIT.scan(diff)
-        self.assertTrue(any(item["severity"] == "MEDIUM" for item in findings))
+        self.assertTrue(any(item["issue"] == "Unfinished marker" for item in findings))
         self.assertEqual(AUDIT.report(findings), 0)
 
     def test_missing_diff_is_not_success(self):
