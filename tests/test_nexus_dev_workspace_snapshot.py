@@ -1,82 +1,99 @@
 """Regression tests for complete, secret-free NEXUS DEV workspaces."""
 
-import pytest
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from nexus_dev.errors import WorkspaceViolation
 from nexus_dev.sandbox import ControlledWorkspace
 
 
-def test_create_temp_copies_project_context_and_existing_file_baseline(tmp_path):
-    source = tmp_path / "source"
-    (source / "backend").mkdir(parents=True)
-    (source / "tests").mkdir()
-    (source / "backend" / "app.py").write_text("VALUE = 'before'\n", encoding="utf-8")
-    (source / "tests" / "test_app.py").write_text(
-        "def test_app():\n    assert True\n", encoding="utf-8"
-    )
-    (source / "README.md").write_text("project context\n", encoding="utf-8")
+class NexusDevWorkspaceSnapshotTests(unittest.TestCase):
+    def make_source(self, root):
+        source = Path(root) / "source"
+        (source / "backend").mkdir(parents=True)
+        (source / "tests").mkdir()
+        (source / "backend" / "app.py").write_text("VALUE = 'before'\\n", encoding="utf-8")
+        (source / "tests" / "test_app.py").write_text(
+            "def test_app():\\n    assert True\\n", encoding="utf-8"
+        )
+        (source / "README.md").write_text("project context\\n", encoding="utf-8")
+        return source
 
-    work = ControlledWorkspace.create_temp(source_root=source)
-    try:
-        assert work.read_text("backend/app.py") == "VALUE = 'before'\n"
-        assert work.read_text("tests/test_app.py") is not None
-        assert work.read_text("README.md") == "project context\n"
+    def test_create_temp_copies_project_context_and_existing_file_baseline(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = self.make_source(root)
+            work = ControlledWorkspace.create_temp(source_root=source)
+            try:
+                self.assertEqual(work.read_text("backend/app.py"), "VALUE = 'before'\\n")
+                self.assertIsNotNone(work.read_text("tests/test_app.py"))
+                self.assertEqual(work.read_text("README.md"), "project context\\n")
 
-        snapshot = work.snapshot(["backend/app.py", "backend/new.py"])
-        work.write_text("backend/app.py", "VALUE = 'after'\n")
-        work.write_text("backend/new.py", "NEW = True\n")
-        work.restore(snapshot)
+                snapshot = work.snapshot(["backend/app.py", "backend/new.py"])
+                work.write_text("backend/app.py", "VALUE = 'after'\\n")
+                work.write_text("backend/new.py", "NEW = True\\n")
+                work.restore(snapshot)
 
-        assert work.read_text("backend/app.py") == "VALUE = 'before'\n"
-        assert work.read_text("backend/new.py") is None
-        assert (source / "backend" / "app.py").read_text(encoding="utf-8") == "VALUE = 'before'\n"
-    finally:
-        work.remove()
+                self.assertEqual(work.read_text("backend/app.py"), "VALUE = 'before'\\n")
+                self.assertIsNone(work.read_text("backend/new.py"))
+                self.assertEqual(
+                    (source / "backend" / "app.py").read_text(encoding="utf-8"),
+                    "VALUE = 'before'\\n",
+                )
+            finally:
+                work.remove()
+
+    def test_project_copy_excludes_credentials_and_vcs_metadata(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / "source"
+            (source / "backend").mkdir(parents=True)
+            (source / ".git").mkdir()
+            (source / "backend" / "app.py").write_text("SAFE = True\\n", encoding="utf-8")
+            (source / ".env").write_text("API_TOKEN=do-not-copy\\n", encoding="utf-8")
+            (source / ".env.production").write_text("SECRET=do-not-copy\\n", encoding="utf-8")
+            (source / ".git" / "config").write_text("[remote]\\n", encoding="utf-8")
+
+            work = ControlledWorkspace.create_temp(source_root=source)
+            try:
+                self.assertEqual(work.read_text("backend/app.py"), "SAFE = True\\n")
+                self.assertFalse((work.root / ".env").exists())
+                self.assertFalse((work.root / ".env.production").exists())
+                self.assertFalse((work.root / ".git").exists())
+            finally:
+                work.remove()
+
+    def test_project_copy_does_not_follow_symlinked_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / "source"
+            source.mkdir()
+            outside = Path(root) / "outside.txt"
+            outside.write_text("SECRET\\n", encoding="utf-8")
+            try:
+                (source / "linked.txt").symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("Środowisko nie wspiera dowiązań symbolicznych")
+
+            (source / "safe.py").write_text("SAFE = True\\n", encoding="utf-8")
+            work = ControlledWorkspace.create_temp(source_root=source)
+            try:
+                self.assertEqual(work.read_text("safe.py"), "SAFE = True\\n")
+                self.assertFalse((work.root / "linked.txt").exists())
+            finally:
+                work.remove()
+
+    def test_project_copy_enforces_file_count_limit_and_cleans_up(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / "source"
+            source.mkdir()
+            (source / "a.py").write_text("A = 1\\n", encoding="utf-8")
+            (source / "b.py").write_text("B = 2\\n", encoding="utf-8")
+            temp_workspace = Path(root) / "work"
+            with patch("nexus_dev.sandbox.tempfile.mkdtemp", return_value=str(temp_workspace)):
+                with self.assertRaisesRegex(WorkspaceViolation, "limity"):
+                    ControlledWorkspace.create_temp(source_root=source, max_files=1)
+            self.assertFalse(temp_workspace.exists())
 
 
-def test_project_copy_excludes_credentials_and_vcs_metadata(tmp_path):
-    source = tmp_path / "source"
-    (source / "backend").mkdir(parents=True)
-    (source / ".git").mkdir()
-    (source / "backend" / "app.py").write_text("SAFE = True\n", encoding="utf-8")
-    (source / ".env").write_text("API_TOKEN=do-not-copy\n", encoding="utf-8")
-    (source / ".env.production").write_text("SECRET=do-not-copy\n", encoding="utf-8")
-    (source / ".git" / "config").write_text("[remote]\n", encoding="utf-8")
-
-    work = ControlledWorkspace.create_temp(source_root=source)
-    try:
-        assert work.read_text("backend/app.py") == "SAFE = True\n"
-        assert not (work.root / ".env").exists()
-        assert not (work.root / ".env.production").exists()
-        assert not (work.root / ".git").exists()
-    finally:
-        work.remove()
-
-
-def test_project_copy_does_not_follow_symlinked_files(tmp_path):
-    source = tmp_path / "source"
-    source.mkdir()
-    outside = tmp_path / "outside.txt"
-    outside.write_text("SECRET\n", encoding="utf-8")
-    try:
-        (source / "linked.txt").symlink_to(outside)
-    except (OSError, NotImplementedError):
-        pytest.skip("Środowisko nie wspiera dowiązań symbolicznych")
-
-    (source / "safe.py").write_text("SAFE = True\n", encoding="utf-8")
-    work = ControlledWorkspace.create_temp(source_root=source)
-    try:
-        assert work.read_text("safe.py") == "SAFE = True\n"
-        assert not (work.root / "linked.txt").exists()
-    finally:
-        work.remove()
-
-
-def test_project_copy_enforces_file_count_limit_and_cleans_up(tmp_path):
-    source = tmp_path / "source"
-    source.mkdir()
-    (source / "a.py").write_text("A = 1\n", encoding="utf-8")
-    (source / "b.py").write_text("B = 2\n", encoding="utf-8")
-
-    with pytest.raises(WorkspaceViolation, match="limity"):
-        ControlledWorkspace.create_temp(source_root=source, max_files=1)
+if __name__ == "__main__":
+    unittest.main()
