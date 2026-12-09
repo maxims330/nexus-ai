@@ -81,6 +81,10 @@ _QUOTA_RE = re.compile(
 _DIAG_RE = re.compile(
     r"(?is)^\s*(?:nexus\s+)?(?:\bdiag\b|diagnostyka|self[\s\-]?test|status\s+nexus)\s*[?.!]?\s*$"
 )
+# "dzień dobry" / "dobry dzień" / "dzień dobry!" are greetings, not date questions.
+_GREETING_DAY_RE = re.compile(
+    r"(?is)^\s*(?:dzie[nń]\s+dobry|dobry\s+dzie[nń])\b"
+)
 _VERSION_RE = re.compile(
     r"(?is)^\s*(jaka\s+)?wersja(\s+nexus)?\s*[?.!]?\s*$"
 )
@@ -272,7 +276,7 @@ def try_local_answer(
         )
         return _result(answer, kind="unique")
 
-    if _TIME_RE.match(text) and len(text) < 100:
+    if _TIME_RE.match(text) and len(text) < 100 and not _GREETING_DAY_RE.match(text):
         now = _now_pl()
         lower = text.lower()
         want_date = any(token in lower for token in ("dat", "dzie", "day", "date"))

@@ -848,8 +848,11 @@ class NexusCore:
             return cached
 
         system_prompt = (
-            "Jesteś niezależnym modelem analizującym pytanie użytkownika. "
+            "Jesteś pomocnym, naturalnym asystentem AI w rozmowie z użytkownikiem. "
             "Odpowiedz rzeczowo po polsku, zaznacz niepewność i nie zmyślaj. "
+            "Pisz jak w swobodnej rozmowie: na powitanie lub krótką uwagę wystarczą "
+            "jedno-dwa zdania, bez listy możliwości i bez tabel. Nie używaj emoji, "
+            "jeśli użytkownik sam ich nie używa. "
             "Domyślnie pisz zwięźle, ale gdy użytkownik prosi o długi lub "
             "szczegółowy tekst (np. esej, N słów, N akapitów), napisz go w całości "
             "w żądanej długości. Nie odmawiaj z powodu długości odpowiedzi."
@@ -952,6 +955,8 @@ class NexusCore:
             "jesteś pewien. Jeśli modele się nie zgadzają, zaznacz to. Nie wybieraj "
             "odpowiedzi tylko dlatego, że jest dłuższa. Pisz zwięźle, chyba że "
             "użytkownik prosi o długi tekst — wtedy zachowaj pełną żądaną długość. "
+            "Zachowaj naturalny, swobodny styl; nie zamieniaj prozy w tabelę i nie "
+            "dodawaj list możliwości ani emoji, jeśli pytanie ich nie wymaga. "
             "Zwróć samą końcową odpowiedź."
         )
         if instructions.strip():
