@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from nexus_dev.errors import WorkspaceViolation
+from nexus_dev.manager import DevEngine
 from nexus_dev.sandbox import ControlledWorkspace
 from nexus_dev.test_engine import TestEngine
 
@@ -87,6 +88,17 @@ class NexusDevWorkspaceSnapshotTests(unittest.TestCase):
                 self.assertFalse((work.root / "linked.txt").exists())
             finally:
                 work.remove()
+
+    def test_dev_status_reports_test_execution_as_blocked_without_runner(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root) / "project"
+            project.mkdir()
+            engine = DevEngine(project, Path(root) / "state", core=None)
+            status = engine.status()
+            self.assertFalse(status["test_execution_ready"])
+            self.assertFalse(status["test_isolation"]["available"])
+            self.assertFalse(status["repair_capabilities"]["production_changes"])
+            self.assertTrue(status["repair_capabilities"]["workspace_changes_require_approval"])
 
     def test_test_execution_remains_blocked_without_a_real_runner(self):
         with tempfile.TemporaryDirectory() as root:
