@@ -106,3 +106,16 @@ Format wpisu:
 - **Testy niewykonane:** Live Render z `NEXUS_GHOST_WORKSPACE`; pełny publish release APK; emulator boot CI.
 - **Nierozwiązane problemy / blokady:** Ghost Hand na produkcji pozostaje wyłączony do czasu ustawienia `NEXUS_GHOST_WORKSPACE` (+ opcjonalnie token GitHub do publish). Pełny emulator boot w CI nadal NOT IMPLEMENTED.
 - **Zadania do kontynuacji:** Ustawić env na Render; poczekać na zielony artifact APK 0.4.2; smoke `napraw …` z telefonu po deployu.
+
+## Handoff — 2026-12-09 12:45 UTC — Cursor (Ghost Hand enable + fallback)
+
+- **Zadanie:** Domknięcie residualnych luk: Ghost Hand na Render + UX telefonu gdy silnik off.
+- **Branch:** `cursor/further-bugfixes-82bf` (PR #74)
+- **Commit SHA:** `a28fd0f838962c6a6e70cdaf2152d4d6c5b6ae0c`
+- **Zmienione pliki:** render.yaml, phone/main.py, docs/GHOST_HAND_AUTOREPAIR.md, tests/test_phone_build_source.py, nexus_ai_phone_build.zip, AI_HANDOFF.md
+- **Opis zmian:** `NEXUS_GHOST_WORKSPACE=.` w Blueprint; state dir `/tmp/nexus-dev-state`; phone: 503 → fallback do modeli; capabilities `ghost_hand:false` omija endpoint.
+- **Naprawione błędy:** Ghost Hand wyłączony na produkcji przez brak env; „napraw …” kończyło się twardym błędem gdy silnik off.
+- **Testy wykonane i wyniki:** 241 passed, 3 skipped.
+- **Testy niewykonane:** Live Render po sync Blueprint; emulator APK 0.4.2.
+- **Nierozwiązane problemy / blokady:** Publish APK z Ghost Hand nadal wymaga `NEXUS_GITHUB_TOKEN`; pełny emulator boot CI NOT IMPLEMENTED.
+- **Zadania do kontynuacji:** Sync/redeploy Render Blueprint; dodać token publish jeśli auto-release ma działać.
