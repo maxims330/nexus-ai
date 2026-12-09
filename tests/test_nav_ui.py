@@ -92,7 +92,7 @@ class TestIcons(unittest.TestCase):
         self.icons = icons
 
     def test_primitives_valid(self):
-        kinds = {"poly": 3, "circle": 4, "ellipse": 5, "arc": 6, "dot": 4}
+        kinds = {"poly": 3, "circle": 4, "ellipse": 5, "arc": 6, "dot": 4, "rect": 6}
         for name, prims in self.icons.ICONS.items():
             self.assertTrue(prims, name)
             for prim in prims:
