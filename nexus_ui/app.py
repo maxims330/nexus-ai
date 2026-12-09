@@ -9,6 +9,7 @@ from kivy.factory import Factory
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
+from kivy.uix.widget import Widget
 
 from nexus_ui.app_base import NexusAppBase
 from nexus_ui.reply_quality import is_usable_reply, normalize_reply
@@ -67,7 +68,7 @@ class NexusApp(NexusAppBase):
         import time as _time
         for item in rows:
             line = BoxLayout(size_hint_y=None, height=dp(64), spacing=dp(6), padding=(0, dp(4)))
-            pin = "◆ " if item.get("pinned") else ""
+            pin = "» " if item.get("pinned") else ""
             title = pin + str(item.get("title") or "Rozmowa")
             updated = float(item.get("updated_at") or 0)
             try:
@@ -308,37 +309,23 @@ class NexusApp(NexusAppBase):
         self.send_message()
 
     def open_plus_menu(self) -> None:
-        content = BoxLayout(orientation="vertical", padding=12, spacing=8)
-        popup = Factory.NexusPopup(title="Dodaj", content=content, size_hint=(0.88, 0.42))
+        from nexus_ui.sheets import open_sheet
 
-        def add_path_dialog(*_):
-            popup.dismiss()
-            field = Factory.NexusField(hint_text="Ścieżka lub opis załącznika", multiline=False)
-            form = BoxLayout(orientation="vertical", padding=10, spacing=8)
-            form.add_widget(field)
-            actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-            ok = Factory.NexusButton(text="Dodaj")
-            cancel = Factory.NexusButton(text="Anuluj")
-            actions.add_widget(ok)
-            actions.add_widget(cancel)
-            form.add_widget(actions)
-            editor = Factory.NexusPopup(title="Załącznik", content=form, size_hint=(0.9, 0.4))
-
-            def save(*_):
-                name = field.text.strip()
-                if name:
+        def add_path_dialog():
+            def save(value):
+                if value:
                     self.pending_attachments.append(
-                        {"name": Path(name).name[:80], "path": name[:500], "kind": "file"}
+                        {"name": Path(value).name[:80], "path": value[:500], "kind": "file"}
                     )
                     self._refresh_attachment_bar()
-                editor.dismiss()
+                return True
 
-            ok.bind(on_release=save)
-            cancel.bind(on_release=editor.dismiss)
-            editor.open()
+            self._open_text_editor(
+                "Załącznik", "", on_save=save, hint="Ścieżka lub opis załącznika",
+                height=dp(56), max_len=500,
+            )
 
-        def note_photo(*_):
-            popup.dismiss()
+        def note_photo():
             self.pending_attachments.append(
                 {"name": "zdjecie.jpg", "path": "", "kind": "image"}
             )
@@ -347,15 +334,15 @@ class NexusApp(NexusAppBase):
                 "Załącznik obrazu: etykieta lokalna. Backend /chat przyjmuje tekst."
             )
 
-        for label, handler in (
-            ("Plik / dokument", add_path_dialog),
-            ("Zdjęcie (etykieta)", note_photo),
-            ("Anuluj", lambda *_: popup.dismiss()),
-        ):
-            b = Factory.NexusButton(text=label, size_hint_y=None, height=44)
-            b.bind(on_release=handler)
-            content.add_widget(b)
-        popup.open()
+        open_sheet(
+            self,
+            "Dodaj",
+            actions=(
+                ("Plik / dokument", add_path_dialog, "primary"),
+                ("Zdjęcie (etykieta)", note_photo, "secondary"),
+                ("Anuluj", None, "secondary"),
+            ),
+        )
 
     def _refresh_attachment_bar(self) -> None:
         bar = self.chat_screen.ids.get("attach_bar")
@@ -383,50 +370,31 @@ class NexusApp(NexusAppBase):
         item = self.history[message_index]
         if item.get("role") != "assistant":
             return
-        content = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(8))
-        popup = Factory.NexusPopup(
-            title="Odpowiedź NEXUSA", content=content,
-            size_hint=(0.88, None), height=dp(250)
-        )
+        from nexus_ui.sheets import open_sheet
 
-        def copy_selected(*_):
+        def copy_selected():
             Clipboard.copy(str(item.get("content") or ""))
-            popup.dismiss()
             self.chat_screen.status_text = "Skopiowano tę odpowiedź"
 
-        def edit_selected(*_):
-            popup.dismiss()
-            editor_box = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(8))
-            editor = Factory.NexusField(text=str(item.get("content") or ""), multiline=True)
-            editor_box.add_widget(editor)
-            actions = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
-            save_btn = Factory.NexusButton(text="Zapisz", accent=True)
-            cancel_btn = Factory.NexusButton(text="Anuluj")
-            actions.add_widget(save_btn)
-            actions.add_widget(cancel_btn)
-            editor_box.add_widget(actions)
-            edit_popup = Factory.NexusPopup(
-                title="Edytuj odpowiedź", content=editor_box,
-                size_hint=(0.94, 0.78)
+        def edit_selected():
+            self._open_text_editor(
+                "Edytuj odpowiedź",
+                str(item.get("content") or ""),
+                on_save=save_edit,
+                height=dp(220),
             )
 
-            def save_edit(*_args):
-                value = editor.text.strip()
-                if not value:
-                    self.popup("Edycja", "Odpowiedź nie może być pusta.")
-                    return
-                self.history[message_index]["content"] = value[:8000]
-                self.persist()
-                self.render_history()
-                self.chat_screen.status_text = "Zapisano edycję odpowiedzi"
-                edit_popup.dismiss()
+        def save_edit(value):
+            if not value:
+                self.popup("Edycja", "Odpowiedź nie może być pusta.")
+                return False
+            self.history[message_index]["content"] = value[:8000]
+            self.persist()
+            self.render_history()
+            self.chat_screen.status_text = "Zapisano edycję odpowiedzi"
+            return True
 
-            save_btn.bind(on_release=save_edit)
-            cancel_btn.bind(on_release=edit_popup.dismiss)
-            edit_popup.open()
-
-        def retry_selected(*_):
-            popup.dismiss()
+        def retry_selected():
             if self.request_in_progress:
                 return
             user_index = next(
@@ -443,31 +411,63 @@ class NexusApp(NexusAppBase):
             self.chat_screen.ids.message_input.text = prompt
             self.send_message()
 
-        for label, handler, accent in (
-            ("Kopiuj", copy_selected, False),
-            ("Edytuj odpowiedź", edit_selected, False),
-            ("Ponów odpowiedź", retry_selected, True),
-            ("Zamknij", lambda *_: popup.dismiss(), False),
-        ):
-            button = Factory.NexusButton(
-                text=label, size_hint_y=None, height=dp(44), accent=accent
-            )
-            button.bind(on_release=handler)
-            content.add_widget(button)
+        open_sheet(
+            self,
+            "Odpowiedź NEXUSA",
+            actions=(
+                ("Ponów odpowiedź", retry_selected, "primary"),
+                ("Kopiuj", copy_selected, "secondary"),
+                ("Edytuj odpowiedź", edit_selected, "secondary"),
+                ("Zamknij", None, "secondary"),
+            ),
+        )
+
+    def _open_text_editor(self, title, text, *, on_save, hint="", height=None, max_len=8000):
+        """Compact editor sheet: field + Zapisz (primary) / Anuluj."""
+        from nexus_ui.sheets import fit_popup_to_content, sheet_content, sheet_width
+
+        content = sheet_content()
+        field = Factory.NexusField(
+            text=text, hint_text=hint, multiline=True,
+            size_hint_y=None, height=height or dp(120),
+        )
+        content.add_widget(field)
+        row = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(10))
+        cancel = Factory.SheetButton(text="Anuluj")
+        save = Factory.SheetButton(text="Zapisz")
+        save.kind = "primary"
+        row.add_widget(cancel)
+        row.add_widget(save)
+        content.add_widget(row)
+        popup = Factory.NexusPopup(
+            title=title, content=content, size_hint=(None, None),
+            width=sheet_width(), height=dp(260),
+        )
+
+        def _save(*_):
+            if on_save(field.text.strip()[:max_len]) is not False:
+                popup.dismiss()
+
+        save.bind(on_release=_save)
+        cancel.bind(on_release=popup.dismiss)
+        fit_popup_to_content(popup, content)
         popup.open()
+        return popup
 
     def open_message_menu(self) -> None:
-        content = BoxLayout(orientation="vertical", padding=12, spacing=8)
-        popup = Factory.NexusPopup(title="Wiadomość", content=content, size_hint=(0.88, 0.4))
-        for label, handler in (
-            ("Kopiuj ostatnią odpowiedź", lambda *_: (popup.dismiss(), self.copy_last_assistant())),
-            ("Ponów ostatnią odpowiedź", lambda *_: (popup.dismiss(), self.retry_last())),
-            ("Anuluj", lambda *_: popup.dismiss()),
-        ):
-            b = Factory.NexusButton(text=label, size_hint_y=None, height=44)
-            b.bind(on_release=handler)
-            content.add_widget(b)
-        popup.open()
+        from nexus_ui.sheets import open_sheet
+
+        has_answer = any(i.get("role") == "assistant" for i in self.history)
+        open_sheet(
+            self,
+            "Wiadomość",
+            message=None if has_answer else "Nie ma jeszcze odpowiedzi do skopiowania.",
+            actions=(
+                ("Ponów ostatnią odpowiedź", self.retry_last, "primary"),
+                ("Kopiuj ostatnią odpowiedź", self.copy_last_assistant, "secondary"),
+                ("Anuluj", None, "secondary"),
+            ) if has_answer else (("Zamknij", None, "secondary"),),
+        )
 
     def _fill_settings_screen(self) -> None:
         # Same implementation as the one main.py installs (single source of truth).
@@ -517,79 +517,131 @@ class NexusApp(NexusAppBase):
         self.refresh_available_models()
 
     def open_memory_manager(self) -> None:
-        content = BoxLayout(orientation="vertical", padding=12, spacing=8)
-        scroll = ScrollView(size_hint=(1, 1))
-        list_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=6)
+        from kivy.core.window import Window
+        from nexus_ui.sheets import (
+            fit_popup_to_content, sheet_content, sheet_width, wrapped_label,
+        )
+
+        content = sheet_content()
+        content.add_widget(
+            wrapped_label(
+                "Fakty, które NEXUS pamięta we wszystkich rozmowach.",
+                color=self.c_muted, font_size="13sp", halign="center",
+            )
+        )
+        scroll = ScrollView(size_hint_y=None, do_scroll_x=False, bar_width=dp(2))
+        list_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(8))
         list_box.bind(minimum_height=list_box.setter("height"))
         scroll.add_widget(list_box)
         content.add_widget(scroll)
-        popup = Factory.NexusPopup(title="Pamięć NEXUS", content=content, size_hint=(0.92, 0.75))
+
+        def _fit_scroll(*_):
+            scroll.height = min(list_box.height, Window.height * 0.46)
+
+        list_box.bind(height=_fit_scroll)
+        actions = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(8))
+        actions.bind(minimum_height=actions.setter("height"))
+        add = Factory.SheetButton(text="Dodaj informację")
+        add.kind = "primary"
+        close = Factory.SheetButton(text="Zamknij")
+        actions.add_widget(add)
+        actions.add_widget(close)
+        content.add_widget(actions)
+        popup = Factory.NexusPopup(
+            title="Pamięć NEXUS", content=content, size_hint=(None, None),
+            width=sheet_width(), height=dp(300),
+        )
         popup.bind(on_dismiss=lambda *_: self._refresh_settings_info())
+        self._memory_popup = popup
+
+        def empty_state():
+            box = BoxLayout(
+                orientation="vertical", size_hint_y=None, spacing=dp(8),
+                padding=(dp(8), dp(10), dp(8), dp(6)),
+            )
+            box.bind(minimum_height=box.setter("height"))
+            icon_row = BoxLayout(size_hint_y=None, height=dp(56))
+            icon_row.add_widget(Widget())
+            icon_row.add_widget(Factory.SheetEmptyIcon())
+            icon_row.add_widget(Widget())
+            box.add_widget(icon_row)
+            box.add_widget(
+                wrapped_label("Pamięć jest pusta", color=self.c_text,
+                              font_size="16sp", halign="center", bold=True)
+            )
+            box.add_widget(
+                wrapped_label(
+                    "Dodaj coś, o czym NEXUS ma pamiętać, np. „Mam na imię Ola” "
+                    "albo „Wolę krótkie odpowiedzi”.",
+                    color=self.c_muted, font_size="13sp", halign="center",
+                )
+            )
+            return box
 
         def refresh():
             list_box.clear_widgets()
             if not self.memory:
-                list_box.add_widget(Label(text="Brak zapisanych informacji.", size_hint_y=None, height=40))
+                list_box.add_widget(empty_state())
             for i, item in enumerate(self.memory):
-                row = BoxLayout(size_hint_y=None, height=40, spacing=6)
-                lab = Label(text=str(item)[:80], size_hint_x=0.7, halign="left", text_size=(None, None))
-                lab.bind(size=lambda w, s: setattr(w, "text_size", (s[0], None)))
-                edit = Factory.NexusButton(text="Edytuj", size_hint_x=0.15)
-                delete = Factory.NexusButton(text="Usuń", size_hint_x=0.15)
+                row = Factory.SheetRow()
+                lab = wrapped_label(str(item)[:500], color=self.c_text, font_size="14sp")
+                holder = BoxLayout(orientation="vertical", padding=(0, dp(10)))
+                holder.add_widget(Widget())
+                holder.add_widget(lab)
+                holder.add_widget(Widget())
+                row.add_widget(holder)
+                edit = Factory.SheetChip(text="Edytuj")
+                delete = Factory.SheetChip(text="Usuń")
+                delete.danger = True
                 edit.bind(on_release=lambda _b, idx=i: edit_memory(idx))
                 delete.bind(on_release=lambda _b, idx=i: delete_memory(idx))
-                row.add_widget(lab)
                 row.add_widget(edit)
                 row.add_widget(delete)
+
+                def _row_h(*_a, r=row, l=lab):
+                    r.height = max(dp(56), l.height + dp(28))
+
+                lab.bind(height=_row_h)
+                _row_h()
                 list_box.add_widget(row)
+            add.disabled = len(self.memory) >= 50
+            _fit_scroll()
 
         def edit_memory(index=None):
             is_new = index is None
-            field = Factory.NexusField(text="" if is_new else str(self.memory[index]), multiline=True)
-            form = BoxLayout(orientation="vertical", padding=10, spacing=8)
-            form.add_widget(field)
-            actions = BoxLayout(size_hint_y=None, height=44, spacing=8)
-            save = Factory.NexusButton(text="Zapisz")
-            cancel = Factory.NexusButton(text="Anuluj")
-            actions.add_widget(save)
-            actions.add_widget(cancel)
-            form.add_widget(actions)
-            editor = Factory.NexusPopup(
-                title="Nowa informacja" if is_new else "Edytuj",
-                content=form,
-                size_hint=(0.9, 0.55),
+
+            def save_item(value):
+                if not value:
+                    return True
+                if is_new:
+                    if len(self.memory) >= 50:
+                        self.popup("Limit", "Maksymalnie 50 pozycji pamięci.")
+                        return False
+                    self.memory.append(value)
+                else:
+                    self.memory[index] = value
+                self.persist()
+                refresh()
+                return True
+
+            self._open_text_editor(
+                "Nowa informacja" if is_new else "Edytuj informację",
+                "" if is_new else str(self.memory[index]),
+                on_save=save_item,
+                hint="Np. Mieszkam w Krakowie",
+                height=dp(110),
+                max_len=500,
             )
-
-            def save_item(*_):
-                value = field.text.strip()[:500]
-                if value:
-                    if is_new:
-                        if len(self.memory) >= 50:
-                            self.popup("Limit", "Maksymalnie 50 pozycji pamięci.")
-                            return
-                        self.memory.append(value)
-                    else:
-                        self.memory[index] = value
-                    self.persist()
-                    refresh()
-                editor.dismiss()
-
-            save.bind(on_release=save_item)
-            cancel.bind(on_release=editor.dismiss)
-            editor.open()
 
         def delete_memory(index):
             del self.memory[index]
             self.persist()
             refresh()
 
-        add = Factory.NexusButton(text="Dodaj", size_hint_y=None, height=44)
-        close = Factory.NexusButton(text="Zamknij", size_hint_y=None, height=42)
         add.bind(on_release=lambda *_: edit_memory())
         close.bind(on_release=popup.dismiss)
-        content.add_widget(add)
-        content.add_widget(close)
         refresh()
+        fit_popup_to_content(popup, content)
         popup.open()
 
     def confirm_clear_history(self) -> None:
@@ -610,17 +662,6 @@ class NexusApp(NexusAppBase):
         self.chat_screen.status_text = "Rozmowa wyczyszczona"
 
     def popup(self, title: str, message: str) -> None:
-        content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(14))
-        label = Label(
-            text=message, color=self.c_text, font_size="14sp", halign="center", valign="middle"
-        )
-        label.bind(size=lambda w, s: setattr(w, "text_size", (s[0], None)))
-        content.add_widget(label)
-        popup = Factory.NexusPopup(
-            title=title, content=content, size_hint=(0.88, None), height=dp(220)
-        )
-        ok = Factory.SettingsButton(text="OK")
-        ok.primary = True  # KV-declared property: set after init
-        ok.bind(on_release=popup.dismiss)
-        content.add_widget(ok)
-        popup.open()
+        from nexus_ui.sheets import open_sheet
+
+        open_sheet(self, title, message=message, actions=(("OK", None, "primary"),))

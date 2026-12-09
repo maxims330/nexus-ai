@@ -194,77 +194,47 @@ class SettingsActionsMixin:
         if screen.url_dirty:
             url = screen.ids.api_url.text.strip().rstrip("/")
             valid = is_valid_backend_url(url)
-            content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(14))
-            msg = Label(
-                text=(
+            from nexus_ui.sheets import open_sheet
+
+            def discard():
+                screen.ids.api_url.text = str(self.settings.get("api_url", ""))
+                self.go_chat()
+
+            def save():
+                self.save_connection_settings()
+                self.go_chat()
+
+            actions = []
+            if valid:
+                actions.append(("Zapisz i wróć", save, "primary"))
+            actions.append(("Odrzuć zmiany i wróć", discard, "secondary"))
+            actions.append(("Zostań w ustawieniach", None, "secondary"))
+            open_sheet(
+                self,
+                "Niezapisane zmiany",
+                message=(
                     "Adres serwera został zmieniony, ale nie zapisany."
                     if valid
                     else "Wpisany adres serwera jest niepoprawny i nie zostanie zapisany."
                 ),
-                color=self.c_text,
-                font_size="14sp",
-                halign="center",
-                valign="middle",
+                actions=actions,
             )
-            msg.bind(size=lambda w, s: setattr(w, "text_size", (s[0], None)))
-            content.add_widget(msg)
-            popup = Factory.NexusPopup(
-                title="Niezapisane zmiany",
-                content=content,
-                size_hint=(0.92, None),
-                height=dp(340 if valid else 270),
-            )
-
-            def discard(*_):
-                screen.ids.api_url.text = str(self.settings.get("api_url", ""))
-                popup.dismiss()
-                self.go_chat()
-
-            def save(*_):
-                popup.dismiss()
-                self.save_connection_settings()
-                self.go_chat()
-
-            if valid:
-                save_btn = Factory.SettingsButton(text="Zapisz i wróć")
-                save_btn.primary = True  # KV-declared property: set after init
-                save_btn.bind(on_release=save)
-                content.add_widget(save_btn)
-            discard_btn = Factory.SettingsButton(text="Odrzuć zmiany i wróć")
-            discard_btn.bind(on_release=discard)
-            content.add_widget(discard_btn)
-            stay_btn = Factory.SettingsButton(text="Zostań w ustawieniach")
-            stay_btn.bind(on_release=popup.dismiss)
-            content.add_widget(stay_btn)
-            popup.open()
             return
         self.go_chat()
 
     def _confirm_destructive(self, title, message, confirm_text, on_confirm) -> None:
-        content = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(16))
-        label = Label(
-            text=message, color=self.c_text, font_size="14sp", halign="center", valign="middle"
+        from nexus_ui.sheets import open_sheet
+
+        open_sheet(
+            self,
+            title,
+            message=message,
+            title_color=(0.95, 0.27, 0.32, 1),
+            actions=(
+                (confirm_text, on_confirm, "danger"),
+                ("Anuluj", None, "secondary"),
+            ),
         )
-        label.bind(size=lambda w, s: setattr(w, "text_size", (s[0], None)))
-        content.add_widget(label)
-        actions = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(10))
-        popup = Factory.NexusPopup(
-            title=title,
-            content=content,
-            size_hint=(0.9, None),
-            height=dp(230),
-            auto_dismiss=True,
-        )
-        popup.title_color = (0.95, 0.27, 0.32, 1)
-        popup.separator_color = (0.95, 0.27, 0.32, 0.8)
-        cancel = Factory.SettingsButton(text="Anuluj")
-        confirm = Factory.DangerButton(text=confirm_text)
-        cancel.bind(on_release=popup.dismiss)
-        confirm.bind(on_release=lambda *_: (popup.dismiss(), on_confirm()))
-        actions.add_widget(cancel)
-        actions.add_widget(confirm)
-        content.add_widget(actions)
-        popup.open()
 
     def confirm_clear_memory(self) -> None:
         count = len(self.memory)
