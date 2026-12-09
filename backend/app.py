@@ -34,11 +34,6 @@ APP_VERSION = "0.4.0"
 
 app = FastAPI(title="NEXUS AI Backend", version=APP_VERSION)
 
-# NEXUS DEV routes carry router-wide API-key and rate-limit dependencies.
-from backend.dev_api import router as dev_router
-
-app.include_router(dev_router)
-
 _SECRET_RE = re.compile(
     r"(?i)(bearer\s+[a-z0-9._\-+/=]{8,}|"
     r"(?:api[_-]?key|token|secret)\s*[:=]\s*\S+|"
@@ -640,3 +635,8 @@ def tools_convert(
         return convert_units(float(value), from_unit, to)
     except (ValueError, TypeError, KeyError) as exc:
         return _tool_error_response(exc)
+
+# Register after backend initialization to avoid import-order/circular-init issues.
+from backend.dev_api import router as dev_router
+
+app.include_router(dev_router)
