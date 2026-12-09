@@ -15,6 +15,7 @@ from kivy.uix.screenmanager import ScreenManager, SlideTransition
 from kivy.uix.widget import Widget
 
 from nexus_ui.conversations import ConversationStore
+from nexus_ui.long_term_memory import LongTermMemory
 from nexus_ui.kv_layout import KV
 from nexus_ui.settings_mixin import SettingsMixin
 from nexus_ui.storage import (
@@ -123,12 +124,15 @@ class NexusAppBase(SettingsMixin, App):
                 active = self.conversations.active()
                 self.history = list(active.get("messages") or [])
 
-        self.memory = sanitize_memory(load_json(self.memory_path, []))
-        if not self.memory:
-            migrated_memory = legacy_pinned_facts(self.settings, data_dir / "pinned_facts.json")
-            if migrated_memory:
-                self.memory = migrated_memory
-                save_json(self.memory_path, self.memory)
+        legacy_memory = sanitize_memory(load_json(self.memory_path, []))
+        if not legacy_memory:
+            legacy_memory = legacy_pinned_facts(self.settings, data_dir / "pinned_facts.json")
+        # SQLite lives in Android's private app-data directory, which survives
+        # normal APK upgrades. It is not bundled into the APK or backend.
+        self.memory_store = LongTermMemory(data_dir / "nexus_memory.sqlite3")
+        if legacy_memory and not self.memory_store.list(1):
+            self.memory_store.import_legacy(legacy_memory)
+        self.memory = [item["content"] for item in self.memory_store.list(50)]
         self.pending_attachments: list[dict] = []
         self.model_options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
         self.model_display_to_id = {self.model_options[0]["label"]: "auto"}
@@ -286,6 +290,12 @@ class NexusAppBase(SettingsMixin, App):
             idx = 0
         self.apply_theme(THEME_ORDER[(idx + 1) % len(THEME_ORDER)])
         self.chat_screen.status_text = "Motyw: " + THEMES[self.theme_name]["label"]
+
+    def refresh_memory_cache(self) -> None:
+        """Refresh the compatibility cache from the durable SQLite memory store."""
+        store = getattr(self, "memory_store", None)
+        if store is not None:
+            self.memory = [item["content"] for item in store.list(50)]
 
     def persist(self) -> None:
         save_json(self.settings_path, self.settings)
