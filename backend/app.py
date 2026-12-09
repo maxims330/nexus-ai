@@ -106,6 +106,20 @@ def health():
     configured = models_configured()
     cool = cooldown_snapshot()
     pool = model_pool_status()
+    provider_warnings = []
+    if configured:
+        try:
+            core = get_nexus_core()
+            for warning in core.config_warnings:
+                raw_name = str(warning.get("provider") or "unknown")
+                safe_names = public_model_labels([raw_name])
+                provider_warnings.append({
+                    "provider": safe_names[0] if safe_names else "unknown",
+                    "reason": str(warning.get("reason") or "invalid provider configuration")[:180],
+                })
+        except (ValueError, TypeError, OSError):
+            # Health remains available even if provider initialization fails.
+            provider_warnings = []
     return {
         "status": "ok" if configured else "degraded",
         "service": "nexus-ai",
@@ -118,6 +132,8 @@ def health():
         "models_ready": pool["models_ready"],
         "missing_key_env_count": len(pool["missing_key_envs"]),
         "config_error": pool["config_error"],
+        "provider_config_warnings": provider_warnings,
+        "provider_config_warnings_count": len(provider_warnings),
         "auth_required": bool(configured_api_key()),
         "rate_limit_per_minute": rate_limit_per_minute(),
         "ghost_hand": False,
