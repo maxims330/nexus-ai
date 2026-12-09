@@ -21,6 +21,7 @@ from nexus_ui.storage import (
     DEFAULT_SETTINGS,
     is_valid_backend_url,
     load_json,
+    migrate_backend_url,
     sanitize_history,
     legacy_pinned_facts,
     normalize_response_length,
@@ -100,12 +101,12 @@ class NexusAppBase(SettingsMixin, App):
         self.settings["response_length"] = normalize_response_length(
             self.settings.get("response_length")
         )
-        url = str(self.settings.get("api_url") or "").strip()
-        if not is_valid_backend_url(url):
-            self.settings["api_url"] = DEFAULT_SETTINGS["api_url"]
+        raw_url = str(self.settings.get("api_url") or "").strip()
+        url = migrate_backend_url(raw_url)
+        self.settings["api_url"] = url
+        if url != raw_url.rstrip("/"):
+            # Stale default (e.g. the old -042 service) or invalid value: persist the fix.
             save_json(self.settings_path, self.settings)
-        else:
-            self.settings["api_url"] = url.rstrip("/")
 
         self.conversations = ConversationStore(self.conversations_path)
         legacy = sanitize_history(load_json(self.history_path, []))

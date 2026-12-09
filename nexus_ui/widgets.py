@@ -74,13 +74,13 @@ class ChatEntry(BoxLayout):
         self._render_display()
 
     def _render_display(self):
-        from nexus_ui.text_format import _escape_markup, format_chat_text
+        from nexus_ui.text_format import format_chat_text, plain_display
 
         if self.role == "assistant":
             self.display = format_chat_text(self.content)
         else:
             # The user's own text is shown as typed (no Markdown), only escaped.
-            self.display = _escape_markup(self.content)
+            self.display = plain_display(self.content)
 
     def on_streaming(self, _inst, value):
         if self._pulse_anim is not None:
