@@ -42,7 +42,7 @@ class NotesStore:
 
         try:
             raw = json.loads(raw_text)
-        except (json.JSONDecodeError, UnicodeError) as exc:
+        except (json.JSONDecodeError, UnicodeError):
             self.data = _empty()
             self.load_error = "Plik notatek jest uszkodzony lub nie zawiera poprawnego UTF-8."
             return
@@ -105,8 +105,15 @@ class NotesStore:
             "text": text,
             "created_at": int(time.time()),
         }
-        self.data.setdefault("notes", []).insert(0, item)
-        self.save()
+        notes = self.data.setdefault("notes", [])
+        notes.insert(0, item)
+        try:
+            self.save()
+        except Exception:
+            # Keep memory consistent with disk: a failed write must not leave a
+            # phantom note on screen that disappears after restart.
+            notes.remove(item)
+            raise
         return item
 
     def add_todo(self, text: str) -> dict[str, Any]:
@@ -120,8 +127,13 @@ class NotesStore:
             "done": False,
             "created_at": int(time.time()),
         }
-        self.data.setdefault("todos", []).insert(0, item)
-        self.save()
+        todos = self.data.setdefault("todos", [])
+        todos.insert(0, item)
+        try:
+            self.save()
+        except Exception:
+            todos.remove(item)
+            raise
         return item
 
     def toggle_todo(self, item_id: str) -> dict[str, Any] | None:

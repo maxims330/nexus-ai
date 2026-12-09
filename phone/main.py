@@ -3264,6 +3264,15 @@ class NexusApp(App):
                 return
             error = "Nie udało się uzyskać odpowiedzi: {}".format(exc)
             Clock.schedule_once(lambda _dt: self._show_error(error), 0)
+        except Exception as exc:  # pragma: no cover - last-resort thread guard
+            # Any other failure in the worker thread (e.g. a socket closed under
+            # iter_lines) must surface as a chat error, never as an unhandled
+            # thread exception that leaves the composer stuck in "sending".
+            if self._cancel_event.is_set():
+                Clock.schedule_once(lambda _dt: self._show_error("Anulowano"), 0)
+                return
+            error = "Nieoczekiwany błąd ({}). Spróbuj ponownie.".format(type(exc).__name__)
+            Clock.schedule_once(lambda _dt: self._show_error(error), 0)
 
     def _request_blocking(self, base, payload, headers):
         if self._cancel_event.is_set():
