@@ -23,18 +23,19 @@ def combined_ui_source() -> str:
 
 class TestThemes(unittest.TestCase):
     def test_five_themes(self):
-        self.assertEqual(len(THEMES), 5)
+        self.assertEqual(len(THEMES), 6)
         self.assertEqual(set(THEME_ORDER), set(THEMES))
 
     def test_mint_default(self):
-        self.assertEqual(normalize_theme(None), "mint")
-        self.assertEqual(normalize_theme("nope"), "mint")
+        self.assertEqual(normalize_theme(None), "violet")
+        self.assertEqual(normalize_theme("nope"), "violet")
 
     def test_bloodline_alias(self):
         self.assertEqual(normalize_theme("bloodline"), "ember")
 
     def test_labels(self):
-        self.assertEqual(label_to_key("MINT"), "mint")
+        self.assertEqual(label_to_key("NEXUS RED"), "mint")
+        self.assertEqual(label_to_key("NEXUS FIOLET"), "violet")
         self.assertEqual(label_to_key("PHANTOM"), "phantom")
 
     def test_nexus_red_accent_is_red_dominant(self):
@@ -85,7 +86,7 @@ class TestAppSource(unittest.TestCase):
         self.assertIn("c_accent", src)
         self.assertIn("class ChatInput", src)
         self.assertIn("def is_valid_backend_url", src)
-        self.assertIn('"theme": "mint"', src)
+        self.assertIn('"theme": "violet"', src)
         self.assertIn("memory_snapshot = list(self.memory[:50])", src)
         self.assertIn('requests.post(base + "/chat"', src)
         self.assertNotIn("verify=False", src)

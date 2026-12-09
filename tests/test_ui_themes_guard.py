@@ -45,7 +45,7 @@ class TestMainPyStructure(unittest.TestCase):
             self.assertIn('"%s"' % name, self.source)
 
     def test_default_theme_is_mint(self):
-        self.assertIn('"theme": "mint"', self.source)
+        self.assertIn('"theme": "violet"', self.source)
 
     def test_send_guard_present(self):
         self.assertIn("request_in_progress", self.source)
