@@ -66,6 +66,8 @@ class BackendAppTests(unittest.TestCase):
                     "assistant_name": "NEXUS",
                     "personality": "Spokojny i konkretny",
                     "custom_instructions": "Bez lania wody",
+                    "memory": ["Projekt NEXUS ma trwałą pamięć SQLite."],
+                    "conversation_context": "Użytkownik wcześniej zdecydował o lokalnej pamięci.",
                 },
             )
 
@@ -81,6 +83,9 @@ class BackendAppTests(unittest.TestCase):
         self.assertNotIn("Co dalej?", fake.call["context"])
         self.assertIn("Spokojny i konkretny", fake.call["instructions"])
         self.assertIn("Bez lania wody", fake.call["instructions"])
+        self.assertIn("Personality Core NEXUS v1.0", fake.call["instructions"])
+        self.assertIn("Projekt NEXUS ma trwałą pamięć SQLite.", fake.call["instructions"])
+        self.assertIn("lokalnej pamięci", fake.call["context"])
 
     def test_missing_free_model_configuration_returns_503(self):
         with patch("backend.app.get_nexus_core", side_effect=ValueError("not configured")):
