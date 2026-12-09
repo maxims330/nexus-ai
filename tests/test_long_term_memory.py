@@ -57,9 +57,22 @@ class TestLongTermMemory(unittest.TestCase):
         self.assertTrue(self.store.delete(memory_id))
         self.assertEqual(self.store.list(), [])
 
-    def test_legacy_migration(self):
+    def test_legacy_migration_is_one_time(self):
         self.assertEqual(self.store.import_legacy(["Lubię rower", ""]), 1)
         self.assertEqual(len(self.store.list()), 1)
+        self.assertTrue(self.store.legacy_import_completed())
+        self.assertEqual(self.store.import_legacy(["Nowy fakt z pliku legacy"]), 0)
+        self.assertEqual(len(self.store.list()), 1)
+
+    def test_clearing_memory_does_not_reenable_legacy_import(self):
+        self.store.import_legacy(["Lubię rower"])
+        self.store.clear_all()
+        self.assertEqual(self.store.import_legacy(["Lubię rower"]), 0)
+        self.assertEqual(self.store.list(), [])
+
+    def test_manual_secret_is_rejected(self):
+        self.assertIsNone(self.store.add("api_key=sk-12345678901234567890", "note"))
+        self.assertEqual(self.store.list(), [])
 
     def test_export_is_json(self):
         self.store.add("Jestem z Polski", "fact")
