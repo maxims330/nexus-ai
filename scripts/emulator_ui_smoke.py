@@ -361,19 +361,29 @@ def arm_smoke_flag():
 def write_smoke_inbox(value):
     """Drop a one-line message into app-private files (run-as; requires smoke_flag)."""
     payload = value.replace("'", "").replace("\n", " ").strip()
+    # The app polls both locations every 0.5 s and deletes the inbox once it
+    # has read it, so `wc` can find one of the two files already consumed
+    # ("No such file"). Write both atomically (temp + mv) and print an explicit
+    # OK line per location right after its mv, so a later consume cannot make
+    # a successful write look like a failure.
     script = (
         "test -f files/smoke_flag -o -f files/app/smoke_flag || "
         "{{ echo missing-smoke-flag >&2; exit 2; }}; "
-        "printf %s {msg} > files/smoke_inbox.txt; "
-        "printf %s {msg} > files/app/smoke_inbox.txt; "
-        "wc -c files/smoke_inbox.txt files/app/smoke_inbox.txt"
+        "mkdir -p files/app; "
+        "if printf %s {msg} > files/.smoke_inbox.tmp && "
+        "mv -f files/.smoke_inbox.tmp files/smoke_inbox.txt; then "
+        "echo INBOX_WRITTEN files; fi; "
+        "if printf %s {msg} > files/app/.smoke_inbox.tmp && "
+        "mv -f files/app/.smoke_inbox.tmp files/app/smoke_inbox.txt; then "
+        "echo INBOX_WRITTEN files/app; fi"
     ).format(msg=shlex.quote(payload))
-    out = run_as_script(script, check=False)
-    if (
-        "missing-smoke-flag" in out
-        or "No such file" in out
-        or "smoke_inbox.txt" not in out
-    ):
+    out = ""
+    for attempt in range(3):
+        out = run_as_script(script, check=False)
+        if "INBOX_WRITTEN" in out:
+            break
+        time.sleep(1.0)
+    if "missing-smoke-flag" in out or "INBOX_WRITTEN" not in out:
         raise AssertionError("smoke inbox write failed: {}".format(out[:500]))
     print("PASS: smoke inbox write attempted ({})".format(payload[:48]))
     print("DIAG run-as inbox:", out.strip()[:300])
