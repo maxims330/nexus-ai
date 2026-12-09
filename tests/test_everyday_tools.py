@@ -47,6 +47,17 @@ class EverydayToolsUnitTests(unittest.TestCase):
                 )
                 self.assertEqual(wigilia["date"], "{}-12-24".format(year))
 
+    def test_pln_amount_is_reported_without_forcing_one_unit(self):
+        result = try_tool_answer("ile to 100 zł")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["tool"], "currency")
+        self.assertIn("100 PLN = 100 PLN", result["answer"])
+
+    def test_cubic_metre_superscript_alias_converts_to_litres(self):
+        result = convert_units(2, "m³", "l")
+        self.assertEqual(result["result"], 2000.0)
+        self.assertEqual(result["category"], "volume")
+
     def test_unit_convert_length_and_temperature(self):
         km = convert_units(1000, "m", "km")
         self.assertEqual(km["result"], 1.0)
@@ -195,6 +206,26 @@ class EverydayToolsApiTests(unittest.TestCase):
         self.assertEqual(body.get("mode"), "local_tools")
         self.assertIn("PLN", body.get("reply", ""))
 
+
+    def test_all_tool_endpoints_enforce_api_key_when_configured(self):
+        cases = (
+            ("/tools/weather", {"city": "Gdańsk"}),
+            ("/tools/currency", {"code": "PLN", "amount": 2}),
+            ("/tools/holidays", {"year": 2026}),
+            ("/tools/convert", {"value": 1, "from": "km", "to": "m"}),
+        )
+        with patch("backend.app.build_weather_payload", return_value={"ok": True}):
+            with patch.dict(os.environ, {"NEXUS_API_KEY": "tools-test-secret"}, clear=False):
+                for path, params in cases:
+                    with self.subTest(path=path):
+                        denied = self.client.get(path, params=params)
+                        self.assertEqual(denied.status_code, 401)
+                        allowed = self.client.get(
+                            path,
+                            params=params,
+                            headers={"X-Nexus-Api-Key": "tools-test-secret"},
+                        )
+                        self.assertEqual(allowed.status_code, 200)
 
     def test_health_reports_skipped_provider_without_secrets(self):
         models = [
