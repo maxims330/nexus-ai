@@ -108,10 +108,10 @@ class SecurityTests(unittest.TestCase):
         subprocess.run(["git", "init", "-b", "ghost-hand-12345678"], cwd=repo, check=True, capture_output=True)
         subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
         subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
-        (repo / "nexus_ui").mkdir()
+        (repo / "phone").mkdir()
         outside = self.tmp / "outside.txt"
         outside.write_text("outside", encoding="utf-8")
-        (repo / "nexus_ui" / "escape").symlink_to(outside)
+        (repo / "phone" / "escape").symlink_to(outside)
         ctrl = GhostHandController(self.tmp, "publish-symlink-session", self.store)
         ctrl.worktree_path = repo
         ctrl.worktree_branch = "ghost-hand-12345678"

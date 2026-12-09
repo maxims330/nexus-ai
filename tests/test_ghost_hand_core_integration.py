@@ -7,9 +7,9 @@ from nexus_ghost.patch_generator import generate_patch_for_plan, validate_unifie
 
 class CoreIntegrationTests(unittest.TestCase):
     def test_async_generate_with_mocked_core_returns_valid_patch(self):
-        valid_patch = """diff --git a/nexus_ui/foo.py b/nexus_ui/foo.py
---- a/nexus_ui/foo.py
-+++ b/nexus_ui/foo.py
+        valid_patch = """diff --git a/phone/safe_json.py b/phone/safe_json.py
+--- a/phone/safe_json.py
++++ b/phone/safe_json.py
 @@ -1 +1 @@
 -old
 +new
@@ -22,6 +22,22 @@ class CoreIntegrationTests(unittest.TestCase):
         self.assertEqual(result, valid_patch)
         ok, _ = validate_unified_diff(result)
         self.assertTrue(ok)
+
+    def test_async_generate_rejects_nexus_ui_design_paths(self):
+        ui_patch = """diff --git a/nexus_ui/foo.py b/nexus_ui/foo.py
+--- a/nexus_ui/foo.py
++++ b/nexus_ui/foo.py
+@@ -1 +1 @@
+-old
++new
+"""
+        core = MagicMock()
+        core.answer = AsyncMock(return_value={"answer": ui_patch})
+        result = asyncio.new_event_loop().run_until_complete(
+            generate_patch_for_plan({"message_excerpt": "napraw"}, {}, core=core)
+        )
+        self.assertIsNone(result)
+        self.assertFalse(validate_unified_diff(ui_patch)[0])
 
     def test_async_generate_rejects_unsafe_from_core(self):
         bad_patch = """diff --git a/../secret b/../secret

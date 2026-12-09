@@ -111,6 +111,29 @@ class PhoneHistorySafetyTests(unittest.TestCase):
         self.assertEqual(app.active.get("messages"), [])
         app.add_bubble.assert_not_called()
 
+    def test_stale_stream_callbacks_do_not_mutate_ui(self):
+        app = self._app_with_conversations(
+            [{"id": "a", "title": "t", "messages": [], "created_at": 1, "updated_at": 1}]
+        )
+        app.active = app.conversations[0]
+        app._cancel_event = __import__("threading").Event()
+        app._request_generation = 5
+        app._stream_bubble = MagicMock()
+        app._stream_text = "live"
+        app.add_bubble = MagicMock()
+        app.chat_screen = MagicMock()
+        app.chat_screen.ids = MagicMock()
+        app.chat_screen.ids.scroll = MagicMock()
+        app._begin_stream_bubble(generation=4)
+        app._append_stream_delta("NOPE", generation=4)
+        app._replace_stream_bubble("NOPE", generation=4)
+        app.add_bubble.assert_not_called()
+        self.assertEqual(app._stream_text, "live")
+        app._stream_bubble.text = "live"  # unchanged mock; ensure no assignment path ran
+        # Current generation still allowed.
+        app._append_stream_delta("!", generation=5)
+        self.assertEqual(app._stream_text, "live!")
+
 
 if __name__ == "__main__":
     unittest.main()

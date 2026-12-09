@@ -119,6 +119,13 @@ class RequestBoundaryTests(unittest.TestCase):
         app._request_stream = MethodType(request_stream, app)
         app._request_blocking = MethodType(request_blocking, app)
         app._request_reply = MethodType(request_reply, app)
+        # Extracted _request_reply may call _request_stream(..., generation=).
+        orig_stream = app._request_stream
+
+        def stream_with_optional_generation(base, payload, headers, generation=None):
+            return orig_stream(base, payload, headers)
+
+        app._request_stream = stream_with_optional_generation
         return app
 
     def test_public_http_chat_is_rejected_before_any_request(self):

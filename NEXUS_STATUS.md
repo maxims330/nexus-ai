@@ -38,7 +38,9 @@
 - Host `subprocess` is **not** security isolation. `/dev/tests` stays **BLOCKED** until a real container/sandbox runner is registered.
 - `/dev/*` is **fail-closed** without `NEXUS_DEV_API_KEY` (+ header `X-Nexus-Dev-Key`). Chat may stay open without `NEXUS_API_KEY`.
 - Ghost Hand diagnose uses `quality=` (fixed TypeError from invalid `preferred_model`).
+- Autonaprawa rejects `nexus_ui/`, `phone/assets/`, `phone/appearance.py`, and image/layout paths before `git apply`.
 - Live `nexus-ai-backend-042` may still report old behaviour until redeployed — no production deploy was done.
+- Verification report: `docs/FINAL_PR74_VERIFICATION_REPORT.md`.
 
 ## Next steps
 

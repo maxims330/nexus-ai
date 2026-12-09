@@ -2515,12 +2515,20 @@ class NexusApp(App):
         self._request_started_at = 0.0
         self.chat_screen.status_text = "Anulowano"
 
-    def _begin_stream_bubble(self):
+    def _begin_stream_bubble(self, generation=None):
+        if generation is not None and self._request_stale(generation):
+            return
+        if self._cancel_event.is_set():
+            return
         self._stream_text = ""
         self._stream_bubble = self.add_bubble("…", "assistant")
         self.chat_screen.ids.scroll.scroll_y = 0
 
-    def _append_stream_delta(self, chunk):
+    def _append_stream_delta(self, chunk, generation=None):
+        if generation is not None and self._request_stale(generation):
+            return
+        if self._cancel_event.is_set():
+            return
         if not chunk:
             return
         self._stream_text += chunk
@@ -2530,7 +2538,11 @@ class NexusApp(App):
         bubble.text = format_chat_text(self._stream_text)
         self.chat_screen.ids.scroll.scroll_y = 0
 
-    def _replace_stream_bubble(self, text):
+    def _replace_stream_bubble(self, text, generation=None):
+        if generation is not None and self._request_stale(generation):
+            return
+        if self._cancel_event.is_set() and generation is not None:
+            return
         self._stream_text = text
         bubble = self._stream_bubble
         if bubble is None:
@@ -3573,7 +3585,9 @@ class NexusApp(App):
         try:
             answer = None
             if self.settings.get("streaming_enabled", True):
-                answer = self._request_stream(base, payload, headers)
+                answer = self._request_stream(
+                    base, payload, headers, generation=generation
+                )
             if self._cancel_event.is_set() or self._request_stale(generation):
                 Clock.schedule_once(
                     lambda _dt: self._show_error("Anulowano", generation=generation), 0
@@ -3660,8 +3674,10 @@ class NexusApp(App):
             self._last_provenance = "via {}".format(", ".join(str(m) for m in models[:3]))
         return (data.get("reply") or "").strip()
 
-    def _request_stream(self, base, payload, headers):
+    def _request_stream(self, base, payload, headers, generation=None):
         """Prefer SSE /chat/stream; return None to fall back to classic /chat."""
+        if generation is None:
+            generation = int(getattr(self, "_request_generation", 0) or 0)
         try:
             response = requests.post(
                 base + "/chat/stream",
@@ -3691,7 +3707,9 @@ class NexusApp(App):
                     pass
 
         self._stream_response = response
-        Clock.schedule_once(lambda _dt: self._begin_stream_bubble(), 0)
+        Clock.schedule_once(
+            lambda _dt: self._begin_stream_bubble(generation=generation), 0
+        )
 
         event_name = "message"
         data_lines = []
@@ -3702,6 +3720,8 @@ class NexusApp(App):
         def handle_event(name, raw):
             nonlocal final_reply, final_received
             if not raw:
+                return
+            if self._request_stale(generation) or self._cancel_event.is_set():
                 return
             try:
                 payload_obj = json.loads(raw)
@@ -3719,8 +3739,10 @@ class NexusApp(App):
                     else:
                         self._last_provenance = str(msg)[:80]
                 Clock.schedule_once(
-                    lambda _dt, text=str(msg)[:96]: setattr(
-                        self.chat_screen, "status_text", text
+                    lambda _dt, text=str(msg)[:96], gen=generation: (
+                        None
+                        if self._request_stale(gen)
+                        else setattr(self.chat_screen, "status_text", text)
                     ),
                     0,
                 )
@@ -3729,7 +3751,9 @@ class NexusApp(App):
                 if chunk:
                     assembled.append(chunk)
                     Clock.schedule_once(
-                        lambda _dt, c=chunk: self._append_stream_delta(c),
+                        lambda _dt, c=chunk, gen=generation: self._append_stream_delta(
+                            c, generation=gen
+                        ),
                         0,
                     )
             elif name == "final":
@@ -3750,7 +3774,9 @@ class NexusApp(App):
                     if self._last_provenance and self.settings.get("show_provenance", False):
                         shown = "{}\n\n· {}".format(final_reply, self._last_provenance)
                     Clock.schedule_once(
-                        lambda _dt, t=shown: self._replace_stream_bubble(t),
+                        lambda _dt, t=shown, gen=generation: self._replace_stream_bubble(
+                            t, generation=gen
+                        ),
                         0,
                     )
             elif name == "error":
@@ -3760,7 +3786,7 @@ class NexusApp(App):
         try:
             # Small chunks so SSE deltas paint as they arrive (default 512 bursts).
             for raw_line in response.iter_lines(decode_unicode=True, chunk_size=1):
-                if self._cancel_event.is_set():
+                if self._cancel_event.is_set() or self._request_stale(generation):
                     return None
                 if raw_line is None:
                     continue

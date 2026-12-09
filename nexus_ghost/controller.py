@@ -345,6 +345,16 @@ class GhostHandController:
             self.history.append({"action": "patch_failed", "reason": "worktree_missing"})
             self._save_state()
             return False
+        # Fail closed before git apply: reject UI/design/absolute/traversal paths.
+        from nexus_ghost.patch_generator import validate_unified_diff
+
+        ok, reason = validate_unified_diff(patch_text or "")
+        if not ok:
+            self.history.append(
+                {"action": "patch_rejected", "reason": "unsafe_diff", "detail": reason[:200]}
+            )
+            self._save_state()
+            return False
         try:
             result = subprocess.run(
                 ["git", "apply", "--check"],
@@ -486,9 +496,11 @@ class GhostHandController:
                     not path
                     or relative.is_absolute()
                     or ".." in relative.parts
+                    or path.startswith("nexus_ui/")
+                    or path.startswith("phone/assets/")
+                    or path == "phone/appearance.py"
                     or not any(path.startswith(prefix) for prefix in (
                         "phone/",
-                        "nexus_ui/",
                         "nexus_core/",
                         "backend/",
                         "nexus_ghost/",
