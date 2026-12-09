@@ -179,15 +179,19 @@ class ControlledWorkspace:
         excluded_dirs = {
             ".git", ".venv", "venv", "__pycache__", ".pytest_cache",
             ".mypy_cache", ".ruff_cache", "node_modules", "build", "dist",
-            ".gradle", ".idea", ".buildozer", ".kivy", "venv311",
+            ".gradle", ".idea", ".buildozer", ".kivy", "venv311", ".github",
+            ".aws", ".ssh", "secrets", "credentials", "private", "certs",
+            "logs", "backups", "uploads", "user_data", "storage", "reports",
         }
         excluded_suffixes = {
             ".apk", ".aab", ".so", ".dll", ".dylib", ".class", ".pyc",
             ".pyo", ".sqlite", ".sqlite3", ".db", ".zip", ".tar", ".gz",
+            ".pem", ".key", ".p12", ".pfx", ".crt", ".cer", ".der",
         }
         excluded_names = {
             ".env", ".env.local", ".env.production", ".env.development",
             "id_rsa", "id_ed25519", "credentials.json", "service-account.json",
+            ".npmrc", ".pypirc", ".netrc", "known_hosts", "authorized_keys",
         }
         copied = 0
         total = 0
