@@ -130,7 +130,7 @@ class NexusAppBase(SettingsMixin, App):
         # SQLite lives in Android's private app-data directory, which survives
         # normal APK upgrades. It is not bundled into the APK or backend.
         self.memory_store = LongTermMemory(data_dir / "nexus_memory.sqlite3")
-        if legacy_memory and not self.memory_store.list(1):
+        if not self.memory_store.legacy_import_completed():
             self.memory_store.import_legacy(legacy_memory)
         self.memory = [item["content"] for item in self.memory_store.list(50)]
         self.pending_attachments: list[dict] = []
