@@ -93,3 +93,16 @@ Format wpisu:
 - **Testy niewykonane:** Live APK/emulator CI boot; Ghost Hand.
 - **Nierozwiązane problemy / blokady:** Ghost Hand BLOCKED; full CI emulator boot NOT IMPLEMENTED.
 - **Zadania do kontynuacji:** Rebuild APK 0.4.1 i odpalić emulator interaction suite na urządzeniu.
+
+## Handoff — 2026-12-09 12:40 UTC — Cursor (Ghost Hand 0.4.2)
+
+- **Zadanie:** Przywrócenie działającego toru Ghost Hand + domknięcie 0.4.2 (API, phone, testy, docs).
+- **Branch:** `cursor/further-bugfixes-82bf` (PR #74)
+- **Commit SHA:** `0476489b30def7efe1b7680f3d1189fab0ca92b8`
+- **Zmienione pliki:** nexus_ghost/*, nexus_dev/isolated_runner.py, nexus_dev/sandbox.py, backend/app.py, phone/main.py, phone/appearance.py, render.yaml, docs/GHOST_HAND_AUTOREPAIR.md, tests/test_ghost_hand*.py, tests/test_ghost_hand_api.py, tests/test_nexus_dev_workspace_snapshot.py, tests/test_phone_build_source.py, .github/workflows/build-apk.yml, buildozer.spec, README.md, NEXUS_STATUS.md, AI_WORK_GUIDE.md, nexus_ai_phone_build.zip
+- **Opis zmian:** Przywrócono `nexus_ghost` + `POST /ghost-hand` za bramką `NEXUS_GHOST_WORKSPACE`; honest `ghost_hand`/`ghost_hand_git`/`ghost_hand_publish` w `/health`; phone routuje `napraw ` / `ghost hand`; WorkspaceIsolatedRunner rejestrowany w lifespan FastAPI (czyszczony przy shutdown); APK workflow assert `versionName=0.4.2`; docs/README opisują włączenie na Render.
+- **Naprawione błędy:** Ghost Hand wcześniej BLOCKED (brak kodu/endpointu); import-time runner psuł testy „blocked by default”; workflow nadal oczekiwał APK 0.4.0.
+- **Testy wykonane i wyniki:** `unittest discover -s tests` → 240 passed, 3 skipped. Lokalny smoke: `/health.ghost_hand=true` przy ustawionym workspace; `/ghost-hand` zwraca plan (`awaiting_confirmation`).
+- **Testy niewykonane:** Live Render z `NEXUS_GHOST_WORKSPACE`; pełny publish release APK; emulator boot CI.
+- **Nierozwiązane problemy / blokady:** Ghost Hand na produkcji pozostaje wyłączony do czasu ustawienia `NEXUS_GHOST_WORKSPACE` (+ opcjonalnie token GitHub do publish). Pełny emulator boot w CI nadal NOT IMPLEMENTED.
+- **Zadania do kontynuacji:** Ustawić env na Render; poczekać na zielony artifact APK 0.4.2; smoke `napraw …` z telefonu po deployu.

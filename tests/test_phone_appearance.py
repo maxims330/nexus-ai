@@ -48,6 +48,24 @@ class PaletteTests(unittest.TestCase):
         self.assertEqual(appearance.on_accent_color(appearance.ACCENTS["gold"]["rgba"])[0], 0.11)
         self.assertEqual(appearance.on_accent_color((0.1, 0.1, 0.2, 1))[0], 0.98)
 
+    def test_full_personalize_palette_covers_themes_and_accents(self):
+        for name in (
+            "Nexus Noir", "Noc", "AMOLED", "Indygo", "Szafir", "Mięta",
+            "Las", "Ember", "Koral", "Grafit", "Sepia", "Perła",
+        ):
+            self.assertIn(name, appearance.NOIR_PRESETS)
+        self.assertGreaterEqual(len(appearance.NOIR_PRESETS), 16)
+        for key in (
+            "theme", "violet", "indigo", "blue", "cyan", "teal", "green",
+            "lime", "gold", "orange", "coral", "crimson", "rose", "magenta",
+            "slate", "silver",
+        ):
+            self.assertIn(key, appearance.ACCENTS)
+        self.assertGreaterEqual(len(appearance.ACCENTS), 16)
+        self.assertEqual(appearance.canonicalize_theme("Graphite"), "Grafit")
+        self.assertEqual(appearance.canonicalize_theme("Ocean"), "Szafir")
+        self.assertEqual(appearance.canonicalize_theme("Forest"), "Las")
+
 
 class MigrationTests(unittest.TestCase):
     @classmethod
@@ -87,26 +105,6 @@ class MigrationTests(unittest.TestCase):
     def test_restored_noir_catalog_has_light_and_sand(self):
         for name in ("Jasny", "Piasek", "Karmazyn"):
             self.assertIn(name, appearance.NOIR_PRESETS)
-
-    def test_full_personalize_palette_covers_themes_and_accents(self):
-        # Themes: default noir + night + full hue range + light variants.
-        for name in (
-            "Nexus Noir", "Noc", "AMOLED", "Indygo", "Szafir", "Mięta",
-            "Las", "Ember", "Koral", "Grafit", "Sepia", "Perła",
-        ):
-            self.assertIn(name, appearance.NOIR_PRESETS)
-        self.assertGreaterEqual(len(appearance.NOIR_PRESETS), 16)
-        # Accents: theme default + full wheel.
-        for key in (
-            "theme", "violet", "indigo", "blue", "cyan", "teal", "green",
-            "lime", "gold", "orange", "coral", "crimson", "rose", "magenta",
-            "slate", "silver",
-        ):
-            self.assertIn(key, appearance.ACCENTS)
-        self.assertGreaterEqual(len(appearance.ACCENTS), 16)
-        self.assertEqual(appearance.canonicalize_theme("Graphite"), "Grafit")
-        self.assertEqual(appearance.canonicalize_theme("Ocean"), "Szafir")
-        self.assertEqual(appearance.canonicalize_theme("Forest"), "Las")
 
     def test_bundled_fonts_exist(self):
         for name in ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "JetBrainsMono-Regular.ttf"):
