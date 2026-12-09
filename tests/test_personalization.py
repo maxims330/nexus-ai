@@ -72,7 +72,7 @@ class PersonalizationUnitTests(unittest.TestCase):
         self.assertEqual(self.phone.DEFAULT_SETTINGS["emoji_style"], "Bez emoji")
         self.assertEqual(
             self.phone.DEFAULT_SETTINGS["api_url"],
-            "https://nexus-ai-backend-4z66.onrender.com",
+            "https://nexus-ai-backend-042.onrender.com",
         )
         self.assertEqual(self.phone._QUALITY_API["Dokładny"], "precise")
         self.assertEqual(self.phone._QUALITY_API["Szybki"], "fast")

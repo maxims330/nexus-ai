@@ -125,7 +125,7 @@ jobs:
           grep -q ',tzdata' buildozer.spec
           grep -q 'pyjnius' buildozer.spec
           grep -q 'softinput_mode' main.py
-          grep -q 'nexus-ai-backend-4z66.onrender.com' main.py
+          grep -q 'nexus-ai-backend-042.onrender.com' main.py
           grep -q '_normalize_settings' main.py
           grep -q '/chat/stream' main.py
           grep -q 'cancel_generation' main.py
@@ -254,7 +254,7 @@ jobs:
               "THEME_PRESETS",
               "below_target",
               "_normalize_settings",
-              "nexus-ai-backend-4z66.onrender.com",
+              "nexus-ai-backend-042.onrender.com",
               "try_local_answer",
               "try_client_command",
               "QUICK_CHIPS",
@@ -293,7 +293,7 @@ jobs:
     steps:
       - name: Verify production health accepts version >= 0.3.4
         env:
-          NEXUS_BACKEND_URL: https://nexus-ai-backend-4z66.onrender.com
+          NEXUS_BACKEND_URL: https://nexus-ai-backend-042.onrender.com
         run: |
           python - <<'PY'
           import json, os, urllib.error, urllib.request

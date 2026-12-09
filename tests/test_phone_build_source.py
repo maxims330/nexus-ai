@@ -36,7 +36,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("open_notes", text)
         self.assertIn("_normalize_settings", text)
         self.assertIn("softinput_mode", text)
-        self.assertIn("nexus-ai-backend-4z66.onrender.com", text)
+        self.assertIn("nexus-ai-backend-042.onrender.com", text)
         self.assertIn("confirm_delete_conversation", text)
         self.assertIn("chunk_size=1", text)
         # persist() must rebind self.active after copying conversations

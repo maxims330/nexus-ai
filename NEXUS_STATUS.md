@@ -38,4 +38,4 @@
 1. Deploy backend 0.4.2 to Render after merge; set `NEXUS_GHOST_WORKSPACE` (+ optional GitHub token) to enable Ghost Hand.
 2. Install green 0.4.2 APK; smoke notes/todos, chips, weather/currency, and `napraw …` once Ghost Hand is enabled.
 3. Set `NEXUS_BACKEND_HEALTH_URL`; suspend unused Free services (~750h cap).
-4. Default client URL is already the Render HTTPS backend (optional `NEXUS_API_KEY` if enabled).
+4. Default client URL: `https://nexus-ai-backend-042.onrender.com` (0.4.2 + Ghost Hand). Copy Groq/Cloudflare/OpenRouter keys onto that service for model chat; Ghost Hand itself is already on.

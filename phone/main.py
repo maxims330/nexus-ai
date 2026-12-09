@@ -171,7 +171,7 @@ CHAT_TIMEOUT_SECONDS = 210
 HISTORY_SEND_LIMIT = 16
 HEALTH_WAKE_TIMEOUT_SECONDS = 8
 
-_PRODUCTION_API_URL = "https://nexus-ai-backend-4z66.onrender.com"
+_PRODUCTION_API_URL = "https://nexus-ai-backend-042.onrender.com"
 _LEGACY_EMULATOR_URLS = (
     "http://10.0.2.2:8000",
     "http://10.0.3.2:8000",
