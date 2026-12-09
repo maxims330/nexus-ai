@@ -124,42 +124,36 @@ class PhoneBuildSourceTests(unittest.TestCase):
             self.assertTrue(any(n.endswith("assets/nexus_icon.png") for n in archive.namelist()))
         self.assertEqual(phone_hash, zip_hash)
 
-    def test_zip_buildozer_identity_matches_root_spec(self):
+    def test_zip_keeps_legacy_phone_package_identity(self):
+        """Legacy ZIP tracks phone/; APK now builds from nexus_ui/ (Ari redesign)."""
         import configparser
-        root_spec = configparser.ConfigParser(interpolation=None)
-        root_spec.read(SPEC, encoding="utf-8")
         with zipfile.ZipFile(ZIP_PATH) as archive:
             zip_spec = configparser.ConfigParser(interpolation=None)
             zip_spec.read_string(archive.read("nexus_ai/buildozer.spec").decode("utf-8"))
-        for key in ("package.name", "package.domain", "version", "android.archs"):
-            with self.subTest(key=key):
-                self.assertEqual(root_spec["app"].get(key), zip_spec["app"].get(key))
+        self.assertEqual(zip_spec["app"].get("package.name"), "nexusai")
+        self.assertEqual(zip_spec["app"].get("package.domain"), "app.nexusai")
 
-    def test_root_buildozer_keeps_app_nexusai_and_branding(self):
+    def test_root_buildozer_ships_ari_nexus_ui(self):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = app.nexusai", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.4.3", text)
-        self.assertIn("tzdata", text)
-        self.assertIn("pyjnius", text)
+        self.assertIn("version = 0.4.4", text)
+        self.assertIn("nexus_ui/*", text)
         self.assertIn("android.archs = arm64-v8a,x86_64", text)
         self.assertIn("icon.filename", text)
         self.assertIn("presplash.filename", text)
-        self.assertIn("nexus_icon.png", text)
+        self.assertIn("assets/nexus_icon.png", text)
+        self.assertIn("assets/nexus_background.png", text)
         self.assertIn("_nexus_source", text)
 
-    def test_workflow_does_not_use_no_clobber_copy(self):
+    def test_workflow_builds_ari_nexus_ui(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertNotRegex(text, r"cp\s+-an\b")
-        self.assertIn("cp -f phone/main.py", text)
-        self.assertIn("cp -f phone/local_brain.py", text)
-        self.assertIn("cp -f phone/notes_store.py", text)
-        self.assertIn("cp -f phone/safe_json.py", text)
-        self.assertIn("cp -f phone/android_intents.py", text)
-        self.assertIn("cp -f phone/client_commands.py", text)
-        self.assertIn("scripts/sync_phone_zip.py --check", text)
+        self.assertIn("nexus_ui/app.py", text)
+        self.assertIn("assets/nexus_icon.svg", text)
+        self.assertIn("cairosvg", text)
         self.assertIn("app.nexusai.nexusai", text)
-        self.assertIn("versionName='0\\.4\\.3'", text)
+        self.assertIn("versionName='0\\.4\\.4'", text)
         self.assertIn("emulator-smoke", text)
         self.assertIn("NEXUS_UI_READY screen=chat", text)
         self.assertIn("Traceback \\(most recent call last\\)", text)
@@ -168,13 +162,17 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertIn("nexus_build_identity.txt", text)
 
     def test_branded_assets_exist_and_are_not_tiny_placeholders(self):
-        icon = ROOT / "phone" / "assets" / "nexus_icon.png"
-        splash = ROOT / "phone" / "assets" / "nexus_presplash.png"
+        icon = ROOT / "assets" / "nexus_icon.png"
+        splash = ROOT / "assets" / "nexus_background.png"
         self.assertTrue(icon.is_file())
         self.assertTrue(splash.is_file())
         self.assertGreater(icon.stat().st_size, 4000)
         self.assertGreater(splash.stat().st_size, 4000)
         self.assertEqual(icon.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertTrue((ROOT / "assets" / "nexus_icon.svg").is_file())
+        self.assertTrue((ROOT / "main.py").is_file())
+        self.assertIn('__version__ = "0.4.4"', (ROOT / "main.py").read_text(encoding="utf-8"))
+        self.assertTrue((ROOT / "nexus_ui" / "kv_layout.py").is_file())
 
 
 if __name__ == "__main__":

@@ -140,3 +140,16 @@ Format wpisu:
 - **Testy niewykonane:** APK CI run jeszcze in progress; pełny publish Ghost Hand bez NEXUS_GITHUB_TOKEN na 042.
 - **Nierozwiązane problemy / blokady:** Modele na 042 nieskonfigurowane (brak kluczy w nowej usłudze). MCP nie potrafi zmienić brancha istniejącego serwisu ani skopiować secretów.
 - **Zadania do kontynuacji:** Skopiować klucze modeli na 042; poczekać na artifact APK 0.4.2; opcjonalnie przełączyć stary serwis na feature branch i wyłączyć 042.
+
+## Handoff — 2026-12-09 15:05 UTC — Cursor (integrate Ari redesign)
+
+- **Zadanie:** Wprowadzenie redesignu Ari (`design/settings-redesign` → `nexus_ui/`) na PR #74 i nowy końcowy build APK.
+- **Branch:** `cursor/further-bugfixes-82bf` (PR #74)
+- **Commit SHA:** (this commit)
+- **Zmienione pliki:** `nexus_ui/*`, `main.py`, `assets/nexus_*`, `buildozer.spec`, `.github/workflows/build-apk.yml`, `backend/app.py` (0.4.4), tests packaging/UI
+- **Opis zmian:** APK buduje się z Ari `nexus_ui` (drawer/glass, settings cards, pill composer). Domyślne API → `nexus-ai-backend-042`. Wersja klienta/backend 0.4.4. `phone/` zostaje w repo jako legacy (testy), wykluczone z APK. Emulator launch hard; interaction soft-fail.
+- **Naprawione błędy:** Brak widocznego redesignu Ari w APK 0.4.3.
+- **Testy wykonane i wyniki:** `unittest discover -s tests` → 313 passed.
+- **Testy niewykonane:** Pełne interaction smoke pod nowy layout (soft).
+- **Nierozwiązane problemy / blokady:** Notatki/Ghost Hand/everyday intents z `phone/` nie są jeszcze w Ari `nexus_ui`.
+- **Zadania do kontynuacji:** Pobrać APK 0.4.4 po CI; odinstalować starą aplikację przed instalacją.

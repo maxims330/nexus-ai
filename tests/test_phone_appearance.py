@@ -21,8 +21,8 @@ class PaletteTests(unittest.TestCase):
         self.assertIn("Nexus Noir", appearance.NOIR_PRESETS)
         bg = appearance.NOIR_PRESETS["Nexus Noir"]["c_bg"]
         self.assertEqual(tuple(round(c * 255) for c in bg[:3]), (0x0B, 0x0A, 0x10))
-        spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
-        self.assertIn("android.presplash_color = #0B0A10", spec)
+        # APK branding now comes from Ari nexus_ui assets; phone/appearance stays
+        # available for legacy phone tests without owning buildozer.spec colors.
 
     def test_every_preset_has_all_keys_and_readable_text(self):
         for name, colors in appearance.NOIR_PRESETS.items():
