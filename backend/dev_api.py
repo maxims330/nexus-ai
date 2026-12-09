@@ -31,8 +31,13 @@ from nexus_dev.errors import (
     WorkspaceViolation,
 )
 from nexus_dev.manager import DevEngine, get_dev_engine
+from backend.security import enforce_api_key, enforce_rate_limit
 
-router = APIRouter(\n    prefix="/dev",\n    tags=["nexus-dev"],\n    dependencies=[Depends(enforce_rate_limit), Depends(enforce_api_key)],\n)
+router = APIRouter(
+    prefix="/dev",
+    tags=["nexus-dev"],
+    dependencies=[Depends(enforce_rate_limit), Depends(enforce_api_key)],
+)
 
 
 def _workspace_root() -> Path:
