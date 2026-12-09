@@ -601,7 +601,7 @@ def _tool_error_response(exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=400, content={"ok": False, "detail": detail})
 
 
-@app.get("/tools/weather")
+@app.get("/tools/weather", dependencies=[Depends(enforce_rate_limit), Depends(enforce_api_key)])
 def tools_weather(city: str = "Warszawa"):
     try:
         return build_weather_payload(city)
@@ -609,7 +609,7 @@ def tools_weather(city: str = "Warszawa"):
         return _tool_error_response(exc)
 
 
-@app.get("/tools/currency")
+@app.get("/tools/currency", dependencies=[Depends(enforce_rate_limit), Depends(enforce_api_key)])
 def tools_currency(code: str = "EUR", amount: float | None = None):
     try:
         return build_currency_payload(code, amount)
@@ -617,7 +617,7 @@ def tools_currency(code: str = "EUR", amount: float | None = None):
         return _tool_error_response(exc)
 
 
-@app.get("/tools/holidays")
+@app.get("/tools/holidays", dependencies=[Depends(enforce_rate_limit), Depends(enforce_api_key)])
 def tools_holidays(year: int | None = None):
     try:
         return build_holidays_payload(year)
@@ -625,7 +625,7 @@ def tools_holidays(year: int | None = None):
         return _tool_error_response(exc)
 
 
-@app.get("/tools/convert")
+@app.get("/tools/convert", dependencies=[Depends(enforce_rate_limit), Depends(enforce_api_key)])
 def tools_convert(
     value: float = Query(...),
     to: str = Query(...),
