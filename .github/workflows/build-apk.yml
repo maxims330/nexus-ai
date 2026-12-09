@@ -184,7 +184,7 @@ jobs:
           test -n "$AAPT"
           test -n "$APK"
           BADGING="$("$AAPT" dump badging "$APK")"
-          printf '%s\n' "$BADGING" | grep -F "package: name='app.nexusai.mobile'"
+          printf '%s\n' "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
           PERMISSIONS="$("$AAPT" dump permissions "$APK")"
           if printf '%s\n' "$PERMISSIONS" | grep -E 'READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE'; then
             echo "APK requests broad external storage access"
