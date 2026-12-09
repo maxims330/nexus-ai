@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import unittest
 from datetime import date
@@ -193,6 +194,46 @@ class EverydayToolsApiTests(unittest.TestCase):
         body = chat.json()
         self.assertEqual(body.get("mode"), "local_tools")
         self.assertIn("PLN", body.get("reply", ""))
+
+
+    def test_health_reports_skipped_provider_without_secrets(self):
+        models = [
+            {
+                "name": "groq-valid",
+                "base_url": "https://api.groq.com/openai/v1",
+                "api_key_env": "GROQ_API_KEY",
+                "model": "openai/gpt-oss-20b",
+                "free_tier_only": True,
+            },
+            {
+                "name": "broken-provider",
+                "base_url": "http://example.invalid/v1",
+                "api_key_env": "BROKEN_PROVIDER_KEY",
+                "model": "not-allowed",
+                "free_tier_only": True,
+            },
+        ]
+        secret_marker = "HEALTH_MUST_NOT_LEAK_THIS"
+        with patch.dict(
+            os.environ,
+            {
+                "NEXUS_FREE_MODELS": json.dumps(models),
+                "GROQ_API_KEY": "working-test-key",
+                "BROKEN_PROVIDER_KEY": secret_marker,
+            },
+            clear=False,
+        ):
+            get_nexus_core.cache_clear()
+            response = self.client.get("/health")
+            get_nexus_core.cache_clear()
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["provider_config_warnings_count"], 1)
+        self.assertEqual(payload["provider_config_warnings"][0]["provider"], "broken-provider")
+        serialized = response.text
+        self.assertNotIn(secret_marker, serialized)
+        self.assertNotIn("working-test-key", serialized)
 
 
 if __name__ == "__main__":
