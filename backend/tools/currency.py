@@ -190,7 +190,10 @@ def format_currency_reply(payload: dict[str, Any]) -> str:
     date = payload.get("effective_date") or "?"
     name = payload.get("currency") or code
     if code == "PLN":
-        return "1 PLN = 1 PLN (waluta bazowa NBP)."
+        return "{amount:g} PLN = {pln:g} PLN (waluta bazowa NBP).".format(
+            amount=float(amount),
+            pln=float(pln),
+        )
     return (
         "{amount:g} {code} ({name}) = {pln:.4f} PLN "
         "(średni kurs NBP tabela {table}: {mid:.4f} PLN, data {date})."
