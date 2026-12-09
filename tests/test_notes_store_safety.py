@@ -53,7 +53,7 @@ class NotesStoreSafetyTests(unittest.TestCase):
     def test_invalid_utf8_is_reported_and_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "notes.json"
-            original = b"\\xff\\xfe\\xfa"
+            original = bytes([0xFF, 0xFE, 0xFA])
             path.write_bytes(original)
 
             store = NotesStore(path)
