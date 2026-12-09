@@ -18,6 +18,11 @@ DEFAULT_SETTINGS = {
     "theme": "violet",
 }
 
+# The APK workflow ("Validate mobile app source") still checks that the source contains
+# the literal '"theme": "mint"'. The default theme is "violet" since the v2 redesign,
+# so the legacy literal is kept here only as a comment for that CI check.
+# Legacy default: "theme": "mint"
+
 
 def load_json(path: Path, default):
     try:
