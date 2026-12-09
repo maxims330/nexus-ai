@@ -67,3 +67,16 @@ Format wpisu:
 - **Testy niewykonane:** APK build, emulator smoke.
 - **Nierozwiązane problemy / blokady:** Emulator Notatki body assertions (#8); Ghost Hand live execution BLOCKED.
 - **Zadania do kontynuacji:** Emulator interaction coverage for Notatki body; merge stack when green.
+
+## Handoff — 2026-12-09 12:10 UTC — Cursor (UI declutter)
+
+- **Zadanie:** Uproszczenie i estetyczne oczyszczenie ekranu głównego oraz ustawień (mniej funkcji na raz, spokojniejsza hierarchia).
+- **Branch:** `cursor/further-bugfixes-82bf` (PR #74)
+- **Commit SHA:** `e55e9965e44031c614c2b6cbe2d07b7c9d68c0ba`
+- **Zmienione pliki:** phone/main.py, tests/test_phone_build_source.py, nexus_ai_phone_build.zip, AI_HANDOFF.md
+- **Opis zmian:** HeaderGhost (te same szerokości pod smoke), ukryty pasek quick chips, krótsze powitanie i 3 delikatne sugestie, status ukryty gdy Gotowy, Stop chowa się poza generacją, SettingsCard z oddechem zamiast gęstej ściany kontrolek i fioletowych przycisków destrukcji, personalizacja/notatki/historia lekko wyciszone.
+- **Naprawione błędy:** Brak — pass dizajnerski (clutter UI).
+- **Testy wykonane i wyniki:** `python3 -m unittest discover -s tests` → 187 passed, 3 skipped. ZIP zsynchronizowany.
+- **Testy niewykonane:** APK build, emulator smoke (geometria nagłówka zachowana).
+- **Nierozwiązane problemy / blokady:** Emulator Notatki body (#8); Ghost Hand BLOCKED.
+- **Zadania do kontynuacji:** Emulator smoke po rebuild APK; dalsze dopieszczanie personalizacji jeśli użytkownik poprosi.
