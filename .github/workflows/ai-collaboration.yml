@@ -1,0 +1,70 @@
+name: AI Collaboration Checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  actions: read
+
+jobs:
+  ai-status-and-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Generate AI_REPO_STATUS.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python scripts/generate_ai_repo_status.py
+          # Do not commit automatically to avoid noise; just artifact or comment
+          echo "Status generated (see logs / artifact)"
+
+      - name: Run AI change audit
+        id: audit
+        continue-on-error: true
+        run: |
+          python scripts/ai_audit_changes.py > audit.txt 2>&1 || true
+          cat audit.txt
+
+      - name: Comment audit summary on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let body = '### AI Collaboration Audit\n\n';
+            try {
+              const audit = fs.readFileSync('audit.txt', 'utf8');
+              body += '```\n' + audit.slice(0, 6000) + '\n```\n';
+            } catch (e) {
+              body += 'Audit output unavailable.\n';
+            }
+            body += '\nSee also `AI_WORK_GUIDE.md`, `AI_REPO_STATUS.md`, `AI_HANDOFF.md`, `AI_AGENT_RULES.md`.\n';
+            body += 'This check does **not** approve or merge the PR.';
+            github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: body
+            });
+
+      - name: Upload status artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-repo-status
+          path: AI_REPO_STATUS.md
+          if-no-files-found: ignore
