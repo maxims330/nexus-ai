@@ -26,6 +26,8 @@ android.accept_sdk_license = True
 # ("Failed to find package build-tools;38.0.0rc1" -> "Aidl not found").
 # CI preinstalls build-tools;35.0.0 and this flag skips that RC upgrade.
 android.skip_update = True
+# Stable release APK is signed with the owner-managed P4A_RELEASE_* keystore (see docs/ANDROID_SIGNING.md).
+android.release_artifact = apk
 # Emulator HTTP only via network_security_config (not global cleartext).
 android.extra_manifest_application_arguments = %(source.dir)s/android/extra_manifest_application_arguments.txt
 android.add_resources = %(source.dir)s/android/res
