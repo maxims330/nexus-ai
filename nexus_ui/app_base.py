@@ -130,7 +130,7 @@ class NexusAppBase(SettingsMixin, App):
                 self.memory = migrated_memory
                 save_json(self.memory_path, self.memory)
         self.pending_attachments: list[dict] = []
-        self.model_options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
+        self.model_options = [{"id": "auto", "label": "Automatyczny"}]
         self.model_display_to_id = {self.model_options[0]["label"]: "auto"}
         self.request_in_progress = False
         self.last_model_report = {
@@ -215,7 +215,9 @@ class NexusAppBase(SettingsMixin, App):
         self.chat_screen.model_label = str(model)
         name = str(self.settings.get("assistant_name") or "").strip() or "NEXUS"
         self.chat_screen.input_hint = "Zapytaj " + name
-        self.chat_screen.model_display = self._model_display_name(model)
+        self.chat_screen.model_display = self._model_display_name(model, assistant_name=name)
+        # Only look tappable when there is more than one real choice.
+        self.chat_screen.model_selectable = self._model_picker_available()
         self.chat_screen.empty = not self.history
         initial = name[:1].upper() or "N"
         for target in (getattr(self, "drawer", None), getattr(self, "settings_screen", None)):
@@ -223,11 +225,17 @@ class NexusAppBase(SettingsMixin, App):
                 target.profile_name = name
                 target.profile_initial = initial
 
-    def _model_display_name(self, model) -> str:
-        """Short friendly model name for the pill in the top bar."""
+    def _model_picker_available(self) -> bool:
+        options = getattr(self, "model_options", None) or []
+        return len(options) > 1
+
+    def _model_display_name(self, model, assistant_name=None) -> str:
+        """Short friendly name for the top-bar pill (no fake 'Auto' dropdown)."""
         model = str(model or "auto")
+        name = str(assistant_name or self.settings.get("assistant_name") or "").strip() or "NEXUS"
         if model == "auto":
-            text = "NEXUS Auto"
+            # Single automatic mode: show the assistant, not a fake model picker label.
+            text = name
         else:
             text = model
             for option in getattr(self, "model_options", []) or []:
@@ -392,18 +400,24 @@ class NexusAppBase(SettingsMixin, App):
         container = self.chat_screen.ids.messages
         container.clear_widgets()
         # An empty conversation shows the centred "Witaj ponownie" state instead of a message.
-        for item in self.history[-100:]:
-            self.add_bubble(item["content"], item["role"])
+        # Pass real history indexes so long-press acts on *that* bubble, not "the last" one.
+        start = max(0, len(self.history) - 100)
+        for index in range(start, len(self.history)):
+            item = self.history[index]
+            self.add_bubble(item["content"], item["role"], history_index=index)
         Clock.schedule_once(lambda _dt: setattr(self.chat_screen.ids.scroll, "scroll_y", 0), 0.05)
 
-    def add_bubble(self, text: str, role: str):
+    def add_bubble(self, text: str, role: str, history_index=None):
         entry = ChatEntry(content=str(text), role=role, size_hint_x=1)
         self.chat_screen.empty = False
         if role == "assistant":
-            for index in range(len(self.history) - 1, -1, -1):
-                item = self.history[index]
-                if item.get("role") == "assistant" and item.get("content") == str(text):
-                    entry.history_index = index
-                    break
+            if history_index is not None and int(history_index) >= 0:
+                entry.history_index = int(history_index)
+            else:
+                for index in range(len(self.history) - 1, -1, -1):
+                    item = self.history[index]
+                    if item.get("role") == "assistant" and item.get("content") == str(text):
+                        entry.history_index = index
+                        break
         self.chat_screen.ids.messages.add_widget(entry)
         return entry

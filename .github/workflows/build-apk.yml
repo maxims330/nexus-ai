@@ -109,8 +109,8 @@ jobs:
           grep -q 'android.skip_update = True' buildozer.spec
           grep -q 'package.name = nexusai' buildozer.spec
           grep -q 'package.domain = app.nexusai' buildozer.spec
-          grep -q '^version = 0.4.1' buildozer.spec
-          grep -q '__version__ = "0.4.1"' nexus_ui/__init__.py
+          grep -q '^version = 0.4.2' buildozer.spec
+          grep -q '__version__ = "0.4.2"' nexus_ui/__init__.py
           grep -q ',tzdata' buildozer.spec
           grep -q 'pyjnius' buildozer.spec
           grep -q 'arm64-v8a,x86_64' buildozer.spec
@@ -240,7 +240,7 @@ jobs:
           assert not leaked, leaked
           text = code.decode("latin1", errors="ignore")
           for needle in (
-              "0.4.1",
+              "0.4.2",
               "/chat/stream",
               "cancel_generation",
               "send_or_stop",

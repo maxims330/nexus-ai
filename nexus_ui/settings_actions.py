@@ -260,6 +260,8 @@ class SettingsActionsMixin:
         from kivy.uix.scrollview import ScrollView
 
         values = [str(v) for v in spinner.values]
+        if len(values) <= 1:
+            return
         content = BoxLayout(orientation="vertical", spacing=dp(6))
         scroll = ScrollView(do_scroll_x=False, bar_width=dp(2))
         options = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(2))
@@ -273,6 +275,7 @@ class SettingsActionsMixin:
             size_hint=(1, None),
             height=min(dp(84 + 54 * max(rows, 1)), dp(520)),
             pos_hint={"x": 0, "y": 0},
+            auto_dismiss=True,
         )
 
         def choose(value):

@@ -78,7 +78,7 @@ class TestModelSpinnerState(unittest.TestCase):
             from nexus_ui.settings_actions import model_spinner_state
         except ImportError:
             self.skipTest("kivy not installed")
-        options = [{"id": "auto", "label": "Automatyczny (zalecany)"},
+        options = [{"id": "auto", "label": "Automatyczny"},
                    {"id": "groq-oss-120b", "label": "gpt-oss-120b · groq"}]
         values, text, mapping = model_spinner_state(options, {}, "cloudflare-glm")
         self.assertEqual(text, "cloudflare-glm (niedostępny)")

@@ -128,7 +128,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         text = SPEC.read_text(encoding="utf-8")
         self.assertIn("package.domain = app.nexusai", text)
         self.assertIn("package.name = nexusai", text)
-        self.assertIn("version = 0.4.1", text)
+        self.assertIn("version = 0.4.2", text)
         self.assertIn("tzdata", text)
         self.assertIn("pyjnius", text)
         self.assertIn("android.archs = arm64-v8a,x86_64", text)

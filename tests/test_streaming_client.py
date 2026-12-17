@@ -360,11 +360,11 @@ class SourceContractTests(unittest.TestCase):
 
     def test_version_supersedes_main(self):
         spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
-        self.assertIn("version = 0.4.1", spec)
+        self.assertIn("version = 0.4.2", spec)
         self.assertIn("package.domain = app.nexusai", spec)
         self.assertIn("package.name = nexusai", spec)
         from nexus_ui import __version__
-        self.assertEqual(__version__, "0.4.1")
+        self.assertEqual(__version__, "0.4.2")
 
 
 if __name__ == "__main__":

@@ -377,15 +377,16 @@ KV = r"""
 
 <ModelPill@ButtonBehavior+BoxLayout>:
     label: ""
+    selectable: False
     size_hint: None, None
     height: dp(40)
     width: self.minimum_width
     pos_hint: {"center_y": 0.5}
-    padding: dp(14), 0, dp(10), 0
+    padding: dp(14), 0, (dp(10) if self.selectable else dp(14)), 0
     spacing: dp(8)
     canvas.before:
         Color:
-            rgba: app.c_card_press if self.state == "down" else app.c_card
+            rgba: (app.c_card_press if self.state == "down" else app.c_card) if self.selectable else app.c_card
         RoundedRectangle:
             pos: self.pos
             size: self.size
@@ -402,7 +403,8 @@ KV = r"""
         name: "chevron_down"
         color: app.c_muted
         size_hint: None, None
-        size: dp(14), dp(14)
+        size: (dp(14) if root.selectable else 0), (dp(14) if root.selectable else 0)
+        opacity: 1 if root.selectable else 0
         pos_hint: {"center_y": 0.5}
         line_width: 1.6
 
@@ -460,6 +462,7 @@ KV = r"""
             ModelPill:
                 id: model_pill
                 label: root.model_display
+                selectable: root.model_selectable
                 on_release: app.open_model_sheet()
             Widget:
             IconButton:
@@ -1050,22 +1053,31 @@ KV = r"""
                             text: "Model"
                         RowSpinner:
                             id: model_select
-                            text: "Automatyczny (zalecany)"
-                            values: ("Automatyczny (zalecany)",)
+                            text: "Automatyczny"
+                            values: ("Automatyczny",)
                             picker_title: "Model"
                             open_picker: app.open_choice_picker
                             on_text: app.autosave_from_spinners()
                     RowDivider:
-                    ActionRow:
-                        icon: "refresh"
-                        text: "Odśwież listę modeli"
-                        on_release: app.refresh_available_models()
+                    SettingsRow:
+                        RowIcon:
+                            name: "bolt"
+                        RowTitle:
+                            text: "Tryb odpowiedzi"
+                        RowSpinner:
+                            id: thinking_mode
+                            text: "Tryb zwykły"
+                            values: ["Tryb szybki", "Tryb zwykły", "Tryb intensywny"]
+                            labels: ["Szybki", "Zwykły", "Dłuższy"]
+                            picker_title: "Tryb odpowiedzi"
+                            open_picker: app.open_choice_picker
+                            on_text: app.autosave_from_spinners()
                     RowDivider:
                     SettingsRow:
                         RowIcon:
                             name: "lines"
                         RowTitle:
-                            text: "Długość odpowiedzi"
+                            text: "Długość"
                         RowSpinner:
                             id: response_length
                             text: "Zwykła długość"
@@ -1078,23 +1090,9 @@ KV = r"""
                     RowDivider:
                     SettingsRow:
                         RowIcon:
-                            name: "bolt"
-                        RowTitle:
-                            text: "Tryb pracy"
-                        RowSpinner:
-                            id: thinking_mode
-                            text: "Tryb zwykły"
-                            values: ["Tryb szybki", "Tryb zwykły", "Tryb intensywny"]
-                            labels: ["Szybki", "Zwykły", "Intensywny"]
-                            picker_title: "Tryb pracy"
-                            open_picker: app.open_choice_picker
-                            on_text: app.autosave_from_spinners()
-                    RowDivider:
-                    SettingsRow:
-                        RowIcon:
                             name: "layers"
                         RowTitle:
-                            text: "Wiele modeli naraz"
+                            text: "Dokładniejsza odpowiedź"
                         AnchorLayout:
                             size_hint_x: None
                             width: dp(50)

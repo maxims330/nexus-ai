@@ -54,7 +54,7 @@ def effective_length(settings: dict) -> str:
 
 
 def answer_quality(settings: dict) -> str:
-    """'Wiele modeli naraz' (multi_brain) -> backend quality=precise."""
+    """'Dokładniejsza odpowiedź' (multi_brain) -> backend quality=precise."""
     return QUALITY_MULTI if bool(settings.get("multi_brain")) else QUALITY_FAST
 
 
