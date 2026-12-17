@@ -87,6 +87,23 @@ def compose_instructions(settings: dict, memory: Iterable[str]) -> str:
     return "\n".join(parts)[:CUSTOM_INSTRUCTIONS_LIMIT]
 
 
+def _is_current_user_turn(history_content: str, message: str) -> bool:
+    """True when history's trailing user bubble is this send (with or without attach note)."""
+    msg = (message or "").strip()[:MESSAGE_LIMIT]
+    content = (history_content or "").strip()[:MESSAGE_LIMIT]
+    if not content:
+        return False
+    if content == msg:
+        return True
+    # Client may store "pytanie\\n[plik.pdf]" while message is bare "pytanie".
+    if msg and (content.startswith(msg + "\n[") or content.startswith(msg + "\n·")):
+        return True
+    # Or the API message already includes the note and history matches it.
+    if msg and msg.startswith(content + "\n["):
+        return True
+    return False
+
+
 def clean_history(history: Iterable[dict], message: str) -> list[dict]:
     out = []
     for item in history or []:
@@ -99,8 +116,8 @@ def clean_history(history: Iterable[dict], message: str) -> list[dict]:
         content = content.strip()
         if content:
             out.append({"role": role, "content": content[:MESSAGE_LIMIT]})
-    # body.message carries the current turn; drop its trailing copy.
-    if out and out[-1]["role"] == "user" and out[-1]["content"] == (message or "").strip()[:MESSAGE_LIMIT]:
+    # body.message carries the current turn; drop its trailing copy (exact or with note).
+    if out and out[-1]["role"] == "user" and _is_current_user_turn(out[-1]["content"], message):
         out = out[:-1]
     return out[-HISTORY_LIMIT:]
 

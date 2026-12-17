@@ -118,6 +118,32 @@ class PayloadTests(unittest.TestCase):
         for key in ("assistant_name", "personality", "custom_instructions", "quality"):
             self.assertIn(key, p)
 
+    def test_clean_history_drops_attach_note_duplicate(self):
+        from nexus_ui.chat_stream import clean_history
+
+        history = [
+            {"role": "user", "content": "wcześniej"},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "przeanalizuj\n[notatka.pdf]"},
+        ]
+        cleaned = clean_history(history, "przeanalizuj\n[notatka.pdf]")
+        self.assertEqual(
+            cleaned,
+            [
+                {"role": "user", "content": "wcześniej"},
+                {"role": "assistant", "content": "ok"},
+            ],
+        )
+        # Bare message still strips history that added a filename note.
+        cleaned = clean_history(history, "przeanalizuj")
+        self.assertEqual(
+            cleaned,
+            [
+                {"role": "user", "content": "wcześniej"},
+                {"role": "assistant", "content": "ok"},
+            ],
+        )
+
     def test_instructions_fold_length_and_stay_under_backend_limit(self):
         text = compose_instructions(
             {"custom_instructions": "x" * 1500, "thinking_mode": "fast"}, ["fakt " * 40] * 50

@@ -36,6 +36,12 @@ class TestMessageMenusActOnSelectedReply(unittest.TestCase):
         self.assertIn("def on_touch_move", entry)
         self.assertIn("abs(touch.dy)", entry)
 
+    def test_long_press_ignored_while_streaming(self):
+        source = _read("nexus_ui", "widgets.py")
+        entry = source.split("class ChatEntry")[1].split("class SplashScreen")[0]
+        menu = entry.split("def _open_context_menu")[1]
+        self.assertIn("if self.streaming:", menu)
+
 
 class TestModelPillSimplicity(unittest.TestCase):
     def test_pill_not_selectable_when_only_auto(self):

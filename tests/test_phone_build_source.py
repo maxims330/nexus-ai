@@ -144,7 +144,7 @@ class PhoneBuildSourceTests(unittest.TestCase):
         self.assertNotIn("cp -f phone/main.py", text)
         self.assertIn('"nexus_ui/**"', text)
         self.assertIn("app.nexusai.nexusai", text)
-        self.assertIn("versionName='0\\.4\\.1'", text)
+        self.assertIn("versionName='0\\.4\\.2'", text)
         self.assertIn("native-code:.*'x86_64'", text)
         self.assertIn("emulator-smoke", text)
         self.assertIn("NEXUS_UI_READY screen=chat", text)

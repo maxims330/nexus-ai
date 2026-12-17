@@ -205,7 +205,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | head -n 5
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.4\.1'"
+          echo "$BADGING" | grep -E "versionName='0\.4\.2'"
           echo "$BADGING" | grep -F "uses-permission: name='android.permission.INTERNET'"
           # Require both phone (arm64) and emulator (x86_64) ABIs for CI smoke.
           echo "$BADGING" | grep -E "native-code:.*'arm64-v8a'"

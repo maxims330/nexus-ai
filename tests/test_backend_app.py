@@ -88,6 +88,27 @@ class BackendAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("not configured", response.text)
 
+    def test_unknown_quality_returns_422(self):
+        fake = FakeNexusCore()
+        with patch("backend.app.get_nexus_core", return_value=fake):
+            response = self.client.post(
+                "/chat",
+                json={"message": "Cześć", "quality": "ultra-mega-mode"},
+            )
+        self.assertEqual(response.status_code, 422)
+        self.assertIsNone(fake.call)
+
+    def test_quality_aliases_map_to_precise(self):
+        from backend.app import normalize_chat_quality
+
+        self.assertEqual(normalize_chat_quality("dokładny"), "precise")
+        self.assertEqual(normalize_chat_quality("dokladny"), "precise")
+        self.assertEqual(normalize_chat_quality("synteza"), "precise")
+        self.assertEqual(normalize_chat_quality("fast"), "fast")
+        with self.assertRaises(Exception) as ctx:
+            normalize_chat_quality("not-a-mode")
+        self.assertEqual(ctx.exception.status_code, 422)
+
     def test_whitespace_message_returns_400(self):
         from nexus_core.engine import NexusCore, ProviderConfig
 

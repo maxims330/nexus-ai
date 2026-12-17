@@ -122,6 +122,10 @@ class ChatEntry(BoxLayout):
         if self._hold_touch_uid != touch_uid:
             return
         self._hold_event = None
+        # In-flight stream bubble has no committed history index — don't open
+        # actions for a different (previous) reply by accident.
+        if self.streaming:
+            return
         app = App.get_running_app()
         if app is None:
             return
