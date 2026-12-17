@@ -238,8 +238,8 @@ KV = r"""
     name: "splash"
     BoxLayout:
         orientation: "vertical"
-        padding: dp(28)
-        spacing: dp(10)
+        padding: dp(24), (dp(16) + app.safe_top), dp(24), (dp(16) + app.safe_bottom)
+        spacing: dp(8)
         canvas.before:
             Color:
                 rgba: app.c_bg
@@ -250,43 +250,43 @@ KV = r"""
         Image:
             source: "assets/nexus_icon.png"
             size_hint: None, None
-            size: dp(128), dp(128)
+            size: dp(96), dp(96)
             pos_hint: {"center_x": 0.5}
             allow_stretch: True
             keep_ratio: True
         Label:
             text: "NEXUS AI"
-            font_size: "28sp"
+            font_size: "24sp"
             bold: True
             color: app.c_text
             size_hint_y: None
-            height: dp(40)
+            height: dp(34)
         Label:
             text: "Asystent AI"
             font_size: "12sp"
             color: app.c_muted
             size_hint_y: None
-            height: dp(22)
+            height: dp(20)
         Label:
             id: startup_error
             text: "Uruchamianie..."
             font_size: "10sp"
             color: app.c_hint
             size_hint_y: None
-            height: dp(20)
+            height: dp(18)
         Widget:
 
 <ChatEntry>:
     orientation: "vertical"
     size_hint_y: None
     height: self.minimum_height
-    spacing: dp(3)
-    padding: dp(6), dp(10), dp(6), dp(10)
+    spacing: dp(2)
+    padding: dp(4), dp(6), dp(4), dp(6)
     Label:
         text: "NEXUS" if root.role == "assistant" else "Ty"
         size_hint_y: None
-        height: dp(16)
-        font_size: "11sp"
+        height: dp(14)
+        font_size: "10sp"
         bold: True
         color: app.c_accent_line if root.role == "assistant" else app.c_muted
         halign: "left"
@@ -299,23 +299,23 @@ KV = r"""
         text_size: self.width, None
         halign: "left"
         valign: "top"
-        font_size: "15sp"
-        line_height: 1.15
+        font_size: "14sp"
+        line_height: 1.12
         color: app.c_text
     Widget:
         # Pulsing violet dot while the answer streams (ChatGPT-like, no bubble).
         size_hint_y: None
-        height: dp(16) if root.streaming else 0
+        height: dp(14) if root.streaming else 0
         opacity: 1 if root.streaming else 0
         canvas:
             Color:
                 rgba: (app.c_accent_line[0], app.c_accent_line[1], app.c_accent_line[2], root.pulse if root.streaming else 0)
             Ellipse:
-                pos: self.x + dp(2), self.center_y - dp(5)
-                size: dp(10), dp(10)
+                pos: self.x + dp(2), self.center_y - dp(4)
+                size: dp(8), dp(8)
     BoxLayout:
         size_hint_y: None
-        height: dp(30) if (root.role == "assistant" and not root.streaming) else 0
+        height: dp(26) if (root.role == "assistant" and not root.streaming) else 0
         opacity: 1 if (root.role == "assistant" and not root.streaming) else 0
         disabled: root.role != "assistant" or root.streaming
         spacing: dp(2)
@@ -323,16 +323,16 @@ KV = r"""
             icon: "copy"
             filled: False
             icon_color: app.c_hint
-            icon_px: dp(17)
-            size: dp(30), dp(30)
+            icon_px: dp(15)
+            size: dp(26), dp(26)
             pos_hint: {"center_y": 0.5}
             on_release: app.copy_text(root.content)
         IconButton:
             icon: "share"
             filled: False
             icon_color: app.c_hint
-            icon_px: dp(17)
-            size: dp(30), dp(30)
+            icon_px: dp(15)
+            size: dp(26), dp(26)
             pos_hint: {"center_y": 0.5}
             on_release: app.share_text(root.content)
         Widget:
@@ -365,7 +365,7 @@ KV = r"""
 
 <SparkleBadge@Widget>:
     size_hint: None, None
-    size: dp(18), dp(18)
+    size: dp(14), dp(14)
     canvas:
         Color:
             rgba: (1, 1, 1, 1)
@@ -379,23 +379,23 @@ KV = r"""
     label: ""
     selectable: False
     size_hint: None, None
-    height: dp(40)
+    height: dp(34)
     width: self.minimum_width
     pos_hint: {"center_y": 0.5}
-    padding: dp(14), 0, (dp(10) if self.selectable else dp(14)), 0
-    spacing: dp(8)
+    padding: dp(10), 0, (dp(8) if self.selectable else dp(10)), 0
+    spacing: dp(6)
     canvas.before:
         Color:
             rgba: (app.c_card_press if self.state == "down" else app.c_card) if self.selectable else app.c_card
         RoundedRectangle:
             pos: self.pos
             size: self.size
-            radius: [dp(20)]
+            radius: [dp(17)]
     SparkleBadge:
         pos_hint: {"center_y": 0.5}
     Label:
         text: root.label
-        font_size: "15sp"
+        font_size: "13sp"
         color: app.c_text
         size_hint_x: None
         width: self.texture_size[0]
@@ -403,14 +403,14 @@ KV = r"""
         name: "chevron_down"
         color: app.c_muted
         size_hint: None, None
-        size: (dp(14) if root.selectable else 0), (dp(14) if root.selectable else 0)
+        size: (dp(12) if root.selectable else 0), (dp(12) if root.selectable else 0)
         opacity: 1 if root.selectable else 0
         pos_hint: {"center_y": 0.5}
         line_width: 1.6
 
 <SendButton@Button>:
     size_hint: None, None
-    size: dp(40), dp(40)
+    size: dp(36), dp(36)
     pos_hint: {"center_y": 0.5}
     background_normal: ""
     background_down: ""
@@ -442,8 +442,9 @@ KV = r"""
     name: "chat"
     BoxLayout:
         orientation: "vertical"
-        padding: dp(16), dp(10), dp(16), dp(12)
-        spacing: dp(8)
+        # safe_top / safe_bottom keep the chrome clear of clock, battery, gesture nav.
+        padding: dp(12), (dp(4) + app.safe_top), dp(12), (dp(6) + app.safe_bottom)
+        spacing: dp(4)
         canvas.before:
             Color:
                 rgba: app.c_bg
@@ -453,10 +454,12 @@ KV = r"""
         BoxLayout:
             id: top_bar
             size_hint_y: None
-            height: dp(48)
+            height: dp(40)
             IconButton:
                 id: menu_btn
                 icon: "menu"
+                size: dp(40), dp(40)
+                icon_px: dp(20)
                 on_release: app.open_drawer()
             Widget:
             ModelPill:
@@ -468,6 +471,8 @@ KV = r"""
             IconButton:
                 id: new_chat_btn
                 icon: "new_chat"
+                size: dp(40), dp(40)
+                icon_px: dp(20)
                 on_release: app.new_conversation()
         FloatLayout:
             ScrollView:
@@ -482,32 +487,32 @@ KV = r"""
                     orientation: "vertical"
                     size_hint_y: None
                     height: self.minimum_height
-                    spacing: dp(10)
-                    padding: dp(2), dp(8)
+                    spacing: dp(6)
+                    padding: dp(2), dp(4)
             BoxLayout:
                 id: empty_state
                 orientation: "vertical"
                 size_hint: 1, None
-                height: dp(76)
+                height: dp(64)
                 pos_hint: {"center_x": 0.5, "center_y": 0.52}
                 opacity: 1 if root.empty else 0
-                spacing: dp(6)
+                spacing: dp(4)
                 Label:
                     text: "Witaj ponownie"
-                    font_size: "28sp"
+                    font_size: "22sp"
                     bold: True
                     color: app.c_text
                 Label:
                     text: "W czym mogę pomóc?"
-                    font_size: "17sp"
+                    font_size: "14sp"
                     color: app.c_muted
         Label:
             id: status
             text: root.status_text
             size_hint_y: None
-            height: dp(20) if root.status_text != "" else 0
+            height: dp(16) if root.status_text != "" else 0
             opacity: 1 if root.status_text != "" else 0
-            font_size: "11sp"
+            font_size: "10sp"
             color: app.c_muted
             halign: "center"
             valign: "middle"
@@ -522,45 +527,47 @@ KV = r"""
         BoxLayout:
             id: composer
             size_hint_y: None
-            height: max(dp(56), message_input.height + dp(12))
+            height: max(dp(48), message_input.height + dp(8))
             spacing: dp(2)
-            padding: dp(8), dp(6), dp(8), dp(6)
+            padding: dp(6), dp(4), dp(6), dp(4)
             canvas.before:
                 Color:
                     rgba: app.c_card
                 RoundedRectangle:
                     pos: self.pos
                     size: self.size
-                    radius: [min(self.height / 2.0, dp(28))]
+                    radius: [min(self.height / 2.0, dp(24))]
             IconButton:
                 id: plus_btn
                 icon: "plus"
                 filled: False
-                size: dp(40), dp(40)
+                size: dp(36), dp(36)
+                icon_px: dp(18)
                 pos_hint: {}
                 on_release: app.open_plus_menu()
             ChatInput:
                 id: message_input
                 hint_text: root.input_hint
                 size_hint_y: None
-                height: dp(44)
+                height: dp(36)
                 multiline: True
                 do_wrap: True
-                font_size: "16sp"
+                font_size: "15sp"
                 background_normal: ""
                 background_active: ""
                 background_color: (0, 0, 0, 0)
                 foreground_color: app.c_text
                 hint_text_color: app.c_hint
                 cursor_color: app.c_cursor
-                padding: dp(4), dp(12), dp(8), dp(12)
+                padding: dp(4), dp(8), dp(6), dp(8)
                 on_text: root.has_text = len(self.text.strip()) > 0
             IconButton:
                 id: more_btn
                 icon: "dots"
                 filled: False
                 icon_color: app.c_muted
-                size: (dp(36) if not root.empty else 0), dp(40)
+                size: (dp(32) if not root.empty else 0), dp(36)
+                icon_px: dp(18)
                 opacity: 0 if root.empty else 1
                 disabled: root.empty
                 pos_hint: {}
@@ -569,7 +576,7 @@ KV = r"""
                 id: send_btn
                 text: "Zatrzymaj" if root.generating else "Wyślij"
                 stop_mode: root.generating
-                width: dp(40) if (root.has_text or root.generating or self.disabled) else 0
+                width: dp(36) if (root.has_text or root.generating or self.disabled) else 0
                 opacity: (0.5 if self.disabled else 1) if self.width > dp(1) else 0
                 pos_hint: {}
                 on_release: app.send_or_stop()
@@ -578,8 +585,8 @@ KV = r"""
     name: "history"
     BoxLayout:
         orientation: "vertical"
-        padding: dp(14)
-        spacing: dp(8)
+        padding: dp(12), (dp(8) + app.safe_top), dp(12), (dp(8) + app.safe_bottom)
+        spacing: dp(6)
         canvas.before:
             Color:
                 rgba: app.c_bg
@@ -936,8 +943,8 @@ KV = r"""
         BoxLayout:
             id: settings_header
             size_hint_y: None
-            height: dp(64)
-            padding: dp(16), dp(10), dp(16), dp(6)
+            height: dp(48) + app.safe_top
+            padding: dp(12), (dp(6) + app.safe_top), dp(12), dp(4)
             canvas.before:
                 Color:
                     rgba: app.c_bg
@@ -1371,7 +1378,7 @@ KV = r"""
         orientation: "vertical"
         size_hint_y: None
         height: self.minimum_height
-        padding: dp(12), dp(22), dp(12), dp(4)
+        padding: dp(12), (dp(10) + app.safe_top), dp(12), dp(4)
         spacing: dp(2)
         DrawerItem:
             icon: "new_chat"

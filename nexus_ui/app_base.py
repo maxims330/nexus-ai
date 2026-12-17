@@ -9,7 +9,13 @@ from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.lang import Builder
 from kivy.metrics import dp
-from kivy.properties import BooleanProperty, ListProperty, ObjectProperty, StringProperty
+from kivy.properties import (
+    BooleanProperty,
+    ListProperty,
+    NumericProperty,
+    ObjectProperty,
+    StringProperty,
+)
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.screenmanager import ScreenManager, SlideTransition
 from kivy.uix.widget import Widget
@@ -34,6 +40,7 @@ from nexus_ui.themes import (
     THEMES,
     normalize_theme,
 )
+from nexus_ui.safe_area import system_insets
 from nexus_ui.widgets import (
     ChatEntry,
     ChatScreen,
@@ -47,6 +54,10 @@ from nexus_ui.widgets import (
 
 class NexusAppBase(SettingsMixin, App):
     title = "NEXUS AI"
+
+    # Pixels cleared under the status / nav bars (Android). Used from KV.
+    safe_top = NumericProperty(0)
+    safe_bottom = NumericProperty(0)
 
     c_bg = ListProperty([0.04, 0.055, 0.065, 1])
     c_panel = ListProperty([0.045, 0.065, 0.078, 1])
@@ -85,6 +96,9 @@ class NexusAppBase(SettingsMixin, App):
     def build(self):
         Window.clearcolor = THEMES[DEFAULT_THEME]["bg"]
         Window.softinput_mode = "below_target"
+        top, bottom = system_insets()
+        self.safe_top = top
+        self.safe_bottom = bottom
 
         data_dir = Path(self.user_data_dir)
         data_dir.mkdir(parents=True, exist_ok=True)
