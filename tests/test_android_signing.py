@@ -39,10 +39,8 @@ class StableAndroidSigningTests(unittest.TestCase):
             release_step.index("buildozer android release"),
         )
 
-    def test_workflow_keeps_0_4_1_setup(self):
+    def test_workflow_keeps_android_build_setup(self):
         for needle in (
-            "version = 0.4.1",
-            "versionName='0\\.4\\.1'",
             "arm64-v8a,x86_64",
             "build-tools;35.0.0",
             "android.skip_update = True",
@@ -52,6 +50,45 @@ class StableAndroidSigningTests(unittest.TestCase):
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.workflow)
+
+    def _stable_step(self):
+        start = self.workflow.index("- name: Build stable signed APK")
+        end = self.workflow.index("- name: Upload stable signed APK")
+        return self.workflow[start:end]
+
+    def test_stable_version_check_follows_buildozer_spec(self):
+        step = self._stable_step()
+        # The stable check derives the expected version from buildozer.spec ...
+        self.assertIn("buildozer.spec", step)
+        self.assertIn("SPEC_VERSION=", step)
+        self.assertIn("APK_VERSION=", step)
+        # ... and requires exact equality, failing otherwise.
+        self.assertIn('test "$APK_VERSION" = "$SPEC_VERSION"', step)
+        self.assertNotRegex(step, r"versionName='0\\")
+        self.assertNotRegex(step, r"versionName='\d")
+
+    def test_stable_version_check_logic_is_strict(self):
+        import re, tempfile, os, subprocess as sp
+        step = self._stable_step()
+        spec_cmd = re.search(r'SPEC_VERSION="\$\((.*?)\)"\n', step).group(1)
+        apk_cmd = re.search(r'APK_VERSION="\$\((.*?)\)"\n', step).group(1)
+        def run(cmd, badging=None, cwd=None):
+            # The workflow reads the aapt output from the BADGING shell variable.
+            env = dict(os.environ, BADGING=badging or "")
+            return sp.run(["bash", "-c", cmd], capture_output=True, text=True, cwd=cwd, env=env).stdout.strip()
+        with tempfile.TemporaryDirectory() as d:
+            for spec_text, expected in (
+                ("[app]\nversion = 0.4.1\n", "0.4.1"),
+                ("[app]\nversion = 0.4.2\n", "0.4.2"),
+                ("[app]\nversion = 1.0.0  # comment\n", "1.0.0"),
+                ("[app]\ntitle = x\n", ""),
+            ):
+                Path(d, "buildozer.spec").write_text(spec_text)
+                self.assertEqual(run(spec_cmd, cwd=d), expected)
+        badging = "package: name='app.nexusai.nexusai' versionCode='10204' versionName='{v}' platformBuildVersionName='15'\n"
+        for v in ("0.4.1", "0.4.2", "0.4.10"):
+            self.assertEqual(run(apk_cmd, badging=badging.format(v=v)), v)
+        self.assertEqual(run(apk_cmd, badging="nothing here\n"), "")
 
     def test_debug_artifact_never_contains_release_apk(self):
         self.assertIn("bin/*-debug.apk", self.workflow)

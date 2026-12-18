@@ -352,7 +352,16 @@ jobs:
           APKSIGNER="$SDK_ROOT/build-tools/35.0.0/apksigner"
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
-          echo "$BADGING" | grep -E "versionName='0\.4\.1'"
+          # The stable APK must carry exactly the version declared in buildozer.spec,
+          # so later version bumps (e.g. 0.4.2) do not need a workflow change.
+          SPEC_VERSION="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*([^[:space:]#]+).*/\1/p' buildozer.spec | tail -n 1)"
+          APK_VERSION="$(printf '%s\n' "$BADGING" | sed -nE "s/^package: name='[^']*' versionCode='[^']*' versionName='([^']*)'.*/\1/p" | head -n 1)"
+          test -n "$SPEC_VERSION" || { echo "::error::Could not read 'version' from buildozer.spec"; exit 1; }
+          echo "buildozer.spec version=$SPEC_VERSION stable APK versionName=$APK_VERSION"
+          test -n "$APK_VERSION" && test "$APK_VERSION" = "$SPEC_VERSION" || {
+            echo "::error::Stable APK versionName '$APK_VERSION' does not equal buildozer.spec version '$SPEC_VERSION'"
+            exit 1
+          }
           echo "$BADGING" | grep -E "native-code:.*'arm64-v8a'"
           echo "$BADGING" | grep -E "native-code:.*'x86_64'"
           MANIFEST="$("$AAPT" dump xmltree "$APK" AndroidManifest.xml)"
