@@ -31,7 +31,46 @@ def run_as_script(script, check=False):
     first word reaches `-c` (e.g. bare `mkdir` → "Needs 1 argument").
     """
     remote = "run-as {} sh -c {}".format(PACKAGE, shlex.quote(script))
-    return adb("shell", remote, check=check)
+    out = adb("shell", remote, check=check)
+    if "not debuggable" in out:
+        # The stable release APK is not debuggable, so run-as is refused.
+        # On the CI emulator (google_apis image) adbd can run as root; use that
+        # to reach the same app-private directory run-as would start in.
+        out = _root_app_script(script)
+    return out
+
+
+_ROOT_READY = None
+
+
+def _root_app_script(script):
+    """CI-emulator fallback: run the script as root inside /data/data/<pkg>."""
+    global _ROOT_READY
+    if _ROOT_READY is None:
+        msg = adb("root", check=False)
+        adb("wait-for-device", check=False)
+        time.sleep(2)
+        uid = adb("shell", "id", check=False)
+        _ROOT_READY = "uid=0" in uid
+        print("DIAG adb root:", msg.strip()[:200], "|", uid.strip()[:120])
+        if _ROOT_READY:
+            # Restarting adbd can drop the foreground app state only if the
+            # process died; the app keeps running, but make sure it is up.
+            if not adb("shell", "pidof", PACKAGE, check=False).strip():
+                adb("shell", "am", "start", "-n", COMPONENT, check=False)
+                time.sleep(5)
+    if not _ROOT_READY:
+        return "run-as unavailable: package not debuggable and adb root failed"
+    data = "/data/data/{}".format(PACKAGE)
+    remote = "sh -c {}".format(shlex.quote("cd {} && {{ {} ; }}".format(data, script)))
+    out = adb("shell", remote, check=False)
+    # Root-created files must stay readable by the app (and owned like the app data).
+    owner = adb("shell", "stat -c %u:%g {}".format(data), check=False).strip()
+    fix = "chmod -R a+rX {}/files 2>/dev/null; ".format(data)
+    if re.fullmatch(r"\d+:\d+", owner):
+        fix = "chown -R {0} {1}/files 2>/dev/null; ".format(owner, data) + fix
+    adb("shell", "sh -c {}".format(shlex.quote(fix)), check=False)
+    return out
 
 
 def logcat():

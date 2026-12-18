@@ -6,6 +6,11 @@ concurrency:
 
 on:
   workflow_dispatch:
+    inputs:
+      signing_selftest:
+        description: "Exercise the stable-signing build path with a throwaway key generated inside the runner (no repository secrets are used)"
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -31,6 +36,8 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+    outputs:
+      stable_built: ${{ steps.stable_release.outputs.built }}
 
     steps:
       - name: Checkout repository
@@ -194,7 +201,7 @@ jobs:
       - name: Verify APK artifact
         run: |
           set -euo pipefail
-          APK="$(find bin -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          APK="$(find bin -maxdepth 1 -type f -name '*-debug.apk' -print -quit)"
           test -n "$APK"
           test -s "$APK"
           ls -lh "$APK"
@@ -221,7 +228,7 @@ jobs:
           python - <<'PY'
           import io, tarfile, zipfile
           from pathlib import Path
-          apk = next(Path("bin").glob("*.apk"))
+          apk = next(Path("bin").glob("*-debug.apk"))
           with zipfile.ZipFile(apk) as zf:
               names = zf.namelist()
               assert "AndroidManifest.xml" in names
@@ -268,10 +275,124 @@ jobs:
         with:
           name: nexus-ai-debug-apk
           path: |
-            bin/*.apk
+            bin/*-debug.apk
             nexus_build_identity.txt
           if-no-files-found: error
           retention-days: 7
+
+      # Debug APKs are signed with a debug keystore that Buildozer creates fresh
+      # on every ephemeral runner, so one run's APK cannot update another's.
+      # When the owner has configured the stable signing secrets, additionally
+      # build a release APK signed with that persistent key. Nothing changes
+      # (and nothing fails) while the secrets are not configured.
+      - name: Build stable signed APK (only when signing is configured)
+        id: stable_release
+        env:
+          NEXUS_ANDROID_KEYSTORE_BASE64: ${{ secrets.NEXUS_ANDROID_KEYSTORE_BASE64 }}
+          NEXUS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_ANDROID_KEYSTORE_PASSWORD }}
+          NEXUS_ANDROID_CERT_SHA256: ${{ vars.NEXUS_ANDROID_CERT_SHA256 }}
+          SIGNING_SELFTEST: ${{ github.event_name == 'workflow_dispatch' && inputs.signing_selftest }}
+          BUILDOZER_WARN_ON_ROOT: "0"
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/nexus-ai-release.p12"
+          cleanup_signing_key() { rm -f "$KEYSTORE"; }
+          trap cleanup_signing_key EXIT
+
+          if [ "${SIGNING_SELFTEST:-false}" = "true" ]; then
+            # Manual self-test: prove the release build + verification path works
+            # using a throwaway key. This never touches the repository secrets and
+            # the resulting APK is NOT uploaded as a stable artifact.
+            echo "::notice::Signing self-test: using a throwaway key generated in this runner."
+            NEXUS_ANDROID_KEYSTORE_PASSWORD="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)"
+            export NEXUS_ANDROID_KEYSTORE_PASSWORD
+            keytool -genkeypair -storetype PKCS12 -keystore "$KEYSTORE" -alias nexus-ai \
+              -keyalg RSA -keysize 3072 -validity 2 -dname "CN=NEXUS AI selftest, O=NEXUS AI, C=PL" \
+              -storepass:env NEXUS_ANDROID_KEYSTORE_PASSWORD -keypass:env NEXUS_ANDROID_KEYSTORE_PASSWORD
+            NEXUS_ANDROID_CERT_SHA256="$(keytool -exportcert -alias nexus-ai -keystore "$KEYSTORE" -storepass:env NEXUS_ANDROID_KEYSTORE_PASSWORD | sha256sum | awk '{print $1}')"
+            UPLOAD=false
+          else
+            if [ -z "${NEXUS_ANDROID_KEYSTORE_BASE64:-}" ] && [ -z "${NEXUS_ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -z "${NEXUS_ANDROID_CERT_SHA256:-}" ]; then
+              echo "::notice::Stable Android signing is not configured; only the CI debug APK is built. Run scripts/setup_android_signing.sh (see docs/ANDROID_SIGNING.md)."
+              echo "built=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [ -z "${NEXUS_ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${NEXUS_ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${NEXUS_ANDROID_CERT_SHA256:-}" ]; then
+              echo "::error::Stable signing is only partly configured. Set secrets NEXUS_ANDROID_KEYSTORE_BASE64 and NEXUS_ANDROID_KEYSTORE_PASSWORD and variable NEXUS_ANDROID_CERT_SHA256 (all three), or remove all three."
+              exit 1
+            fi
+            printf '%s' "$NEXUS_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+            UPLOAD=true
+          fi
+          test -s "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+
+          # Fail early (before the long build) if the password/alias is wrong or
+          # the stored certificate is not the pinned one.
+          EXPECTED_CERT_SHA="$(keytool -exportcert -alias nexus-ai -keystore "$KEYSTORE" -storepass:env NEXUS_ANDROID_KEYSTORE_PASSWORD | sha256sum | awk '{print $1}')"
+          test -n "$EXPECTED_CERT_SHA"
+          test "$EXPECTED_CERT_SHA" = "${NEXUS_ANDROID_CERT_SHA256,,}" || {
+            echo "::error::Keystore certificate does not match NEXUS_ANDROID_CERT_SHA256; refusing to build with an unexpected signing identity."
+            exit 1
+          }
+
+          . .venv/bin/activate
+          export P4A_RELEASE_KEYSTORE="$KEYSTORE"
+          export P4A_RELEASE_KEYSTORE_PASSWD="$NEXUS_ANDROID_KEYSTORE_PASSWORD"
+          export P4A_RELEASE_KEYALIAS="nexus-ai"
+          export P4A_RELEASE_KEYALIAS_PASSWD="$NEXUS_ANDROID_KEYSTORE_PASSWORD"
+          export ANDROIDSDK="$ANDROID_HOME"
+          buildozer android release
+
+          APK="$(find bin -maxdepth 1 -type f -name '*-release.apk' -print -quit)"
+          test -n "$APK"
+          test -s "$APK"
+          SDK_ROOT="${ANDROID_HOME:?}"
+          AAPT="$SDK_ROOT/build-tools/35.0.0/aapt"
+          APKSIGNER="$SDK_ROOT/build-tools/35.0.0/apksigner"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='app.nexusai.nexusai'"
+          # The stable APK must carry exactly the version declared in buildozer.spec,
+          # so later version bumps (e.g. 0.4.2) do not need a workflow change.
+          SPEC_VERSION="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*([^[:space:]#]+).*/\1/p' buildozer.spec | tail -n 1)"
+          APK_VERSION="$(printf '%s\n' "$BADGING" | sed -nE "s/^package: name='[^']*' versionCode='[^']*' versionName='([^']*)'.*/\1/p" | head -n 1)"
+          test -n "$SPEC_VERSION" || { echo "::error::Could not read 'version' from buildozer.spec"; exit 1; }
+          echo "buildozer.spec version=$SPEC_VERSION stable APK versionName=$APK_VERSION"
+          test -n "$APK_VERSION" && test "$APK_VERSION" = "$SPEC_VERSION" || {
+            echo "::error::Stable APK versionName '$APK_VERSION' does not equal buildozer.spec version '$SPEC_VERSION'"
+            exit 1
+          }
+          echo "$BADGING" | grep -E "native-code:.*'arm64-v8a'"
+          echo "$BADGING" | grep -E "native-code:.*'x86_64'"
+          MANIFEST="$("$AAPT" dump xmltree "$APK" AndroidManifest.xml)"
+          if printf '%s\n' "$MANIFEST" | grep -q 'debuggable'; then
+            echo "::error::Release APK is marked debuggable"
+            exit 1
+          fi
+
+          SIGNING_INFO="$("$APKSIGNER" verify --print-certs "$APK")"
+          ACTUAL_CERT_SHA="$(printf '%s\n' "$SIGNING_INFO" | sed -nE 's/.*Signer #1 certificate SHA-256 digest: ([[:xdigit:]]+).*/\1/p' | tr '[:upper:]' '[:lower:]' | head -n 1)"
+          test -n "$ACTUAL_CERT_SHA"
+          test "$ACTUAL_CERT_SHA" = "$EXPECTED_CERT_SHA"
+
+          {
+            echo "git_sha=$(git rev-parse HEAD)"
+            echo "signing_mode=stable_release"
+            echo "signing_certificate_sha256=$ACTUAL_CERT_SHA"
+            echo "apk_sha256=$(sha256sum "$APK" | awk '{print $1}')"
+          } | tee stable_build_identity.txt
+          echo "built=$UPLOAD" >> "$GITHUB_OUTPUT"
+
+      - name: Upload stable signed APK
+        if: steps.stable_release.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-ai-stable-apk
+          path: |
+            bin/*-release.apk
+            stable_build_identity.txt
+          if-no-files-found: error
+          retention-days: 30
 
   backend-integration:
     name: Live backend health (>= 0.3.4)
@@ -335,6 +456,13 @@ jobs:
           name: nexus-ai-debug-apk
           path: artifacts
 
+      - name: Download stable signed APK (when it was built)
+        if: needs.build.outputs.stable_built == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: nexus-ai-stable-apk
+          path: stable-artifacts
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -355,7 +483,14 @@ jobs:
       - name: Boot emulator and launch APK
         run: |
           set -euo pipefail
-          APK="$(find artifacts -type f -name '*.apk' | head -n 1)"
+          mkdir -p stable-artifacts
+          APK="$(find stable-artifacts -type f -name '*-release.apk' -print -quit)"
+          if [ -n "$APK" ]; then
+            echo "Using stable release-signed APK"
+          else
+            APK="$(find artifacts -type f -name '*.apk' -print -quit)"
+            echo "::notice::No stable signing key configured; emulator smoke uses the CI-only debug APK."
+          fi
           test -n "$APK"
           echo "Using APK: $APK"
 
