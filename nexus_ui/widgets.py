@@ -102,6 +102,14 @@ class ChatEntry(BoxLayout):
             )
         return super().on_touch_down(touch)
 
+    def on_touch_move(self, touch):
+        # Scrolling the chat cancels long-press (same idea as conversation rows).
+        if self._hold_touch_uid == touch.uid and self._hold_event is not None:
+            if abs(touch.dy) > dp(8) or abs(touch.dx) > dp(8):
+                self._hold_event.cancel()
+                self._hold_event = None
+        return super().on_touch_move(touch)
+
     def on_touch_up(self, touch):
         if self._hold_touch_uid == touch.uid:
             if self._hold_event is not None:
@@ -111,12 +119,22 @@ class ChatEntry(BoxLayout):
         return super().on_touch_up(touch)
 
     def _open_context_menu(self, touch_uid):
-        if self._hold_touch_uid != touch_uid or self.history_index < 0:
+        if self._hold_touch_uid != touch_uid:
             return
         self._hold_event = None
+        # In-flight stream bubble has no committed history index — don't open
+        # actions for a different (previous) reply by accident.
+        if self.streaming:
+            return
         app = App.get_running_app()
-        if app is not None and hasattr(app, "open_assistant_message_menu"):
+        if app is None:
+            return
+        if self.history_index >= 0 and hasattr(app, "open_assistant_message_menu"):
             app.open_assistant_message_menu(self.history_index)
+            return
+        # Fallback if index was lost: still offer actions for the latest reply.
+        if hasattr(app, "open_message_menu"):
+            app.open_message_menu()
 
 
 class SplashScreen(Screen):
@@ -129,6 +147,8 @@ class ChatScreen(Screen):
     chat_title = StringProperty("Nowa rozmowa")
     # Name shown in the model pill of the top bar, hint of the input, empty state.
     model_display = StringProperty("NEXUS")
+    # False when only "Automatyczny" exists — pill looks like a label, not a menu.
+    model_selectable = BooleanProperty(False)
     input_hint = StringProperty("Zapytaj NEXUS")
     empty = BooleanProperty(True)
     has_text = BooleanProperty(False)
@@ -289,6 +309,9 @@ class RowSpinner(Spinner):
 
     def _open_sheet(self, *_args):
         if self.disabled:
+            return
+        # One choice is not a choice — skip the empty-feeling sheet.
+        if len(self.values) <= 1:
             return
         if self.open_picker is not None:
             self.open_picker(self)

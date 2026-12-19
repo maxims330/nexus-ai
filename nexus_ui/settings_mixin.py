@@ -214,8 +214,16 @@ class SettingsMixin:
 
     def open_model_sheet(self) -> None:
         """Model pill in the top bar: reuse the settings model picker."""
+        if not self._model_picker_available():
+            if hasattr(self, "chat_screen"):
+                self.chat_screen.status_text = "Model dobierany automatycznie"
+            return
         self._fill_settings_screen()
         spinner = self.settings_screen.ids.model_select
+        if len(getattr(spinner, "values", []) or []) <= 1:
+            if hasattr(self, "chat_screen"):
+                self.chat_screen.status_text = "Model dobierany automatycznie"
+            return
         self.open_choice_picker(spinner)
 
     def _fill_drawer_fields(self) -> None:
@@ -312,7 +320,7 @@ class SettingsMixin:
             response.raise_for_status()
             payload = response.json()
             discovered = payload.get("models", [])
-            options = [{"id": "auto", "label": "Automatyczny (zalecany)"}]
+            options = [{"id": "auto", "label": "Automatyczny"}]
             for item in discovered:
                 if not isinstance(item, dict):
                     continue
@@ -357,6 +365,8 @@ class SettingsMixin:
         self._set_models_hint(
             "Dostępne modele: {}".format(count) if count else "Tryb automatyczny (brak listy)."
         )
+        if hasattr(self, "_sync_chat_header"):
+            self._sync_chat_header()
 
     def _set_models_hint(self, message: str) -> None:
         if hasattr(self, "chat_screen"):

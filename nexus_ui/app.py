@@ -413,8 +413,8 @@ class NexusApp(NexusAppBase):
             self,
             (
                 ("copy", "Kopiuj", copy_selected, False),
-                ("refresh", "Ponów odpowiedź", retry_selected, False),
-                ("rename", "Edytuj odpowiedź", edit_selected, False),
+                ("refresh", "Ponów", retry_selected, False),
+                ("rename", "Edytuj", edit_selected, False),
             ),
         )
 
@@ -449,22 +449,18 @@ class NexusApp(NexusAppBase):
         return popup
 
     def open_message_menu(self) -> None:
-        from nexus_ui.sheets import open_menu, open_sheet
+        """⋯ button: same actions as long-press, for the latest assistant reply."""
+        from nexus_ui.sheets import open_sheet
 
-        if not any(i.get("role") == "assistant" for i in self.history):
-            open_sheet(
-                self,
-                "Wiadomość",
-                message="Nie ma jeszcze odpowiedzi do skopiowania ani ponowienia.",
-                actions=(("Zamknij", None, "secondary"),),
-            )
-            return
-        open_menu(
+        for index in range(len(self.history) - 1, -1, -1):
+            if self.history[index].get("role") == "assistant":
+                self.open_assistant_message_menu(index)
+                return
+        open_sheet(
             self,
-            (
-                ("copy", "Kopiuj ostatnią odpowiedź", self.copy_last_assistant, False),
-                ("refresh", "Ponów ostatnią odpowiedź", self.retry_last, False),
-            ),
+            "Wiadomość",
+            message="Nie ma jeszcze odpowiedzi do skopiowania ani ponowienia.",
+            actions=(("Zamknij", None, "secondary"),),
         )
 
     def _fill_settings_screen(self) -> None:

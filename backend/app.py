@@ -50,6 +50,28 @@ _URL_RE = re.compile(r"(?i)https?://[^\s\"'<>]+")
 
 
 
+_QUALITY_ALIASES = {
+    "fast": "fast",
+    "precise": "precise",
+    "dokladny": "precise",
+    "dokładny": "precise",
+    "accurate": "precise",
+    "synteza": "precise",
+}
+
+
+def normalize_chat_quality(value: str | None) -> str:
+    """Map client quality strings to fast|precise; reject unknowns."""
+    key = (value or "fast").strip().lower()
+    mapped = _QUALITY_ALIASES.get(key)
+    if mapped is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Nieprawidłowy tryb quality. Dozwolone: fast, precise.",
+        )
+    return mapped
+
+
 def redact_text(text: str) -> str:
     cleaned = _SECRET_RE.sub("[REDACTED]", text)
     cleaned = _URL_RE.sub("[REDACTED_URL]", cleaned)
@@ -369,9 +391,7 @@ async def run_chat(
         body.assistant_name, body.personality, body.custom_instructions
     )
 
-    quality = (body.quality or "fast").strip().lower()
-    if quality not in {"fast", "precise", "dokladny", "dokładny", "accurate", "synteza"}:
-        quality = "fast"
+    quality = normalize_chat_quality(body.quality)
 
     try:
         answer_kwargs = {
@@ -442,6 +462,12 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
     task: asyncio.Task | None = None
     cancel_event = threading.Event()
     try:
+        try:
+            quality = normalize_chat_quality(body.quality)
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, str) else "Błąd żądania"
+            yield _sse("error", {"status_code": exc.status_code, "detail": detail})
+            return
         yield _sse("status", {"phase": "started", "message": "NEXUS start"})
         if await request.is_disconnected():
             return
@@ -484,8 +510,7 @@ async def _chat_sse(body: ChatRequest, request: Request) -> AsyncIterator[str]:
             yield _sse("final", response.model_dump())
             return
 
-        quality = (body.quality or "fast").strip().lower()
-        if quality in {"precise", "dokladny", "dokładny", "accurate", "synteza"}:
+        if quality == "precise":
             providers_msg = "Tryb dokładny — zbieram odpowiedzi z kilku modeli"
         else:
             providers_msg = "Hedged free models — szukam najszybszego"

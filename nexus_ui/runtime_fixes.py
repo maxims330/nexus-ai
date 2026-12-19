@@ -93,17 +93,36 @@ class RuntimeFixesMixin:
 
         def on_picked(items):
             # Only keep items that have a path/uri from the system picker.
+            from nexus_ui.file_payload import MAX_ATTACHMENTS
+
             added = []
+            skipped = 0
             for item in items:
                 path = str(item.get("path") or item.get("uri") or "").strip()
                 name = str(item.get("name") or "").strip()
                 if not path or not name:
                     continue
+                if len(self.pending_attachments) >= MAX_ATTACHMENTS:
+                    skipped += 1
+                    continue
                 self.pending_attachments.append(item)
                 added.append(name)
             self._refresh_attachment_bar()
-            if added:
+            if added and skipped:
+                self.chat_screen.status_text = (
+                    "Dodano {} (max {}). Resztę pominięto.".format(
+                        ", ".join(added[:3]), MAX_ATTACHMENTS
+                    )
+                )
+            elif added:
                 self.chat_screen.status_text = "Dodano: " + ", ".join(added[:3])
+            elif skipped:
+                self.popup(
+                    "Załączniki",
+                    "Maksymalnie {} pliki naraz. Usuń któryś z paska, żeby dodać kolejny.".format(
+                        MAX_ATTACHMENTS
+                    ),
+                )
             else:
                 self.chat_screen.status_text = "Nie dodano pliku — brak dostępu do danych."
 
@@ -264,14 +283,17 @@ class RuntimeFixesMixin:
 
         self._set_generating(True)
         field.text = ""
-        self.pending_attachments = []
-        self._refresh_attachment_bar()
-
+        # Compose one string for UI + API so clean_history can drop the duplicate
+        # and the model at least sees attachment filenames (backend has no file field).
         display = self._compose_outgoing(message) if not api_attachments else message
         if api_attachments:
             display = message + "\n[" + ", ".join(a["name"] for a in api_attachments) + "]"
-        self.history.append({"role": "user", "content": display[:4000]})
-        self.add_bubble(display[:2000] + ("…" if len(display) > 2000 else ""), "user")
+        outgoing = display[:4000]
+        self.pending_attachments = []
+        self._refresh_attachment_bar()
+
+        self.history.append({"role": "user", "content": outgoing})
+        self.add_bubble(outgoing[:2000] + ("…" if len(outgoing) > 2000 else ""), "user")
         self.persist()
         self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         history_snapshot = list(self.history[-20:])
@@ -285,7 +307,7 @@ class RuntimeFixesMixin:
         threading.Thread(
             target=self._request_reply,
             args=(
-                message[:4000],
+                outgoing,
                 history_snapshot,
                 memory_snapshot,
                 settings_snapshot,

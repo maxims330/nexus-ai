@@ -10,8 +10,8 @@ class RepoConfigTests(unittest.TestCase):
     def test_versions_match_and_android_sdk_is_pinned(self):
         spec = (ROOT / "buildozer.spec").read_text(encoding="utf-8")
         app = (ROOT / "backend" / "app.py").read_text(encoding="utf-8")
-        # 0.4.1 = phone client (root main.py + nexus_ui); backend stays 0.4.0 until it changes.
-        self.assertIn("version = 0.4.1", spec)
+        # 0.4.2 = phone client (root main.py + nexus_ui); backend stays 0.4.0 until it changes.
+        self.assertIn("version = 0.4.2", spec)
         self.assertIn('APP_VERSION = "0.4.0"', app)
         self.assertIn("pyjnius", spec)
         self.assertIn("tzdata", spec)

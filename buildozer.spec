@@ -12,7 +12,7 @@ source.include_exts = py,kv,png,jpg,json,xml
 source.include_patterns = assets/*,nexus_ui/*,android/res/*
 # phone/ is main's previous client (kept in the repo for reference/tests, not shipped).
 source.exclude_dirs = backend,nexus_core,nexus_ghost,phone,tests,scripts,docs,app,public,.github,.buildozer,.venv,_nexus_source,verified-packages,grok-transfer
-version = 0.4.1
+version = 0.4.2
 requirements = python3,kivy==2.3.1,requests,charset-normalizer==3.4.4,urllib3,idna,certifi,tzdata,pyjnius
 orientation = portrait
 fullscreen = 0

@@ -200,9 +200,11 @@ class CompactSheetTests(unittest.TestCase):
         self.assertIn("minimum_height", self.sheets)
 
     def test_menus_and_dialogs_use_new_builders(self):
-        for name in ("open_message_menu", "open_assistant_message_menu"):
-            body = self.app.split("    def {}(".format(name))[1].split("\n    def ")[0]
-            self.assertIn("open_menu", body, name)
+        # Dots menu reuses the per-message menu; that one builds via open_menu.
+        message_menu = self.app.split("    def open_message_menu(")[1].split("\n    def ")[0]
+        self.assertIn("open_assistant_message_menu", message_menu)
+        assistant_menu = self.app.split("    def open_assistant_message_menu(")[1].split("\n    def ")[0]
+        self.assertIn("open_menu", assistant_menu)
         popup = self.app.split("    def popup(")[1]
         self.assertIn("open_sheet", popup)
         memory = self.app.split("    def open_memory_manager(")[1].split("\n    def confirm_clear_history")[0]
