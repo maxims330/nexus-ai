@@ -87,7 +87,7 @@ class TestAppSource(unittest.TestCase):
         self.assertIn("class ChatInput", src)
         self.assertIn("def is_valid_backend_url", src)
         self.assertIn('"theme": "violet"', src)
-        self.assertIn("memory_snapshot = list(self.memory[:50])", src)
+        self.assertIn("memory_snapshot = list(self.memory)", src)
         self.assertIn('requests.post(base + "/chat"', src)
         self.assertNotIn("verify=False", src)
 

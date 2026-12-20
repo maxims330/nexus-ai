@@ -13,6 +13,7 @@ from kivy.uix.widget import Widget
 
 from nexus_ui.app_base import NexusAppBase
 from nexus_ui.reply_quality import is_usable_reply, normalize_reply
+from nexus_ui.memory import MEMORY_ITEM_CHARS, MEMORY_LIMIT, looks_sensitive, remember_facts
 from nexus_ui.storage import DEFAULT_SETTINGS
 
 
@@ -171,7 +172,7 @@ class NexusApp(NexusAppBase):
         self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
-        memory_snapshot = list(self.memory[:50])
+        memory_snapshot = list(self.memory)
         threading.Thread(
             target=self._request_reply,
             args=(message, history_snapshot, memory_snapshot, settings_snapshot),
@@ -520,10 +521,23 @@ class NexusApp(NexusAppBase):
         content = sheet_content()
         content.add_widget(
             wrapped_label(
-                "Fakty, które NEXUS pamięta we wszystkich rozmowach.",
+                "Fakty, które NEXUS pamięta we wszystkich rozmowach. "
+                "Mieści się do {} informacji; przy odpowiedzi dobiera te, które pasują.".format(
+                    MEMORY_LIMIT
+                ),
                 color=self.c_muted, font_size="13sp",
             )
         )
+        from kivy.uix.textinput import TextInput
+
+        search = TextInput(
+            hint_text="Szukaj w pamięci",
+            multiline=False,
+            size_hint_y=None,
+            height=dp(40),
+            foreground_color=self.c_text,
+        )
+        content.add_widget(search)
         scroll = ScrollView(size_hint_y=None, do_scroll_x=False, bar_width=dp(2))
         list_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=0)
         list_box.bind(minimum_height=list_box.setter("height"))
@@ -570,13 +584,22 @@ class NexusApp(NexusAppBase):
 
         def refresh():
             list_box.clear_widgets()
+            query = (search.text or "").strip().lower()
+            visible = [
+                (i, item) for i, item in enumerate(self.memory)
+                if not query or query in str(item).lower()
+            ]
             if not self.memory:
                 list_box.add_widget(empty_state())
-            for i, item in enumerate(self.memory):
-                if i:
+            elif not visible:
+                list_box.add_widget(
+                    wrapped_label("Brak pasujących faktów.", color=self.c_muted, font_size="13sp")
+                )
+            for row_no, (i, item) in enumerate(visible):
+                if row_no:
                     list_box.add_widget(Factory.Hairline())
                 row = Factory.SheetRow()
-                lab = wrapped_label(str(item)[:500], color=self.c_text, font_size="14sp")
+                lab = wrapped_label(str(item)[:MEMORY_ITEM_CHARS], color=self.c_text, font_size="14sp")
                 holder = BoxLayout(orientation="vertical", padding=(0, dp(10)))
                 holder.add_widget(Widget())
                 holder.add_widget(lab)
@@ -598,8 +621,10 @@ class NexusApp(NexusAppBase):
                 lab.bind(height=_row_h)
                 _row_h()
                 list_box.add_widget(row)
-            add.disabled = len(self.memory) >= 50
+            add.disabled = len(self.memory) >= MEMORY_LIMIT
             _fit_scroll()
+
+        search.bind(text=lambda *_: refresh())
 
         def edit_memory(index=None):
             is_new = index is None
@@ -607,13 +632,16 @@ class NexusApp(NexusAppBase):
             def save_item(value):
                 if not value:
                     return True
+                if looks_sensitive(value):
+                    self.popup("Pamięć", "Tego nie zapisuję: wygląda na hasło, token albo inny sekret.")
+                    return False
                 if is_new:
-                    if len(self.memory) >= 50:
-                        self.popup("Limit", "Maksymalnie 50 pozycji pamięci.")
+                    if len(self.memory) >= MEMORY_LIMIT:
+                        self.popup("Limit", "Maksymalnie {} pozycji pamięci.".format(MEMORY_LIMIT))
                         return False
-                    self.memory.append(value)
+                    remember_facts(self.memory, [value])
                 else:
-                    self.memory[index] = value
+                    self.memory[index] = value[:MEMORY_ITEM_CHARS]
                 self.persist()
                 refresh()
                 return True
@@ -624,7 +652,7 @@ class NexusApp(NexusAppBase):
                 on_save=save_item,
                 hint="Np. Mieszkam w Krakowie",
                 height=dp(110),
-                max_len=500,
+                max_len=MEMORY_ITEM_CHARS,
             )
 
         def delete_memory(index):

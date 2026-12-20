@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from backend.core import build_instructions, sanitize_history
+from backend.core import build_instructions, clip_recall, sanitize_history, sanitize_memory
 from backend.security import (
     configured_api_key,
     enforce_api_key,
@@ -89,6 +89,10 @@ class ChatRequest(BaseModel):
     assistant_name: str = Field(default="NEXUS", min_length=1, max_length=32)
     personality: str = Field(default="Przyjazny i konkretny", max_length=80)
     custom_instructions: str = Field(default="", max_length=2000)
+    # Selected facts from the phone. Older clients omit this field.
+    memory: list[str] = Field(default_factory=list, max_length=80)
+    # Short snippets recalled from older local conversations.
+    conversation_context: str = Field(default="", max_length=1800)
     # fast = hedged first-wins; precise = multi-model parallel + synthesis
     quality: str = Field(default="fast", max_length=32)
 
@@ -230,6 +234,10 @@ def capabilities():
         "rate_limit_env": "NEXUS_RATE_LIMIT_PER_MINUTE",
         "provenance": True,
         "personalization": True,
+        "memory": True,
+        "memory_send_items": 80,
+        "memory_prompt_chars": 6000,
+        "conversation_recall": True,
     }
 
 
@@ -387,8 +395,14 @@ async def run_chat(
         "{}: {}".format(item["role"], item["content"])
         for item in previous_turns
     )[-12000:]
+    recall = clip_recall(body.conversation_context)
+    if recall:
+        context = (context + "\n\n" + recall).strip() if context else recall
     instructions = build_instructions(
-        body.assistant_name, body.personality, body.custom_instructions
+        body.assistant_name,
+        body.personality,
+        body.custom_instructions,
+        sanitize_memory(body.memory),
     )
 
     quality = normalize_chat_quality(body.quality)
