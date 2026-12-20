@@ -13,6 +13,8 @@ import json
 import threading
 from typing import Callable, Iterable, Iterator, Optional
 
+from nexus_ui.memory import memory_query, select_memory_for_prompt
+
 # The backend accepts at most 2000 characters of custom instructions (HTTP 422 above).
 CUSTOM_INSTRUCTIONS_LIMIT = 2000
 MESSAGE_LIMIT = 4000
@@ -122,21 +124,26 @@ def clean_history(history: Iterable[dict], message: str) -> list[dict]:
     return out[-HISTORY_LIMIT:]
 
 
-def build_chat_payload(message, history, memory, settings, attachments=None) -> dict:
+def build_chat_payload(
+    message, history, memory, settings, attachments=None, conversation_context=""
+) -> dict:
     length = effective_length(settings)
-    return {
+    selected = select_memory_for_prompt(memory, memory_query(message, history))
+    payload = {
         "message": (message or "")[:MESSAGE_LIMIT],
         "history": clean_history(history, message),
-        "memory": list(memory or [])[:50],
+        "memory": selected,
         "assistant_name": str(settings.get("assistant_name") or "NEXUS")[:32],
         "personality": str(settings.get("personality") or "Przyjazny i konkretny")[:80],
-        "custom_instructions": compose_instructions(settings, memory),
+        "custom_instructions": compose_instructions(settings, selected),
         "quality": answer_quality(settings),
         "multi_brain": bool(settings.get("multi_brain")),
         "preferred_model": settings.get("preferred_model", "auto"),
         "response_length": length,
         "attachments": list(attachments or []),
+        "conversation_context": str(conversation_context or "")[:1800],
     }
+    return payload
 
 
 def iter_sse_events(lines: Iterable[Optional[str]]) -> Iterator[tuple[str, dict]]:

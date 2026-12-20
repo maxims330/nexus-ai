@@ -11,10 +11,9 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 
 from nexus_ui import __version__
+from nexus_ui.memory import MEMORY_LIMIT
 from nexus_ui.storage import DEFAULT_SETTINGS, is_valid_backend_url
 from nexus_ui.themes import THEME_ORDER, THEMES, normalize_theme
-
-MEMORY_LIMIT = 50
 PERSIST_DEBOUNCE_SECONDS = 0.5
 
 

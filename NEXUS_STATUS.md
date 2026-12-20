@@ -17,6 +17,7 @@
 - Phone client: stream + Stop cancel, wake-ahead `/health` on open, provenance footer (`via local:instant` / winning model).
 - Classic chat UX: Ponów / Kopiuj / Edytuj / Wyczyść, sugestie startowe, Historia z usuwaniem, Ustawienia w sekcjach + Testuj połączenie.
 - Unique on-device: pinezki faktów, paszport odpowiedzi, strażnik quoty, draft autosave; settings merge on upgrade.
+- Pamięć użytkownika: do 400 faktów na telefonie. Przy odpowiedzi aplikacja dobiera pasujące fakty i krótkie fragmenty starszych rozmów. Backend przyjmuje osobne pole `memory` (do 80 faktów / 6000 znaków), więc pamięć nie konkuruje już z limitem 2000 znaków instrukcji. Pełny efekt wymaga nowego APK i wdrożenia backendu.
 - **Personalizacja** w ustawieniach: motywy kolorów (live), rozmiar tekstu, forma zwracania, tempo mowy, emoji — lokalnie na telefonie.
 
 ## Packaging

@@ -315,7 +315,9 @@ class NexusAppBase(SettingsMixin, App):
         active_id = self.conversations.active_id
         if active_id:
             self.conversations.set_messages(active_id, self.history)
-        save_json(self.history_path, self.history[-100:])
+        from nexus_ui.memory import HISTORY_STORE_LIMIT
+
+        save_json(self.history_path, self.history[-HISTORY_STORE_LIMIT:])
 
     @staticmethod
     def _marker(text: str) -> None:

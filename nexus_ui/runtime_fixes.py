@@ -29,6 +29,15 @@ from nexus_ui.local_brain import try_local_answer
 from nexus_ui.notes_store import NotesStore
 from nexus_ui.file_payload import build_chat_attachments
 from nexus_ui.reply_quality import is_usable_reply, normalize_reply
+from nexus_ui.memory import (
+    MEMORY_LIMIT,
+    explicit_remember_fact,
+    extract_memory_candidates,
+    looks_sensitive,
+    memory_query,
+    recall_prior_context,
+    remember_facts,
+)
 from nexus_ui.storage import DEFAULT_SETTINGS
 
 
@@ -215,14 +224,21 @@ class RuntimeFixesMixin:
 
     def _try_local(self, message: str) -> bool:
         lower = message.lower().strip()
-        if lower.startswith("pinezka ") or lower.startswith("zapamiętaj: "):
-            fact = message.split(" ", 1)[1].strip()[:500]
-            if fact and len(self.memory) < 50:
-                if fact not in self.memory:
-                    self.memory.append(fact)
+        remembered = explicit_remember_fact(message)
+        if remembered or lower.startswith("pinezka ") or lower.startswith("zapamiętaj: "):
+            fact = remembered
+            already = fact and any(str(item).casefold() == fact.casefold() for item in self.memory)
+            if fact and looks_sensitive(fact):
+                answer = "Tego nie zapisuję: wygląda na hasło, token albo inny sekret."
+            elif fact and (already or len(self.memory) < MEMORY_LIMIT):
+                remember_facts(self.memory, [fact])
                 answer = "Zapamiętane (zostaje na telefonie):\n- " + fact
             elif fact:
-                answer = "Pamięć jest pełna (50 pozycji). Usuń coś w Ustawieniach > Pamięć."
+                answer = (
+                    "Pamięć jest pełna ({} pozycji). Usuń coś w Ustawieniach > Pamięć.".format(
+                        MEMORY_LIMIT
+                    )
+                )
             else:
                 answer = "Użycie: pinezka <fakt>"
             self._local_turn(message, answer, "Zapisano w pamięci")
@@ -294,11 +310,19 @@ class RuntimeFixesMixin:
 
         self.history.append({"role": "user", "content": outgoing})
         self.add_bubble(outgoing[:2000] + ("…" if len(outgoing) > 2000 else ""), "user")
+        remember_facts(self.memory, extract_memory_candidates(outgoing))
         self.persist()
         self.chat_screen.status_text = "NEXUS przygotowuje odpowiedź..."
         history_snapshot = list(self.history[-20:])
         settings_snapshot = dict(self.settings)
-        memory_snapshot = list(self.memory[:50])
+        memory_snapshot = list(self.memory)
+        conversations = getattr(self, "conversations", None)
+        recall_snapshot = recall_prior_context(
+            getattr(conversations, "items", None) or [],
+            active_id=getattr(conversations, "active_id", None),
+            history=list(self.history),
+            query=memory_query(outgoing, self.history),
+        )
         self._cancel_event = threading.Event()
         self._stream_response = None
         self._stream_entry = None
@@ -314,6 +338,7 @@ class RuntimeFixesMixin:
                 api_attachments,
                 self._cancel_event,
                 self._request_token,
+                recall_snapshot,
             ),
             daemon=True,
         ).start()
@@ -405,6 +430,7 @@ class RuntimeFixesMixin:
         api_attachments=None,
         cancel_event=None,
         token=None,
+        conversation_context="",
     ):
         cancel_event = cancel_event or threading.Event()
         base = str(settings_snapshot.get("api_url", "")).rstrip("/")
@@ -414,7 +440,12 @@ class RuntimeFixesMixin:
             )
             return
         payload = build_chat_payload(
-            message[:4000], history_snapshot, memory_snapshot, settings_snapshot, api_attachments
+            message[:4000],
+            history_snapshot,
+            memory_snapshot,
+            settings_snapshot,
+            api_attachments,
+            conversation_context,
         )
         try:
             data = self._request_stream(base, payload, cancel_event, token)

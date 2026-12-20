@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from nexus_ui.memory import HISTORY_STORE_LIMIT, MEMORY_ITEM_CHARS, MEMORY_LIMIT
+
 DEFAULT_SETTINGS = {
     "assistant_name": "NEXUS",
     "personality": "Przyjazny i konkretny",
@@ -98,7 +100,7 @@ def sanitize_history(raw) -> list[dict]:
         content = item.get("content")
         if role in ("user", "assistant") and isinstance(content, str) and content.strip():
             cleaned.append({"role": role, "content": content.strip()[:8000]})
-    return cleaned[-100:]
+    return cleaned[-HISTORY_STORE_LIMIT:]
 
 
 def sanitize_memory(raw) -> list[str]:
@@ -107,8 +109,8 @@ def sanitize_memory(raw) -> list[str]:
     items = []
     for item in raw:
         if isinstance(item, str) and item.strip():
-            items.append(item.strip()[:500])
-    return items[:50]
+            items.append(item.strip()[:MEMORY_ITEM_CHARS])
+    return items[:MEMORY_LIMIT]
 
 
 def legacy_pinned_facts(settings: dict, pinned_file: Path) -> list[str]:
@@ -138,8 +140,8 @@ def legacy_pinned_facts(settings: dict, pinned_file: Path) -> list[str]:
     for line in text.splitlines():
         item = line.strip().lstrip("-*•").strip()
         if item and item not in lines:
-            lines.append(item[:500])
-    return lines[:50]
+            lines.append(item[:MEMORY_ITEM_CHARS])
+    return lines[:MEMORY_LIMIT]
 
 
 # Nexus <= 0.3.5 stored response_length with Polish labels; the new UI/backend use
